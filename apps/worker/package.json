@@ -1,0 +1,33 @@
+{
+  "name": "@xhare/worker",
+  "version": "0.1.0",
+  "description": "Background worker for the Xhare platform (xhare.cc): transcoding, moderation, fingerprinting, notifications, and cleanup via BullMQ.",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsx watch src/index.ts",
+    "start": "node dist/index.js",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.705.0",
+    "@aws-sdk/s3-request-presigner": "^3.705.0",
+    "@prisma/client": "^5.22.0",
+    "@xhare/config": "workspace:*",
+    "@xhare/db": "workspace:*",
+    "bullmq": "^5.34.0",
+    "dotenv": "^16.4.5",
+    "ioredis": "^5.4.1",
+    "nodemailer": "^10.6.1",
+    "pino": "^9.5.0",
+    "web-push": "^4.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.17.0",
+    "@types/nodemailer": "^8.0.2",
+    "@types/web-push": "^3.6.4",
+    "tsx": "^4.19.2",
+    "typescript": "^5.6.3"
+  }
+}

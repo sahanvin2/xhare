@@ -1,0 +1,1701 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ChangeEvent, PointerEvent as ReactPointerEvent } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { cn } from '../cn';
+import { useVisibilityPlayback } from '../hooks';
+import { Icon } from '../icons';
+import { findActiveSubtitleCue, parseSubtitleText, type SubtitleCue } from '../utils/subtitles';
+import { adaptiveHlsConfig, attachAdaptiveHls, attachNativeAdaptive, levelAtOrBelow, shortSide, type AdaptiveHls } from '../utils/adaptive-playback';
+import { BottomSheet } from './BottomSheet';
+import { ProgressBar, type ProgressBarChapter } from './ProgressBar';
+
+export interface HlsLike extends AdaptiveHls {
+  loadSource(url: string): void;
+  attachMedia(video: HTMLVideoElement): void;
+  detachMedia?(): void;
+  destroy(): void;
+}
+
+export type HlsConstructor = (new (config?: Record<string, unknown>) => HlsLike) & {
+  isSupported(): boolean;
+};
+
+export interface VerticalPlayerCaptions {
+  src: string;
+  label?: string;
+  srclang?: string;
+  default?: boolean;
+}
+
+export interface VerticalPlayerQuality {
+  label: string;
+  src: string;
+  level?: number;
+}
+
+export interface VerticalPlayerChapter {
+  time: number;
+  title: string;
+}
+
+export interface SharedSubtitleTrack {
+  id: string;
+  lang: string;
+  label: string;
+  uploaderName?: string;
+  originalFilename?: string;
+  url: string;
+}
+
+export const SUBTITLE_LANGUAGES: ReadonlyArray<{ code: string; label: string }> = [
+  { code: 'si', label: 'Sinhala' },
+  { code: 'en', label: 'English' },
+  { code: 'ta', label: 'Tamil' },
+  { code: 'hi', label: 'Hindi' },
+  { code: 'ja', label: 'Japanese' },
+  { code: 'ko', label: 'Korean' },
+  { code: 'es', label: 'Spanish' },
+  { code: 'fr', label: 'French' },
+];
+
+export interface VerticalPlayerProps {
+  src: string;
+  poster?: string;
+  title?: string;
+  /** 'feed' for vertical TikTok-style feed cards; 'watch' for full theater / Watch page; 'embedded' for compact inline post/article cards. */
+  mode?: 'feed' | 'watch' | 'embedded';
+  loop?: boolean;
+  muted?: boolean;
+  isActive?: boolean;
+  initialOrientation?: 'portrait' | 'landscape';
+  chapters?: VerticalPlayerChapter[];
+  onMuteChange?: (muted: boolean) => void;
+  onVolumeChange?: (volume: number) => void;
+  onOrientationChange?: (orientation: 'portrait' | 'landscape') => void;
+  onEnded?: () => void;
+  hls?: HlsConstructor | null;
+  qualities?: VerticalPlayerQuality[];
+  captions?: VerticalPlayerCaptions[];
+  sharedSubtitles?: SharedSubtitleTrack[];
+  onUploadSharedSubtitle?: (payload: {
+    lang: string;
+    label: string;
+    filename: string;
+    content: string;
+  }) => Promise<SharedSubtitleTrack | null>;
+  onLike?: () => void;
+  onReady?: () => void;
+  className?: string;
+}
+
+const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
+
+const BURST_PARTICLES = [
+  { x: 0, y: -64, scale: 1 },
+  { x: 42, y: -44, scale: 0.9 },
+  { x: -42, y: -44, scale: 0.9 },
+  { x: 54, y: 0, scale: 0.8 },
+  { x: -54, y: 0, scale: 0.8 },
+  { x: 22, y: -84, scale: 0.7 },
+];
+
+function formatTime(seconds: number): string {
+  if (!Number.isFinite(seconds)) return '0:00';
+  const total = Math.max(0, Math.floor(seconds));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  if (h > 0) {
+    return `${h}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+  }
+  return `${m}:${s.toString().padStart(2, '0')}`;
+}
+
+/**
+ * Unified Xhare video player used across Feed, Watch, and Short Video surfaces:
+ * - Volume slider expands strictly on sound-pill hover/focus (never on general player hover)
+ * - Auto-hiding top chrome during playback so watching stays cinema-clean
+ * - Mobile bottom bar lifted cleanly above the floating "+" nav button with a single
+ *   Hamburger menu opening a curved premium sheet for Quality, Speed, Subtitles & Clean Mode
+ * - Accurate 90deg rotated mobile landscape scrubbing and double-tap seek zones
+ * - Zero-lag desktop controls with instant menu dismiss and community shared .srt/.vtt subtitles
+ */
+export function VerticalPlayer({
+  src,
+  poster,
+  title,
+  mode = 'feed',
+  loop = mode === 'feed',
+  muted: initialMuted = false,
+  isActive = true,
+  initialOrientation = mode === 'watch' ? 'landscape' : 'portrait',
+  chapters,
+  onMuteChange,
+  onVolumeChange,
+  onOrientationChange,
+  onEnded,
+  hls,
+  qualities,
+  captions,
+  sharedSubtitles,
+  onUploadSharedSubtitle,
+  onLike,
+  onReady,
+  className,
+}: VerticalPlayerProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const controlsRef = useRef<HTMLDivElement>(null);
+  const [compactControls, setCompactControls] = useState(true);
+  const subtitleInputRef = useRef<HTMLInputElement>(null);
+  const [muted, setMuted] = useState(initialMuted);
+  const [volume, setVolume] = useState<number>(() => {
+    if (typeof window === 'undefined') return 1;
+    const saved = Number(window.localStorage.getItem('xhare-player-volume'));
+    return Number.isFinite(saved) && saved >= 0 && saved <= 1 ? saved : 1;
+  });
+  const [volumeOpen, setVolumeOpen] = useState(false);
+  const [browserLockedMute, setBrowserLockedMute] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [fallbackFullscreen, setFallbackFullscreen] = useState(false);
+  const [fullscreenFill, setFullscreenFill] = useState(false);
+  const [rotatedTheater, setRotatedTheater] = useState(false);
+  const [isLandscapeVideo, setIsLandscapeVideo] = useState(initialOrientation === 'landscape');
+  const [seekFeedback, setSeekFeedback] = useState<{ label: string; side: 'left' | 'right'; key: number } | null>(null);
+  const [uploadSubLang, setUploadSubLang] = useState('si');
+  const [uploadingSub, setUploadingSub] = useState(false);
+  const [activeSharedSubId, setActiveSharedSubId] = useState<string | null>(null);
+  const mutedRef = useRef(muted);
+  mutedRef.current = muted;
+  const onReadyRef = useRef(onReady);
+  onReadyRef.current = onReady;
+
+  const { ref: videoRef, paused, play, pause } = useVisibilityPlayback({
+    threshold: mode === 'watch' ? 0.35 : 0.7,
+    enabled: isActive,
+    onAutoplayBlocked: () => setBrowserLockedMute(true),
+  });
+  const reduced = useReducedMotion();
+
+  const [speed, setSpeed] = useState(1);
+  const [speedOpen, setSpeedOpen] = useState(false);
+  const [qualityIdx, setQualityIdx] = useState(0);
+  const [discoveredQualities, setDiscoveredQualities] = useState<VerticalPlayerQuality[]>([]);
+  const hlsInstanceRef = useRef<HlsLike | null>(null);
+  const [qualityOpen, setQualityOpen] = useState(false);
+  const [ccMenuOpen, setCcMenuOpen] = useState(false);
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
+  const savedSeekRef = useRef<{ time: number; resumePlay: boolean } | null>(null);
+  const [captionsOn, setCaptionsOn] = useState(false);
+  const [localCues, setLocalCues] = useState<SubtitleCue[]>([]);
+  const [localSubName, setLocalSubName] = useState<string | null>(null);
+  const [clearDisplay, setClearDisplay] = useState(false);
+  const [topChromeVisible, setTopChromeVisible] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [burst, setBurst] = useState<{ x: number; y: number; key: number } | null>(null);
+  const [centerPulse, setCenterPulse] = useState<{ type: 'play' | 'pause'; key: number } | null>(null);
+
+  const topHideTimer = useRef<number | undefined>(undefined);
+  const tapTimerRef = useRef<number | undefined>(undefined);
+  const lastTap = useRef<{ time: number; x: number; y: number } | null>(null);
+
+  const anyMenuOpen = qualityOpen || speedOpen || ccMenuOpen || mobileMoreOpen;
+
+  useEffect(() => {
+    const element = controlsRef.current;
+    if (!element) return;
+    const update = () => setCompactControls(element.clientWidth < 360 || window.innerWidth < 768);
+    update();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
+    observer?.observe(element);
+    window.addEventListener('resize', update);
+    return () => { observer?.disconnect(); window.removeEventListener('resize', update); };
+  }, []);
+
+  const closeAllMenus = useCallback(() => {
+    setQualityOpen(false);
+    setSpeedOpen(false);
+    setCcMenuOpen(false);
+    setMobileMoreOpen(false);
+  }, []);
+
+  const clearPendingTap = useCallback(() => {
+    if (tapTimerRef.current !== undefined) {
+      window.clearTimeout(tapTimerRef.current);
+      tapTimerRef.current = undefined;
+    }
+    lastTap.current = null;
+  }, []);
+
+  useEffect(() => {
+    setMuted(initialMuted);
+    if (initialMuted) setBrowserLockedMute(false);
+  }, [initialMuted]);
+
+  useEffect(() => {
+    if (!browserLockedMute || !isActive) return;
+    const unlock = () => {
+      setBrowserLockedMute(false);
+      const video = videoRef.current;
+      if (video && !mutedRef.current && !video.paused && isActive) {
+        video.muted = false;
+      }
+    };
+    window.addEventListener('pointerdown', unlock, { once: true, capture: true });
+    window.addEventListener('keydown', unlock, { once: true, capture: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock, true);
+      window.removeEventListener('keydown', unlock, true);
+    };
+  }, [browserLockedMute, isActive, videoRef]);
+
+  useEffect(() => {
+    const onFs = () => {
+      const fs = Boolean(document.fullscreenElement);
+      setIsFullscreen(fs);
+      if (!fs) setFallbackFullscreen(false);
+    };
+    const onOrient = () => {
+      if (window.innerWidth > window.innerHeight && rotatedTheater) {
+        setRotatedTheater(false);
+      }
+    };
+    const onEsc = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (anyMenuOpen) {
+        closeAllMenus();
+      } else if (rotatedTheater) {
+        setRotatedTheater(false);
+      } else if (fallbackFullscreen) {
+        setFallbackFullscreen(false);
+      }
+    };
+    document.addEventListener('fullscreenchange', onFs);
+    window.addEventListener('orientationchange', onOrient);
+    window.addEventListener('resize', onOrient);
+    window.addEventListener('keydown', onEsc);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFs);
+      window.removeEventListener('orientationchange', onOrient);
+      window.removeEventListener('resize', onOrient);
+      window.removeEventListener('keydown', onEsc);
+    };
+  }, [anyMenuOpen, closeAllMenus, fallbackFullscreen, rotatedTheater]);
+
+  const revealTopChromeBriefly = useCallback(
+    (ms = 2400) => {
+      if (clearDisplay) return;
+      setTopChromeVisible(true);
+      window.clearTimeout(topHideTimer.current);
+      topHideTimer.current = window.setTimeout(() => {
+        setTopChromeVisible(false);
+      }, ms);
+    },
+    [clearDisplay],
+  );
+
+  useEffect(() => {
+    return () => {
+      window.clearTimeout(topHideTimer.current);
+      window.clearTimeout(tapTimerRef.current);
+    };
+  }, []);
+
+  const effectiveQualities = useMemo<VerticalPlayerQuality[]>(() => {
+    if (discoveredQualities.length > 0) return discoveredQualities;
+    if (qualities && qualities.length > 0) return qualities;
+    return [{ label: 'Auto', src }];
+  }, [qualities, src, discoveredQualities]);
+
+  const usesHlsLevels = Boolean(hls?.isSupported() && src.includes('.m3u8'));
+  const activeSrc = usesHlsLevels ? src : effectiveQualities[qualityIdx]?.src || src;
+
+  useEffect(() => {
+    setQualityIdx(0);
+    setDiscoveredQualities([]);
+  }, [src]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    let instance: HlsLike | null = null;
+    let cleanupAdaptive: (() => void) | undefined;
+    const isHlsSource = activeSrc.includes('.m3u8');
+
+    const restoreSavedPosition = () => {
+      const pending = savedSeekRef.current;
+      if (!pending) return;
+      savedSeekRef.current = null;
+      try {
+        if (pending.time > 0) video.currentTime = pending.time;
+        if (pending.resumePlay) void video.play().catch(() => {});
+      } catch {}
+    };
+
+    video.addEventListener('loadedmetadata', restoreSavedPosition, { once: true });
+
+    if (hls && isHlsSource && hls.isSupported()) {
+      instance = new hls(adaptiveHlsConfig());
+      hlsInstanceRef.current = instance;
+      cleanupAdaptive = attachAdaptiveHls(instance, (levels) => {
+        setDiscoveredQualities([
+          { label: 'Auto', src: activeSrc },
+          ...levels.map((level, index) => ({ label: `${shortSide(level)}p`, src: activeSrc, level: index }))
+            .filter((quality) => quality.label !== '0p')
+            .sort((a, b) => parseInt(b.label) - parseInt(a.label)),
+        ]);
+      });
+      instance.loadSource(activeSrc);
+      instance.attachMedia(video);
+    } else if (isHlsSource && video.canPlayType('application/vnd.apple.mpegurl')) {
+      if (qualityIdx === 0) {
+        cleanupAdaptive = attachNativeAdaptive(video, activeSrc, (variants) => {
+          if (variants.length) setDiscoveredQualities([
+            { label: 'Auto', src },
+            ...variants.map((variant) => ({ label: `${shortSide(variant)}p`, src: variant.src }))
+              .sort((a, b) => parseInt(b.label) - parseInt(a.label)),
+          ]);
+        });
+      } else video.src = activeSrc;
+    } else {
+      video.src = activeSrc;
+    }
+
+    onReadyRef.current?.();
+    return () => {
+      video.removeEventListener('loadedmetadata', restoreSavedPosition);
+      video.pause();
+      cleanupAdaptive?.();
+      hlsInstanceRef.current = null;
+      instance?.detachMedia?.();
+      instance?.destroy();
+    };
+  }, [activeSrc, hls, videoRef]);
+
+  useEffect(() => {
+    const instance = hlsInstanceRef.current;
+    if (!instance?.levels?.length) return;
+    const selected = effectiveQualities[qualityIdx];
+    const auto = !selected || selected.label.startsWith('Auto');
+    instance.autoLevelCapping = auto ? levelAtOrBelow(instance.levels, mode === 'embedded' ? 360 : 480) : -1;
+    instance.nextLevel = auto ? -1 : selected.level ?? levelAtOrBelow(instance.levels, parseInt(selected.label));
+  }, [qualityIdx, effectiveQualities, mode]);
+
+  const switchQuality = useCallback(
+    (nextIndex: number) => {
+      const video = videoRef.current;
+      if (video && !hlsInstanceRef.current) {
+        savedSeekRef.current = {
+          time: video.currentTime || 0,
+          resumePlay: !video.paused,
+        };
+      }
+      setQualityIdx(nextIndex);
+      setQualityOpen(false);
+    },
+    [videoRef],
+  );
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    video.muted = muted || browserLockedMute;
+  }, [muted, browserLockedMute, videoRef]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    video.volume = volume;
+  }, [volume, videoRef]);
+
+  const handleVolumeChange = useCallback(
+    (nextVol: number) => {
+      const clamped = Math.max(0, Math.min(1, nextVol));
+      setVolume(clamped);
+      try {
+        window.localStorage.setItem('xhare-player-volume', String(clamped));
+      } catch {}
+      const video = videoRef.current;
+      if (video) {
+        video.volume = clamped;
+        video.muted = clamped === 0;
+      }
+      if (clamped === 0) {
+        setMuted(true);
+        onMuteChange?.(true);
+      } else {
+        setBrowserLockedMute(false);
+        setMuted(false);
+        onMuteChange?.(false);
+      }
+      onVolumeChange?.(clamped);
+      revealTopChromeBriefly(2800);
+    },
+    [onMuteChange, onVolumeChange, revealTopChromeBriefly, videoRef],
+  );
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    video.playbackRate = speed;
+  }, [speed, videoRef]);
+
+  const triggerCenterPulse = useCallback((type: 'play' | 'pause') => {
+    setCenterPulse({ type, key: Date.now() });
+    window.setTimeout(() => setCenterPulse(null), 650);
+  }, []);
+
+  const togglePlay = useCallback(() => {
+    if (paused) {
+      triggerCenterPulse('play');
+      play();
+    } else {
+      triggerCenterPulse('pause');
+      pause();
+    }
+  }, [paused, play, pause, triggerCenterPulse]);
+
+  const toggleMute = useCallback(() => {
+    clearPendingTap();
+    if (browserLockedMute) {
+      setBrowserLockedMute(false);
+      setMuted(false);
+      onMuteChange?.(false);
+      if (videoRef.current) videoRef.current.muted = false;
+    } else {
+      setMuted((prev) => {
+        const next = !prev;
+        onMuteChange?.(next);
+        return next;
+      });
+    }
+    revealTopChromeBriefly(2400);
+  }, [browserLockedMute, clearPendingTap, onMuteChange, revealTopChromeBriefly, videoRef]);
+
+  const toggleFullscreen = useCallback(async () => {
+    clearPendingTap();
+    const el = containerRef.current;
+    if (!el) return;
+    setRotatedTheater(false);
+    const activeFs = Boolean(document.fullscreenElement) || fallbackFullscreen;
+    if (activeFs) {
+      setFallbackFullscreen(false);
+      if (document.fullscreenElement) {
+        await document.exitFullscreen().catch(() => {});
+      }
+      try {
+        await (screen.orientation as { unlock?: () => void })?.unlock?.();
+      } catch {}
+    } else {
+      setFullscreenFill(!isLandscapeVideo);
+      try {
+        await el.requestFullscreen();
+        if (isLandscapeVideo) {
+          try {
+            await (screen.orientation as { lock?: (o: string) => Promise<void> })?.lock?.('landscape');
+          } catch {}
+        }
+      } catch {
+        const webkitVid = videoRef.current as { webkitEnterFullscreen?: () => void } | null;
+        if (webkitVid?.webkitEnterFullscreen) {
+          webkitVid.webkitEnterFullscreen();
+        } else {
+          setFallbackFullscreen(true);
+        }
+      }
+    }
+    revealTopChromeBriefly(2400);
+  }, [clearPendingTap, fallbackFullscreen, isLandscapeVideo, revealTopChromeBriefly, videoRef]);
+
+  const toggleRotate = useCallback(async () => {
+    clearPendingTap();
+    if (typeof window === 'undefined') return;
+    const isPortraitDevice = window.innerHeight > window.innerWidth;
+    const isMobileTouch =
+      window.matchMedia?.('(pointer: coarse)').matches ||
+      /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+    if (!rotatedTheater) {
+      if (isLandscapeVideo && isPortraitDevice && isMobileTouch) {
+        if (document.fullscreenElement) {
+          await document.exitFullscreen().catch(() => {});
+        }
+        setFallbackFullscreen(false);
+        setFullscreenFill(false);
+        setRotatedTheater(true);
+      } else {
+        await toggleFullscreen();
+      }
+    } else {
+      setRotatedTheater(false);
+      try {
+        (screen.orientation as { unlock?: () => void })?.unlock?.();
+      } catch {}
+    }
+    revealTopChromeBriefly(2800);
+  }, [clearPendingTap, isLandscapeVideo, revealTopChromeBriefly, rotatedTheater, toggleFullscreen]);
+
+  const toggleCaptions = useCallback(() => {
+    const video = videoRef.current;
+    const next = !captionsOn;
+    setCaptionsOn(next);
+    if (video) {
+      for (let i = 0; i < video.textTracks.length; i += 1) {
+        const track = video.textTracks[i];
+        if (track) track.mode = next ? 'showing' : 'hidden';
+      }
+    }
+  }, [captionsOn, videoRef]);
+
+  const selectSharedSubtitle = useCallback(async (track: SharedSubtitleTrack) => {
+    try {
+      const res = await fetch(track.url);
+      if (!res.ok) return;
+      const text = await res.text();
+      const parsed = parseSubtitleText(text);
+      if (parsed.length > 0) {
+        setLocalCues(parsed);
+        setLocalSubName(
+          track.uploaderName ? `${track.label} (${track.uploaderName})` : track.label,
+        );
+        setActiveSharedSubId(track.id);
+        setCaptionsOn(true);
+        setCcMenuOpen(false);
+        setMobileMoreOpen(false);
+      }
+    } catch {}
+  }, []);
+
+  const handleLoadSubtitleFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const picked = event.target.files?.[0];
+    event.target.value = '';
+    if (!picked) return;
+    const text = await picked.text();
+    const parsed = parseSubtitleText(text);
+    if (parsed.length === 0) return;
+
+    const langObj = SUBTITLE_LANGUAGES.find((l) => l.code === uploadSubLang);
+    const label = langObj?.label || 'Custom';
+    setLocalCues(parsed);
+    setLocalSubName(`${label} · ${picked.name}`);
+    setCaptionsOn(true);
+
+    if (onUploadSharedSubtitle) {
+      setUploadingSub(true);
+      try {
+        const saved = await onUploadSharedSubtitle({
+          lang: uploadSubLang,
+          label,
+          filename: picked.name,
+          content: text,
+        });
+        if (saved) {
+          setActiveSharedSubId(saved.id);
+          setLocalSubName(
+            saved.uploaderName ? `${saved.label} (${saved.uploaderName})` : saved.label,
+          );
+        }
+      } finally {
+        setUploadingSub(false);
+      }
+    }
+    setCcMenuOpen(false);
+    setMobileMoreOpen(false);
+  };
+
+  const activeSubtitleText = useMemo(
+    () => (captionsOn && localCues.length > 0 ? findActiveSubtitleCue(localCues, currentTime) : null),
+    [captionsOn, localCues, currentTime],
+  );
+
+  const triggerLike = useCallback(
+    (clientX: number, clientY: number) => {
+      onLike?.();
+      const rect = containerRef.current?.getBoundingClientRect();
+      const x = rect ? clientX - rect.left : 0;
+      const y = rect ? clientY - rect.top : 0;
+      setBurst({ x, y, key: Date.now() });
+      window.setTimeout(() => setBurst(null), 800);
+    },
+    [onLike],
+  );
+
+  const handleSurfacePointerDown = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      // Only handle primary button / touch
+      if (event.pointerType === 'mouse' && event.button !== 0) return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target?.closest(
+          'button, a, input, label, [role="slider"], [role="menu"], [role="dialog"], [data-player-control]',
+        )
+      ) {
+        clearPendingTap();
+        return;
+      }
+
+      // If any player menu is open, tapping video cleanly closes menus without fighting playback
+      if (anyMenuOpen) {
+        clearPendingTap();
+        closeAllMenus();
+        return;
+      }
+
+      const now = Date.now();
+      const prev = lastTap.current;
+      const { clientX, clientY } = event;
+
+      const isDoubleTap =
+        prev &&
+        now - prev.time < 260 &&
+        Math.abs(prev.x - clientX) < 52 &&
+        Math.abs(prev.y - clientY) < 52;
+
+      if (isDoubleTap) {
+        clearPendingTap();
+        const rect = containerRef.current?.getBoundingClientRect();
+        // When rotated 90deg clockwise, visual left-to-right maps to viewport top-to-bottom (clientY)
+        const relAxis = rect
+          ? rotatedTheater
+            ? rect.height > 0
+              ? (clientY - rect.top) / rect.height
+              : 0.5
+            : rect.width > 0
+              ? (clientX - rect.left) / rect.width
+              : 0.5
+          : 0.5;
+        const vid = videoRef.current;
+
+        if (vid && duration > 12 && relAxis < 0.28) {
+          vid.currentTime = Math.max(0, vid.currentTime - 10);
+          setCurrentTime(vid.currentTime);
+          setSeekFeedback({ label: '« 10s', side: 'left', key: now });
+          window.setTimeout(() => setSeekFeedback(null), 650);
+          revealTopChromeBriefly(2200);
+        } else if (vid && duration > 12 && relAxis > 0.72) {
+          vid.currentTime = Math.min(duration, vid.currentTime + 10);
+          setCurrentTime(vid.currentTime);
+          setSeekFeedback({ label: '10s »', side: 'right', key: now });
+          window.setTimeout(() => setSeekFeedback(null), 650);
+          revealTopChromeBriefly(2200);
+        } else if (onLike) {
+          triggerLike(clientX, clientY);
+        } else {
+          void toggleFullscreen();
+        }
+        return;
+      }
+
+      // Watch mode on desktop mouse without double-tap like: immediate snappy single-click toggle
+      if (mode === 'watch' && event.pointerType === 'mouse' && !onLike) {
+        lastTap.current = { time: now, x: clientX, y: clientY };
+        tapTimerRef.current = window.setTimeout(() => {
+          tapTimerRef.current = undefined;
+          lastTap.current = null;
+          togglePlay();
+          revealTopChromeBriefly(2400);
+        }, 180);
+        return;
+      }
+
+      lastTap.current = { time: now, x: clientX, y: clientY };
+      tapTimerRef.current = window.setTimeout(() => {
+        tapTimerRef.current = undefined;
+        lastTap.current = null;
+        togglePlay();
+        revealTopChromeBriefly(2400);
+      }, 240);
+    },
+    [
+      anyMenuOpen,
+      clearPendingTap,
+      closeAllMenus,
+      duration,
+      mode,
+      onLike,
+      revealTopChromeBriefly,
+      rotatedTheater,
+      toggleFullscreen,
+      togglePlay,
+      triggerLike,
+      videoRef,
+    ],
+  );
+
+  const handleSeek = useCallback(
+    (fraction: number) => {
+      const video = videoRef.current;
+      if (!video || !Number.isFinite(duration) || duration <= 0 || !Number.isFinite(fraction)) return;
+      clearPendingTap();
+      const nextTime = Math.min(1, Math.max(0, fraction)) * duration;
+      video.currentTime = nextTime;
+      setCurrentTime(nextTime);
+    },
+    [duration, videoRef, clearPendingTap],
+  );
+
+  const progress = duration > 0 ? currentTime / duration : 0;
+  const effectiveFullscreen = isFullscreen || fallbackFullscreen;
+
+  // Keep top floating pills cleanly hidden during passive playback so mouse hover isn't annoying;
+  // show when paused, muted-locked, hovering/operating the sound pill, in fullscreen/rotated, or briefly after tap.
+  const showTopBar =
+    !clearDisplay &&
+    (paused ||
+      browserLockedMute ||
+      volumeOpen ||
+      anyMenuOpen ||
+      topChromeVisible ||
+      rotatedTheater);
+
+  const chapterMarkers = useMemo<ProgressBarChapter[] | undefined>(() => {
+    if (!chapters || chapters.length === 0 || !duration) return undefined;
+    return chapters.map((ch) => ({
+      fraction: Math.min(1, Math.max(0, ch.time / duration)),
+      label: ch.title,
+    }));
+  }, [chapters, duration]);
+
+  const detectVideoOrientation = useCallback(
+    (el: HTMLVideoElement) => {
+      if (el.videoWidth > 0 && el.videoHeight > 0) {
+        const landscape = el.videoWidth > el.videoHeight;
+        setIsLandscapeVideo(landscape);
+        onOrientationChange?.(landscape ? 'landscape' : 'portrait');
+      }
+    },
+    [onOrientationChange],
+  );
+
+  const isFeedMobileOffset = mode === 'feed' && !effectiveFullscreen && !rotatedTheater;
+
+  return (
+    <div
+      ref={containerRef}
+      data-xhare-fullscreen={effectiveFullscreen || rotatedTheater ? 'true' : undefined}
+      className={cn(
+        'select-none overflow-hidden bg-black',
+        rotatedTheater
+          ? 'fixed inset-0 z-[250] flex h-[100dvh] w-[100vw] items-center justify-center bg-black'
+          : effectiveFullscreen
+            ? 'fixed inset-0 z-[250] flex h-[100dvh] w-[100vw] items-center justify-center bg-black'
+            : mode === 'watch'
+              ? 'relative aspect-video w-full'
+              : 'relative h-full w-full',
+        className,
+      )}
+      onPointerDown={handleSurfacePointerDown}
+      onMouseLeave={() => {
+        setVolumeOpen(false);
+        if (!paused && !anyMenuOpen) {
+          window.clearTimeout(topHideTimer.current);
+          setTopChromeVisible(false);
+        }
+      }}
+      onContextMenu={(event) => event.preventDefault()}
+    >
+      <div
+        className={cn(
+          'relative flex items-center justify-center',
+          rotatedTheater ? 'h-[100vw] w-[100dvh] shrink-0 rotate-90' : 'h-full w-full',
+        )}
+      >
+        <video
+          ref={videoRef}
+          poster={poster}
+          loop={loop}
+          playsInline
+          preload="metadata"
+          controlsList="nodownload noplaybackrate"
+          disablePictureInPicture
+          disableRemotePlayback
+          draggable={false}
+          onContextMenu={(event) => event.preventDefault()}
+          className={cn(
+            'h-full w-full',
+            effectiveFullscreen
+              ? fullscreenFill
+                ? 'object-cover'
+                : 'object-contain'
+              : rotatedTheater || mode === 'watch'
+                ? 'object-contain'
+                : isLandscapeVideo
+                  ? 'object-contain'
+                  : 'object-cover',
+          )}
+          onLoadedMetadata={(event) => {
+            const el = event.currentTarget;
+            setDuration(el.duration);
+            el.muted = muted || browserLockedMute || !isActive;
+            detectVideoOrientation(el);
+          }}
+          onLoadedData={(event) => detectVideoOrientation(event.currentTarget)}
+          onCanPlay={(event) => detectVideoOrientation(event.currentTarget)}
+          onResize={(event) => detectVideoOrientation(event.currentTarget)}
+          onDurationChange={(event) => setDuration(event.currentTarget.duration)}
+          onTimeUpdate={(event) => setCurrentTime(event.currentTarget.currentTime)}
+          onEnded={() => onEnded?.()}
+        >
+          {captions?.map((track) => (
+            <track
+              key={track.src}
+              kind="captions"
+              src={track.src}
+              label={track.label ?? 'Captions'}
+              srcLang={track.srclang}
+              default={track.default}
+            />
+          ))}
+        </video>
+
+        {/* Center subtle play indicator when paused (Dead center on both mobile & desktop) */}
+        <AnimatePresence>
+          {paused && !clearDisplay && (
+            <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
+              <motion.button
+                type="button"
+                data-player-control="true"
+                aria-label="Play video"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  clearPendingTap();
+                  togglePlay();
+                  revealTopChromeBriefly(1600);
+                }}
+                initial={{ opacity: 0, scale: 0.85 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.9 }}
+                transition={{ duration: reduced ? 0 : 0.16 }}
+                className="pointer-events-auto flex h-16 w-16 items-center justify-center rounded-full bg-black/60 text-white shadow-2xl backdrop-blur-md ring-1 ring-white/20 transition-transform hover:scale-110 active:scale-95 hover:bg-black/80"
+              >
+                <Icon name="play" size="xl" className="translate-x-0.5" />
+              </motion.button>
+            </div>
+          )}
+        </AnimatePresence>
+
+        {/* Center pulse play/pause feedback badge on toggle */}
+        <AnimatePresence>
+          {centerPulse && !paused && (
+            <div key={centerPulse.key} className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
+              <motion.div
+                initial={{ opacity: 0, scale: 0.6 }}
+                animate={{ opacity: [0, 0.95, 0], scale: [0.6, 1.2, 1.3] }}
+                transition={{ duration: 0.55, ease: 'easeOut' }}
+                className="flex h-16 w-16 items-center justify-center rounded-full bg-black/70 text-white shadow-2xl backdrop-blur-md ring-2 ring-white/30"
+              >
+                <Icon name={centerPulse.type} size="xl" className={centerPulse.type === 'play' ? 'translate-x-0.5' : ''} />
+              </motion.div>
+            </div>
+          )}
+        </AnimatePresence>
+
+        {/* Like-burst overlay */}
+        <AnimatePresence>
+          {burst && (
+            <div key={burst.key} className="pointer-events-none absolute inset-0 z-20">
+              <span
+                className="absolute"
+                style={{ left: burst.x, top: burst.y, transform: 'translate(-50%, -50%)' }}
+              >
+                <motion.span
+                  className="block text-primary"
+                  initial={{ scale: 0, opacity: 0 }}
+                  animate={{ scale: [0, 1.25, 1], opacity: [0, 1, 0] }}
+                  transition={{ duration: reduced ? 0 : 0.5, ease: 'easeOut' }}
+                >
+                  <Icon name="heart" solid size="xl" />
+                </motion.span>
+              </span>
+              {BURST_PARTICLES.map((particle, index) => (
+                <span
+                  key={index}
+                  className="absolute"
+                  style={{ left: burst.x, top: burst.y, transform: 'translate(-50%, -50%)' }}
+                >
+                  <motion.span
+                    className="block text-primary"
+                    initial={{ x: 0, y: 0, scale: 0.4, opacity: 0 }}
+                    animate={{
+                      x: particle.x,
+                      y: particle.y,
+                      scale: [0.4, 1.1 * particle.scale, 0.8],
+                      opacity: [0, 1, 0],
+                    }}
+                    transition={{ duration: reduced ? 0 : 0.7, ease: 'easeOut' }}
+                  >
+                    <Icon name="heart" solid size="lg" />
+                  </motion.span>
+                </span>
+              ))}
+            </div>
+          )}
+        </AnimatePresence>
+
+        {/* Double-tap left/right seek feedback */}
+        <AnimatePresence>
+          {seekFeedback && (
+            <motion.div
+              key={seekFeedback.key}
+              initial={{ opacity: 0, scale: 0.85 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.9 }}
+              className={cn(
+                'pointer-events-none absolute top-1/2 z-30 -translate-y-1/2 rounded-full bg-black/75 px-3.5 py-2 text-xs font-bold text-white shadow-xl backdrop-blur-md',
+                seekFeedback.side === 'left' ? 'left-6' : 'right-6',
+              )}
+            >
+              {seekFeedback.label}
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Top gradient + Watch title */}
+        <div
+          className={cn(
+            'pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/55 to-transparent transition-opacity duration-200',
+            showTopBar ? 'opacity-100' : 'opacity-0',
+          )}
+        />
+        {title && mode === 'watch' && !clearDisplay && (
+          <div
+            className={cn(
+              'pointer-events-none absolute left-4 top-3.5 z-20 max-w-[60%] truncate text-sm font-semibold text-white drop-shadow transition-opacity duration-200',
+              showTopBar ? 'opacity-100' : 'opacity-0',
+            )}
+          >
+            {title}
+          </div>
+        )}
+
+        {/* Top floating pill controls (hidden in inline embedded cards where bottom bar controls live) */}
+        {(mode !== 'embedded' || effectiveFullscreen || rotatedTheater) && (
+        <div
+          data-player-control="true"
+          onPointerDown={(e) => e.stopPropagation()}
+          onMouseEnter={() => {
+            window.clearTimeout(topHideTimer.current);
+            setTopChromeVisible(true);
+          }}
+          className={cn(
+            'absolute z-30 flex items-center gap-2 transition-opacity duration-200',
+            rotatedTheater || effectiveFullscreen
+              ? 'right-4 top-3.5'
+              : mode === 'watch'
+                ? 'right-3 top-3'
+                : 'right-3 top-[52px] md:left-3 md:right-auto md:top-3',
+            // Always keep subtly reachable on hover of the corner area, and fully crisp when active
+            showTopBar
+              ? 'opacity-100'
+              : 'opacity-45 hover:opacity-100 focus-within:opacity-100',
+          )}
+        >
+          {browserLockedMute && !muted && (
+            <button
+              type="button"
+              onClick={toggleMute}
+              className="rounded-full bg-black/70 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur-sm transition-colors hover:bg-black/85"
+            >
+              Tap for sound
+            </button>
+          )}
+
+          {/* Speaker pill: slider expands strictly when hovering/focusing THIS pill */}
+          <div
+            className="flex items-center gap-1 rounded-full bg-black/55 p-1 text-white backdrop-blur-md transition-all hover:bg-black/75"
+            onMouseEnter={() => setVolumeOpen(true)}
+            onMouseLeave={() => setVolumeOpen(false)}
+            onFocus={() => setVolumeOpen(true)}
+            onBlur={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                setVolumeOpen(false);
+              }
+            }}
+          >
+            <button
+              type="button"
+              onClick={toggleMute}
+              aria-label={muted || browserLockedMute || volume === 0 ? 'Unmute' : 'Mute'}
+              title={muted || browserLockedMute || volume === 0 ? 'Unmute (M)' : 'Mute (M)'}
+              className="flex h-7 w-7 items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              <Icon name={muted || browserLockedMute || volume === 0 ? 'mute' : 'volume'} size="sm" />
+            </button>
+            <div
+              className={cn(
+                'flex items-center overflow-hidden transition-all duration-200',
+                volumeOpen ? 'w-20 pr-2 opacity-100' : 'w-0 opacity-0 pointer-events-none',
+              )}
+            >
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={muted || browserLockedMute ? 0 : volume}
+                aria-label="Audio volume"
+                onChange={(e) => handleVolumeChange(Number(e.target.value))}
+                className="h-1 w-full cursor-pointer accent-primary"
+              />
+            </div>
+          </div>
+
+          {effectiveFullscreen && (
+            <button
+              type="button"
+              onClick={() => {
+                setFullscreenFill((v) => !v);
+                revealTopChromeBriefly(2400);
+              }}
+              aria-label={fullscreenFill ? 'Fit video to frame' : 'Fill full screen'}
+              className="rounded-full bg-black/60 px-2.5 py-1.5 text-[11px] font-bold text-white backdrop-blur-md transition-colors hover:bg-black/80"
+            >
+              {fullscreenFill ? 'Fit' : 'Fill'}
+            </button>
+          )}
+
+          {isLandscapeVideo && (
+            <button
+              type="button"
+              onClick={() => void toggleRotate()}
+              aria-label={rotatedTheater ? 'Exit rotated view' : 'Rotate screen orientation'}
+              title={rotatedTheater ? 'Exit rotated view' : 'Rotate to landscape'}
+              className={cn(
+                'flex h-9 w-9 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-md transition-colors hover:bg-black/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:hidden',
+                rotatedTheater && 'bg-primary text-white hover:bg-primary/90',
+              )}
+            >
+              <Icon name={rotatedTheater ? 'close' : 'rotate'} size="sm" />
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => void toggleFullscreen()}
+            aria-label={effectiveFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+            title={effectiveFullscreen ? 'Exit fullscreen (F)' : 'Watch fullscreen (F)'}
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-md transition-colors hover:bg-black/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          >
+            <Icon name={effectiveFullscreen ? 'compress' : 'fullscreen'} size="sm" />
+          </button>
+        </div>
+        )}
+
+        {/* Synchronized .srt / .vtt subtitle display */}
+        {activeSubtitleText && (
+          <div
+            className={cn(
+              'pointer-events-none absolute inset-x-4 z-20 flex justify-center',
+              mode === 'watch' || effectiveFullscreen || rotatedTheater
+                ? 'bottom-16 md:bottom-16'
+                : 'bottom-[168px] md:bottom-[148px]',
+            )}
+          >
+            <div className="max-w-[88%] sm:max-w-[78%] rounded-xl bg-black/80 px-3.5 py-1.5 text-center text-[13px] sm:text-[15px] font-semibold leading-snug text-white shadow-lg backdrop-blur-sm whitespace-pre-line">
+              {activeSubtitleText}
+            </div>
+          </div>
+        )}
+
+        {/* Hidden local subtitle file picker */}
+        <input
+          ref={subtitleInputRef}
+          type="file"
+          accept=".srt,.vtt,text/plain,text/vtt"
+          onChange={handleLoadSubtitleFile}
+          className="sr-only"
+          aria-label="Load subtitle file from device"
+        />
+
+        {/* Restore controls button when Clear Display is active */}
+        {clearDisplay && (
+          <button
+            type="button"
+            data-player-control="true"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={() => setClearDisplay(false)}
+            aria-label="Restore controls"
+            className={cn(
+              'absolute right-3 z-40 flex h-9 items-center gap-1.5 rounded-full bg-black/70 px-3 text-xs font-semibold text-white backdrop-blur-md transition-colors hover:bg-black/90',
+              isFeedMobileOffset ? 'bottom-7 md:bottom-3' : 'bottom-3',
+            )}
+          >
+            <Icon name="eye" size="sm" />
+            <span>Controls</span>
+          </button>
+        )}
+
+        {/* Bottom controls bar (Mobile lifted above floating "+" nav button + Hamburger Menu) */}
+        <div
+          ref={controlsRef}
+          data-player-control="true"
+          onPointerDown={(e) => e.stopPropagation()}
+          className={cn(
+            'absolute inset-x-0 bottom-0 z-40 flex items-end justify-between gap-2.5 px-3 transition-opacity duration-200',
+            effectiveFullscreen || rotatedTheater
+              ? 'px-4 pb-4'
+              : mode === 'watch'
+                ? 'px-3.5 pb-3'
+                : 'pb-7 md:pb-2.5',
+            clearDisplay ? 'pointer-events-none opacity-0' : 'opacity-100',
+          )}
+        >
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-black/85 via-black/40 to-transparent" />
+
+          {/* Play/Pause & quick seek controls (Desktop always available, Mobile in fullscreen/rotated) */}
+          <div className="relative z-10 flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => {
+                clearPendingTap();
+                togglePlay();
+              }}
+              aria-label={paused ? 'Play' : 'Pause'}
+              title={paused ? 'Play (Space)' : 'Pause (Space)'}
+              className={cn(
+                'h-8 w-8 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur-sm transition-colors hover:bg-black/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
+                effectiveFullscreen || rotatedTheater || mode === 'watch' || mode === 'embedded' || !compactControls ? 'flex' : 'hidden',
+              )}
+            >
+              <Icon name={paused ? 'play' : 'pause'} size="sm" />
+            </button>
+
+            {mode !== 'embedded' && (effectiveFullscreen || rotatedTheater || mode === 'watch') && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const v = videoRef.current;
+                    if (v) {
+                      v.currentTime = Math.max(0, v.currentTime - 10);
+                      setCurrentTime(v.currentTime);
+                    }
+                  }}
+                  aria-label="Rewind 10 seconds"
+                  className="flex h-8 items-center justify-center rounded-full bg-black/50 px-2 text-[11px] font-bold text-white backdrop-blur-sm transition-colors hover:bg-black/75"
+                >
+                  -10s
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const v = videoRef.current;
+                    if (v && Number.isFinite(v.duration)) {
+                      v.currentTime = Math.min(v.duration, v.currentTime + 10);
+                      setCurrentTime(v.currentTime);
+                    }
+                  }}
+                  aria-label="Forward 10 seconds"
+                  className="flex h-8 items-center justify-center rounded-full bg-black/50 px-2 text-[11px] font-bold text-white backdrop-blur-sm transition-colors hover:bg-black/75"
+                >
+                  +10s
+                </button>
+              </>
+            )}
+          </div>
+
+          {/* Scrubber + Timestamp */}
+          <div className="relative z-10 flex min-w-0 flex-1 flex-col gap-1">
+            <div className="flex items-center gap-1.5 text-[11px] font-medium text-white drop-shadow">
+              <span className="tabular-nums">{formatTime(currentTime)}</span>
+              <span className="text-white/60">/ {formatTime(duration)}</span>
+            </div>
+            <ProgressBar
+              value={progress}
+              onSeek={handleSeek}
+              chapters={chapterMarkers}
+              rotated90={rotatedTheater}
+              label="Video progress"
+            />
+          </div>
+
+          {/* Right Controls: Embedded has clean Mute + Fullscreen; Watch/Feed has Quality, Speed, CC, Clean */}
+          {mode === 'embedded' ? (
+            <div className="relative z-10 flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={toggleMute}
+                aria-label={muted ? 'Unmute' : 'Mute'}
+                title={muted ? 'Unmute' : 'Mute'}
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur-sm transition-colors hover:bg-black/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              >
+                <Icon name={muted ? 'mute' : 'volume'} size="sm" />
+              </button>
+              <button
+                type="button"
+                onClick={() => void toggleFullscreen()}
+                aria-label={effectiveFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+                title={effectiveFullscreen ? 'Exit fullscreen (F)' : 'Fullscreen (F)'}
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur-sm transition-colors hover:bg-black/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              >
+                <Icon name={effectiveFullscreen ? 'compress' : 'fullscreen'} size="sm" />
+              </button>
+            </div>
+          ) : (
+            <div className="relative z-10 flex items-center gap-1">
+              {/* Mobile Hamburger / Player Options button */}
+              <button
+                type="button"
+                onClick={() => {
+                  clearPendingTap();
+                  setMobileMoreOpen(true);
+                }}
+                aria-label="Video quality and options"
+                aria-haspopup="dialog"
+                aria-expanded={mobileMoreOpen}
+                className={cn('h-9 w-9 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-md transition-colors hover:bg-black/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent', compactControls ? 'flex' : 'hidden')}
+              >
+                <Icon name="list" size="sm" />
+              </button>
+
+              {/* Desktop inline Quality / Speed / CC / Clean buttons */}
+              <div className={cn('items-center gap-1', compactControls ? 'hidden' : 'flex')}>
+                {effectiveQualities.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      clearPendingTap();
+                      setCcMenuOpen(false);
+                      setSpeedOpen(false);
+                      setQualityOpen((prev) => !prev);
+                    }}
+                    aria-label="Video quality"
+                    aria-haspopup="menu"
+                    aria-expanded={qualityOpen}
+                    className={cn(
+                      'flex h-8 items-center rounded-full bg-black/50 px-2.5 text-xs font-semibold text-white backdrop-blur-sm transition-colors hover:bg-black/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
+                      qualityOpen && 'bg-primary text-white',
+                    )}
+                  >
+                    {effectiveQualities[qualityIdx]?.label || 'Auto'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearPendingTap();
+                    setCcMenuOpen(false);
+                    setQualityOpen(false);
+                    setSpeedOpen((prev) => !prev);
+                  }}
+                  aria-label="Playback speed"
+                  aria-haspopup="menu"
+                  aria-expanded={speedOpen}
+                  className={cn(
+                    'flex h-8 items-center rounded-full bg-black/50 px-2 text-xs font-semibold text-white backdrop-blur-sm transition-colors hover:bg-black/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
+                    speedOpen && 'bg-primary text-white',
+                  )}
+                >
+                  {speed}x
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearPendingTap();
+                    setSpeedOpen(false);
+                    setQualityOpen(false);
+                    setCcMenuOpen((prev) => !prev);
+                  }}
+                  aria-label="Subtitles and captions"
+                  aria-haspopup="menu"
+                  aria-expanded={ccMenuOpen}
+                  className={cn(
+                    'flex h-8 items-center justify-center rounded-full bg-black/50 px-2.5 text-white backdrop-blur-sm transition-colors hover:bg-black/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
+                    captionsOn && (localCues.length > 0 || (captions && captions.length > 0)) && 'bg-accent/25 text-accent',
+                    ccMenuOpen && 'ring-1 ring-white/40',
+                  )}
+                >
+                  <span className="text-[11px] font-bold leading-none">CC</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearPendingTap();
+                    closeAllMenus();
+                    setClearDisplay((prev) => !prev);
+                  }}
+                  aria-label={clearDisplay ? 'Restore controls' : 'Clear display'}
+                  aria-pressed={clearDisplay}
+                  title="Hide player overlays"
+                  className="flex h-8 w-8 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur-sm transition-colors hover:bg-black/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                >
+                  <Icon name={clearDisplay ? 'eye' : 'eyeOff'} size="sm" />
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Desktop Shared Subtitles + .srt/.vtt Upload Menu (NO Bunny auto-translation) */}
+        <AnimatePresence>
+          {ccMenuOpen && !clearDisplay && (
+            <motion.div
+              role="menu"
+              data-player-control="true"
+              onPointerDown={(e) => e.stopPropagation()}
+              aria-label="Subtitles and captions"
+              style={{
+                backgroundColor: 'var(--menu-bg, #0a0a0a)',
+                color: 'var(--menu-text, #ffffff)',
+                borderColor: 'var(--menu-border, rgba(255,255,255,0.2))',
+              }}
+              className="absolute bottom-14 right-3 z-50 w-72 overflow-hidden rounded-2xl border p-2 shadow-2xl"
+              initial={reduced ? { opacity: 0 } : { opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 6 }}
+              transition={{ duration: reduced ? 0 : 0.14 }}
+            >
+              {sharedSubtitles && sharedSubtitles.length > 0 && (
+                <div className="mb-2 border-b border-white/10 pb-2">
+                  <p className="px-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-muted">
+                    Available Subtitles ({sharedSubtitles.length})
+                  </p>
+                  <div className="max-h-36 space-y-0.5 overflow-y-auto">
+                    {sharedSubtitles.map((track) => {
+                      const active = captionsOn && activeSharedSubId === track.id;
+                      return (
+                        <button
+                          key={track.id}
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={active}
+                          onClick={() => void selectSharedSubtitle(track)}
+                          className={cn(
+                            'flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-surface-2',
+                            active && 'bg-primary/15 font-bold text-primary',
+                          )}
+                        >
+                          <span className="truncate">
+                            {track.label}{' '}
+                            {track.uploaderName && (
+                              <span className="text-[10px] font-normal text-muted">
+                                · {track.uploaderName}
+                              </span>
+                            )}
+                          </span>
+                          {active && <Icon name="check" size="sm" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <div className="mb-1.5 px-1.5">
+                <p className="mb-1 text-[10px] font-bold uppercase tracking-wider text-muted">
+                  Add Subtitle (.srt / .vtt)
+                </p>
+                <div className="mb-1.5 flex flex-wrap gap-1">
+                  {SUBTITLE_LANGUAGES.slice(0, 4).map((l) => (
+                    <button
+                      key={l.code}
+                      type="button"
+                      onClick={() => setUploadSubLang(l.code)}
+                      className={cn(
+                        'rounded-full px-2 py-0.5 text-[10px] font-semibold transition-colors',
+                        uploadSubLang === l.code
+                          ? 'bg-primary text-white'
+                          : 'bg-surface-2 text-muted hover:text-fg',
+                      )}
+                    >
+                      {l.label}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={uploadingSub}
+                  onClick={() => subtitleInputRef.current?.click()}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-surface-2 px-3 py-2 text-xs font-semibold text-fg transition-colors hover:bg-primary hover:text-white disabled:opacity-50"
+                >
+                  <Icon name="upload" size="sm" />
+                  <span>
+                    {uploadingSub
+                      ? 'Saving & sharing...'
+                      : onUploadSharedSubtitle
+                        ? 'Upload & Share .srt / .vtt'
+                        : 'Load .srt / .vtt from device'}
+                  </span>
+                </button>
+              </div>
+
+              {localSubName && (
+                <div className="mx-1.5 my-1 rounded-lg bg-surface-2 px-2.5 py-1.5 text-[11px] text-muted truncate">
+                  Active: <strong className="text-fg">{localSubName}</strong>
+                </div>
+              )}
+              {(localCues.length > 0 || (captions && captions.length > 0)) && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    toggleCaptions();
+                    setCcMenuOpen(false);
+                  }}
+                  className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-left text-xs font-semibold hover:bg-surface-2"
+                >
+                  <span>{captionsOn ? 'Turn subtitles off' : 'Show subtitles'}</span>
+                  <Icon name={captionsOn ? 'check' : 'eyeOff'} size="sm" />
+                </button>
+              )}
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Desktop Quality menu */}
+        <AnimatePresence>
+          {qualityOpen && !clearDisplay && effectiveQualities.length > 1 && (
+            <motion.div
+              role="menu"
+              data-player-control="true"
+              onPointerDown={(e) => e.stopPropagation()}
+              aria-label="Video quality"
+              style={{
+                backgroundColor: 'var(--menu-bg, #0a0a0a)',
+                color: 'var(--menu-text, #ffffff)',
+                borderColor: 'var(--menu-border, rgba(255,255,255,0.2))',
+              }}
+              className="absolute bottom-14 right-24 z-50 min-w-[128px] overflow-hidden rounded-2xl border py-1 shadow-2xl"
+              initial={reduced ? { opacity: 0 } : { opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 6 }}
+              transition={{ duration: reduced ? 0 : 0.14 }}
+            >
+              {effectiveQualities.map((q, idx) => (
+                <button
+                  key={q.label + q.src}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={qualityIdx === idx}
+                  onClick={() => switchQuality(idx)}
+                  className={cn(
+                    'flex w-full items-center justify-between gap-3 px-4 py-2 text-left text-xs font-semibold hover:bg-surface-2',
+                    qualityIdx === idx && 'text-primary',
+                  )}
+                >
+                  <span>{q.label}</span>
+                  {qualityIdx === idx && <Icon name="check" size="sm" />}
+                </button>
+              ))}
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Desktop Speed menu */}
+        <AnimatePresence>
+          {speedOpen && !clearDisplay && (
+            <motion.div
+              role="menu"
+              data-player-control="true"
+              onPointerDown={(e) => e.stopPropagation()}
+              aria-label="Playback speed"
+              style={{
+                backgroundColor: 'var(--menu-bg, #0a0a0a)',
+                color: 'var(--menu-text, #ffffff)',
+                borderColor: 'var(--menu-border, rgba(255,255,255,0.2))',
+              }}
+              className="absolute bottom-14 right-14 z-50 min-w-[110px] overflow-hidden rounded-2xl border py-1 shadow-2xl"
+              initial={reduced ? { opacity: 0 } : { opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 6 }}
+              transition={{ duration: reduced ? 0 : 0.14 }}
+            >
+              {SPEEDS.map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={speed === option}
+                  onClick={() => {
+                    setSpeed(option);
+                    setSpeedOpen(false);
+                  }}
+                  className={cn(
+                    'flex w-full items-center justify-between gap-3 px-4 py-2 text-left text-sm hover:bg-surface-2',
+                    speed === option && 'font-semibold text-primary',
+                  )}
+                >
+                  <span>{option}x</span>
+                  {speed === option && <Icon name="check" size="sm" />}
+                </button>
+              ))}
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+
+      {/* Mobile Premium Curved Bottom Sheet for Quality, Speed, Subtitles & Clean Mode */}
+      <BottomSheet
+        open={mobileMoreOpen}
+        onClose={() => setMobileMoreOpen(false)}
+        title="Playback Options"
+      >
+        <div className="space-y-5 pb-2">
+          {/* Quality Selector */}
+          {effectiveQualities.length > 1 && (
+            <div>
+              <p className="mb-2 text-xs font-bold uppercase tracking-wider text-muted">
+                Video Quality
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {effectiveQualities.map((q, idx) => (
+                  <button
+                    key={q.label + q.src}
+                    type="button"
+                    onClick={() => {
+                      switchQuality(idx);
+                      setMobileMoreOpen(false);
+                    }}
+                    className={cn(
+                      'rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors',
+                      qualityIdx === idx
+                        ? 'border-primary bg-primary text-white shadow-sm'
+                        : 'border-line bg-surface-2 text-fg hover:bg-surface-3',
+                    )}
+                  >
+                    {q.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Speed Selector */}
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wider text-muted">
+              Playback Speed
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {SPEEDS.map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  onClick={() => {
+                    setSpeed(option);
+                    setMobileMoreOpen(false);
+                  }}
+                  className={cn(
+                    'rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors',
+                    speed === option
+                      ? 'border-primary bg-primary text-white shadow-sm'
+                      : 'border-line bg-surface-2 text-fg hover:bg-surface-3',
+                  )}
+                >
+                  {option}x
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Community Subtitles & Upload */}
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wider text-muted">
+              Subtitles (CC)
+            </p>
+            {sharedSubtitles && sharedSubtitles.length > 0 && (
+              <div className="mb-3 space-y-1.5">
+                {sharedSubtitles.map((track) => {
+                  const active = captionsOn && activeSharedSubId === track.id;
+                  return (
+                    <button
+                      key={track.id}
+                      type="button"
+                      onClick={() => void selectSharedSubtitle(track)}
+                      className={cn(
+                        'flex w-full items-center justify-between rounded-2xl border px-3.5 py-2.5 text-left text-xs font-semibold transition-colors',
+                        active
+                          ? 'border-primary bg-primary/15 text-primary'
+                          : 'border-line bg-surface-2 text-fg hover:bg-surface-3',
+                      )}
+                    >
+                      <span className="truncate">
+                        {track.label}{' '}
+                        {track.uploaderName && (
+                          <span className="font-normal text-muted">· {track.uploaderName}</span>
+                        )}
+                      </span>
+                      {active && <Icon name="check" size="sm" />}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="rounded-2xl border border-line bg-surface-2/80 p-3 space-y-2.5">
+              <div className="flex flex-wrap gap-1.5">
+                {SUBTITLE_LANGUAGES.slice(0, 4).map((l) => (
+                  <button
+                    key={l.code}
+                    type="button"
+                    onClick={() => setUploadSubLang(l.code)}
+                    className={cn(
+                      'rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors',
+                      uploadSubLang === l.code
+                        ? 'bg-primary text-white'
+                        : 'bg-surface-1 text-muted hover:text-fg',
+                    )}
+                  >
+                    {l.label}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                disabled={uploadingSub}
+                onClick={() => subtitleInputRef.current?.click()}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-surface-1 px-3 py-2.5 text-xs font-semibold text-fg transition-colors hover:bg-primary hover:text-white disabled:opacity-50"
+              >
+                <Icon name="upload" size="sm" />
+                <span>
+                  {uploadingSub ? 'Saving & sharing...' : 'Upload & Share .srt / .vtt'}
+                </span>
+              </button>
+              {(localCues.length > 0 || (captions && captions.length > 0)) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    toggleCaptions();
+                    setMobileMoreOpen(false);
+                  }}
+                  className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-xs font-semibold text-muted hover:bg-surface-1 hover:text-fg"
+                >
+                  <span>{captionsOn ? 'Turn subtitles off' : 'Show subtitles'}</span>
+                  <Icon name={captionsOn ? 'check' : 'eyeOff'} size="sm" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Display & Orientation Quick Controls */}
+          <div className="grid grid-cols-2 gap-2.5 border-t border-line pt-3">
+            <button
+              type="button"
+              onClick={() => {
+                setClearDisplay((prev) => !prev);
+                setMobileMoreOpen(false);
+              }}
+              className="flex items-center justify-center gap-2 rounded-2xl border border-line bg-surface-2 px-3 py-2.5 text-xs font-semibold text-fg hover:bg-surface-3"
+            >
+              <Icon name={clearDisplay ? 'eye' : 'eyeOff'} size="sm" />
+              <span>{clearDisplay ? 'Show Controls' : 'Clean Mode'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMoreOpen(false);
+                void (isLandscapeVideo ? toggleRotate() : toggleFullscreen());
+              }}
+              className="flex items-center justify-center gap-2 rounded-2xl border border-line bg-surface-2 px-3 py-2.5 text-xs font-semibold text-fg hover:bg-surface-3"
+            >
+              <Icon name={isLandscapeVideo ? 'rotate' : 'fullscreen'} size="sm" />
+              <span>{isLandscapeVideo ? (rotatedTheater ? 'Exit Rotate' : 'Rotate Full') : 'Fullscreen'}</span>
+            </button>
+          </div>
+        </div>
+      </BottomSheet>
+    </div>
+  );
+}

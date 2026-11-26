@@ -1,0 +1,74 @@
+@import "@xhare/ui/styles.css";
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ---------------------------------------------------------------------------
+ * Xhare web — global overrides & theme brand utilities
+ * ------------------------------------------------------------------------- */
+
+:root {
+  --font: var(--font-inter, "Proxima Nova", "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+}
+
+.xhare-logo-light {
+  display: none;
+}
+
+.xhare-logo-dark {
+  display: block;
+}
+
+[data-theme="light"] .xhare-logo-light {
+  display: block;
+}
+
+[data-theme="light"] .xhare-logo-dark {
+  display: none;
+}
+
+@layer base {
+  html,
+  body {
+    min-height: 100%;
+    overflow-x: clip;
+  }
+
+  body {
+    background-color: var(--bg);
+    color: var(--text);
+    overscroll-behavior-y: auto;
+  }
+}
+
+@layer components {
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .feed-snap {
+    overflow-y: auto;
+    scroll-snap-type: y mandatory;
+    scroll-behavior: smooth;
+  }
+
+  .feed-snap-item {
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
+  }
+
+  .feed-snap::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .feed-snap {
+    scroll-behavior: auto;
+  }
+}

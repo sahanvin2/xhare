@@ -1,0 +1,191 @@
+import 'dart:async';
+import 'dart:convert';
+import 'package:material_ui/material_ui.dart';
+import '../core/network/api_client.dart';
+import '../core/network/token_store.dart';
+import '../core/socket/socket_service.dart';
+import '../models/xhare_models.dart';
+import '../services/xhare_repository.dart';
+
+/// Root reactive state for Auth session, Dark/Light theme, and Notifications badge.
+class XhareAppState extends ChangeNotifier {
+  XhareAppState({this.autoFetch = true}) {
+    ApiClient.instance.onSessionExpired = _handleExpiredSession;
+    _notifSub = SocketService.instance.notificationEvents.listen((_) {
+      _unreadNotifications += 1;
+      notifyListeners();
+    });
+  }
+
+  final bool autoFetch;
+
+  final XhareRepository _repo = XhareRepository.instance;
+  StreamSubscription<Map<String, dynamic>>? _notifSub;
+
+  XhareUser? _me;
+  ThemeMode _themeMode = ThemeMode.dark;
+  bool _ready = false;
+  int _unreadNotifications = 0;
+
+  XhareUser? get me => _me;
+  bool get isLoggedIn => _me != null;
+  ThemeMode get themeMode => _themeMode;
+  bool get isDark => _themeMode == ThemeMode.dark;
+  bool get isReady => _ready;
+  int get unreadNotifications => _unreadNotifications;
+
+  Future<void> init() async {
+    final savedTheme = await TokenStore.instance.getThemeMode();
+    if (savedTheme == 'light') {
+      _themeMode = ThemeMode.light;
+    }
+
+    final token = await TokenStore.instance.getAccessToken();
+    final cached = await TokenStore.instance.getCachedUserJson();
+    if (cached != null && cached.isNotEmpty) {
+      try {
+        _me = XhareUser.fromJson(Map<String, dynamic>.from(jsonDecode(cached) as Map));
+      } catch (_) {}
+    }
+
+    if (token != null && token.isNotEmpty) {
+      try {
+        final liveUser = await _repo.getMe();
+        _me = liveUser;
+        await TokenStore.instance.saveSession(
+          accessToken: token,
+          userJson: jsonEncode(liveUser.toJson()),
+        );
+        SocketService.instance.connect(token);
+        await refreshUnreadCount();
+      } catch (_) {
+        if (_me == null) {
+          await TokenStore.instance.clearSession();
+        }
+      }
+    }
+    _ready = true;
+    notifyListeners();
+  }
+
+  Future<void> refreshUnreadCount() async {
+    if (_me == null) {
+      _unreadNotifications = 0;
+      notifyListeners();
+      return;
+    }
+    try {
+      final list = await _repo.fetchNotifications();
+      _unreadNotifications = list.where((n) => !n.read).length;
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  void clearUnreadNotifications() {
+    if (_unreadNotifications == 0) return;
+    _unreadNotifications = 0;
+    notifyListeners();
+  }
+
+  Future<void> login(String identifier, String password) async {
+    final data = await _repo.login(identifier, password);
+    final accessToken = (data['accessToken'] ?? '').toString();
+    final refreshToken = data['refreshToken']?.toString();
+    final rawUser = data['user'] is Map
+        ? Map<String, dynamic>.from(data['user'] as Map)
+        : <String, dynamic>{};
+
+    await TokenStore.instance.saveSession(
+      accessToken: accessToken,
+      refreshToken: refreshToken,
+      userJson: jsonEncode(rawUser),
+    );
+    _me = XhareUser.fromJson(rawUser);
+    try {
+      final fresh = await _repo.getMe();
+      _me = fresh;
+      await TokenStore.instance.saveSession(
+        accessToken: accessToken,
+        refreshToken: refreshToken,
+        userJson: jsonEncode(fresh.toJson()),
+      );
+    } catch (_) {}
+
+    SocketService.instance.connect(accessToken);
+    await refreshUnreadCount();
+    notifyListeners();
+  }
+
+  Future<void> signup({
+    required String email,
+    required String password,
+    required String username,
+    required String dob,
+  }) async {
+    await _repo.signup(
+      email: email,
+      password: password,
+      username: username,
+      dob: dob,
+    );
+    await login(email, password);
+  }
+
+  Future<void> refreshMe() async {
+    if (_me == null) return;
+    _me = await _repo.getMe();
+    final token = await TokenStore.instance.getAccessToken();
+    if (token != null) {
+      await TokenStore.instance.saveSession(
+        accessToken: token,
+        userJson: jsonEncode(_me!.toJson()),
+      );
+    }
+    notifyListeners();
+  }
+
+  Future<void> toggleTheme() async {
+    _themeMode = _themeMode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark;
+    await TokenStore.instance.saveThemeMode(
+      _themeMode == ThemeMode.dark ? 'dark' : 'light',
+    );
+    notifyListeners();
+  }
+
+  Future<void> logout() async {
+    final refresh = await TokenStore.instance.getRefreshToken();
+    await _repo.logout(refresh);
+    await TokenStore.instance.clearSession();
+    SocketService.instance.disconnect();
+    _me = null;
+    _unreadNotifications = 0;
+    notifyListeners();
+  }
+
+  void _handleExpiredSession() {
+    SocketService.instance.disconnect();
+    _me = null;
+    _unreadNotifications = 0;
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _notifSub?.cancel();
+    super.dispose();
+  }
+}
+
+class XhareStateScope extends InheritedNotifier<XhareAppState> {
+  const XhareStateScope({
+    super.key,
+    required XhareAppState notifier,
+    required super.child,
+  }) : super(notifier: notifier);
+
+  static XhareAppState of(BuildContext context) {
+    final scope = context.dependOnInheritedWidgetOfExactType<XhareStateScope>();
+    assert(scope != null, 'XhareStateScope not found in widget tree');
+    return scope!.notifier!;
+  }
+}

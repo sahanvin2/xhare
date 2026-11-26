@@ -1,0 +1,1488 @@
+// =============================================================================
+// Xhare — Prisma schema (packages/db)
+// PostgreSQL + Prisma ORM. Domain: xhare.cc
+//
+// Conventions:
+//   - Every table is mapped to snake_case via @@map.
+//   - camelCase columns are mapped to snake_case via @map.
+//   - IDs are cuid() generated client-side by Prisma.
+//   - createdAt / updatedAt on every record.
+//   - Soft-delete via nullable deletedAt where the entity is user-visible.
+// =============================================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// =============================================================================
+// Enums
+// =============================================================================
+
+/// Platform-level authorization roles. A user may hold several.
+enum RoleKey {
+  SUPER_ADMIN
+  ADMIN
+  COMMUNITY_MODERATOR
+  SENIOR_MODERATOR
+  COPYRIGHT_AGENT
+  SUPPORT_AGENT
+  VERIFIED_CREATOR
+  CREATOR
+  BUSINESS
+  TEEN
+  USER
+  LIVE_MODERATOR
+}
+
+/// TikTok-style vertical short vs YouTube-style horizontal long form.
+enum VideoKind {
+  SHORT
+  LONG
+}
+
+enum VideoStatus {
+  DRAFT
+  PROCESSING
+  SCHEDULED
+  PUBLISHED
+  PENDING_REVIEW
+  RESTRICTED
+  REMOVED
+}
+
+enum Visibility {
+  PUBLIC
+  PRIVATE
+  UNLISTED
+  FOLLOWERS
+}
+
+enum ReportStatus {
+  PENDING
+  UNDER_REVIEW
+  ESCALATED
+  RESOLVED
+  DISMISSED
+}
+
+enum ReportCategory {
+  SPAM
+  HARASSMENT
+  HATE_SPEECH
+  NUDITY
+  VIOLENCE
+  COPYRIGHT
+  IMPERSONATION
+  MINOR_SAFETY
+  SCAM
+  MISINFORMATION
+  ILLEGAL_ACTIVITY
+  SELF_HARM
+  OTHER
+}
+
+enum StrikeSeverity {
+  WARNING
+  MINOR
+  MAJOR
+  CRITICAL
+}
+
+enum ModerationActionType {
+  APPROVE_VIDEO
+  REMOVE_VIDEO
+  RESTRICT_VIDEO
+  UNLIST_VIDEO
+  REINSTATE_VIDEO
+  REMOVE_COMMENT
+  DELETE_COMMENT
+  PIN_COMMENT
+  SUSPEND_USER
+  BAN_USER
+  WARN_USER
+  DISABLE_LIVE
+  FLAG_CONTENT
+  OTHER
+}
+
+enum NotificationType {
+  LIKE
+  COMMENT
+  COMMENT_LIKE
+  FOLLOW
+  MENTION
+  REPOST
+  VIDEO_APPROVED
+  VIDEO_REJECTED
+  STRIKE_RECEIVED
+  NEW_FOLLOWER
+  LIVE_STARTED
+  GIFT_RECEIVED
+  MESSAGE
+  SYSTEM
+  MODERATION
+  COPYRIGHT
+}
+
+enum MessageType {
+  TEXT
+  IMAGE
+  VIDEO
+  AUDIO
+  FILE
+  SYSTEM
+  GIFT
+}
+
+enum PlaylistPrivacy {
+  PUBLIC
+  PRIVATE
+  UNLISTED
+}
+
+enum AgeGroup {
+  CHILD
+  TEEN
+  ADULT
+}
+
+// =============================================================================
+// Identity & access
+// =============================================================================
+
+model User {
+  id             String    @id @default(cuid())
+  username       String    @unique
+  email          String    @unique
+  passwordHash   String    @map("password_hash")
+  displayName    String    @map("display_name")
+  bio            String?
+  avatarKey      String?   @map("avatar_key")
+  bannerKey      String?   @map("banner_key")
+  phone          String?
+  dateOfBirth    DateTime? @map("date_of_birth")
+  ageGroup       AgeGroup  @default(ADULT) @map("age_group")
+  isVerified     Boolean   @default(false) @map("is_verified")
+  isPrivate      Boolean   @default(false) @map("is_private")
+  isBusiness     Boolean   @default(false) @map("is_business")
+  isSuspended    Boolean   @default(false) @map("is_suspended")
+  suspendedUntil DateTime? @map("suspended_until")
+  deletedAt      DateTime? @map("deleted_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  profile                Profile?
+  roles                  UserRole[]
+  sessions               Session[]
+  oauthAccounts          OAuthAccount[]
+  passkeys               Passkey[]
+  twoFactor              TwoFactor?
+  following              Follow[]            @relation("Following")
+  followers              Follow[]            @relation("Followers")
+  blocksMade             Block[]             @relation("Blocker")
+  blocksReceived         Block[]             @relation("Blocked")
+  mutesMade              Mute[]              @relation("Muter")
+  mutesReceived          Mute[]              @relation("Muted")
+  videos                 Video[]             @relation("VideoAuthor")
+  sounds                 Sound[]
+  likes                  Like[]
+  comments               Comment[]
+  commentLikes           CommentLike[]
+  saves                  Save[]
+  collections            Collection[]
+  reposts                Repost[]
+  shares                 Share[]
+  views                  View[]
+  watchEvents            WatchEvent[]
+  playlists              Playlist[]
+  watchHistory           WatchHistory[]
+  conversationMemberships ConversationMember[]
+  messages               Message[]
+  notifications          Notification[]      @relation("NotificationUser")
+  notificationsActed     Notification[]      @relation("NotificationActor")
+  pushSubscriptions      PushSubscription[]
+  deviceTokens           DeviceToken[]
+  liveStreams            LiveStream[]
+  liveChatMessages       LiveChatMessage[]
+  coinLedgerEntries      CoinLedgerEntry[]
+  wallet                 Wallet?
+  payouts                Payout[]
+  reportsMade            Report[]            @relation("ReportReporter")
+  reportsHandled         Report[]            @relation("ReportHandler")
+  moderationActions      ModerationAction[]
+  strikesReceived        Strike[]            @relation("StrikeUser")
+  strikesGiven           Strike[]            @relation("StrikeModerator")
+  appeals                Appeal[]            @relation("AppealUser")
+  appealsReviewed        Appeal[]            @relation("AppealReviewer")
+  auditLogs              AuditLog[]
+  copyrightClaims        CopyrightClaim[]
+  counterNotices         CounterNotice[]
+  repeatInfringerRecord  RepeatInfringerRecord?
+  consentRecords         ConsentRecord[]
+  dataRequests           DataRequest[]
+  businessAccount        BusinessAccount?
+  teamMemberships        TeamMember[]
+  adDisclosures          AdDisclosure[]
+  searchQueryLogs        SearchQueryLog[]
+  mentionsReceived       Mention[]           @relation("MentionUser")
+  mentionsCreated        Mention[]           @relation("MentionCreator")
+  announcementsCreated   Announcement[]
+
+  @@map("users")
+}
+
+model Profile {
+  id          String    @id @default(cuid())
+  userId      String    @unique @map("user_id")
+  bio         String?
+  websiteUrl  String?   @map("website_url")
+  location    String?
+  occupation  String?
+  themeColor  String?   @map("theme_color")
+  pronoun     String?
+  birthday    DateTime?
+  socialLinks Json?     @map("social_links")
+  deletedAt   DateTime? @map("deleted_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("profiles")
+}
+
+model Role {
+  id          String  @id @default(cuid())
+  key         RoleKey @unique
+  name        String
+  description String?
+  permissions Json?
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  userRoles UserRole[]
+
+  @@map("roles")
+}
+
+model UserRole {
+  id        String    @id @default(cuid())
+  userId    String    @map("user_id")
+  roleId    String    @map("role_id")
+  grantedAt DateTime  @default(now()) @map("granted_at")
+  grantedBy String?   @map("granted_by")
+  expiresAt DateTime? @map("expires_at")
+  deletedAt DateTime? @map("deleted_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, roleId])
+  @@index([roleId])
+  @@map("user_roles")
+}
+
+model Session {
+  id         String    @id @default(cuid())
+  userId     String    @map("user_id")
+  token      String    @unique
+  userAgent  String?   @map("user_agent")
+  ip         String?
+  expiresAt  DateTime  @map("expires_at")
+  revokedAt  DateTime? @map("revoked_at")
+  lastSeenAt DateTime? @map("last_seen_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+model OAuthAccount {
+  id                String    @id @default(cuid())
+  userId            String    @map("user_id")
+  provider          String
+  providerAccountId String    @map("provider_account_id")
+  accessToken       String?   @map("access_token")
+  refreshToken      String?   @map("refresh_token")
+  expiresAt         DateTime? @map("expires_at")
+  scope             String?
+  idToken           String?   @map("id_token")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+  @@map("oauth_accounts")
+}
+
+model Passkey {
+  id           String    @id @default(cuid())
+  userId       String    @map("user_id")
+  credentialId String    @unique @map("credential_id")
+  publicKey    String    @map("public_key")
+  counter      Int       @default(0)
+  transports   Json?
+  deviceType   String?   @map("device_type")
+  lastUsedAt   DateTime? @map("last_used_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("passkeys")
+}
+
+model TwoFactor {
+  id          String    @id @default(cuid())
+  userId      String    @unique @map("user_id")
+  secret      String
+  enabled     Boolean   @default(false)
+  method      String    @default("totp")
+  backupCodes Json?     @map("backup_codes")
+  verifiedAt  DateTime? @map("verified_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("two_factor")
+}
+// =============================================================================
+// Social graph
+// =============================================================================
+
+model Follow {
+  id           String   @id @default(cuid())
+  followerId   String   @map("follower_id")
+  targetUserId String   @map("target_user_id")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  follower   User @relation("Following", fields: [followerId], references: [id], onDelete: Cascade)
+  targetUser User @relation("Followers", fields: [targetUserId], references: [id], onDelete: Cascade)
+
+  @@unique([followerId, targetUserId])
+  @@index([targetUserId])
+  @@map("follows")
+}
+
+model Block {
+  id        String   @id @default(cuid())
+  blockerId String   @map("blocker_id")
+  blockedId String   @map("blocked_id")
+  reason    String?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  blocker User @relation("Blocker", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked User @relation("Blocked", fields: [blockedId], references: [id], onDelete: Cascade)
+
+  @@unique([blockerId, blockedId])
+  @@index([blockedId])
+  @@map("blocks")
+}
+
+model Mute {
+  id        String   @id @default(cuid())
+  muterId   String   @map("muter_id")
+  mutedId   String   @map("muted_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  muter User @relation("Muter", fields: [muterId], references: [id], onDelete: Cascade)
+  muted User @relation("Muted", fields: [mutedId], references: [id], onDelete: Cascade)
+
+  @@unique([muterId, mutedId])
+  @@index([mutedId])
+  @@map("mutes")
+}
+
+// =============================================================================
+// Content
+// =============================================================================
+
+model Video {
+  id            String       @id @default(cuid())
+  authorId      String       @map("author_id")
+  sourceVideoId String?      @map("source_video_id")
+  categoryId    String?      @map("category_id")
+  soundId       String?      @map("sound_id")
+  kind          VideoKind    @default(SHORT)
+  title         String?
+  caption       String?
+  status        VideoStatus  @default(DRAFT)
+  visibility    Visibility   @default(PUBLIC)
+  durationMs    Int          @default(0) @map("duration_ms")
+  width         Int          @default(1080)
+  height        Int          @default(1920)
+  hlsKey         String?      @map("hls_key")
+  thumbKey       String?      @map("thumb_key")
+  seoTitle       String?      @map("seo_title")
+  seoDescription String?      @map("seo_description")
+  seoKeywords    Json?        @map("seo_keywords")
+  allowComments Boolean      @default(true) @map("allow_comments")
+  allowDuet     Boolean      @default(true) @map("allow_duet")
+  allowStitch   Boolean      @default(true) @map("allow_stitch")
+  allowSave     Boolean      @default(true) @map("allow_save")
+  isPinned      Boolean      @default(false) @map("is_pinned")
+  scheduledAt   DateTime?    @map("scheduled_at")
+  publishedAt   DateTime?    @map("published_at")
+  deletedAt     DateTime?    @map("deleted_at")
+  createdAt     DateTime     @default(now()) @map("created_at")
+  updatedAt     DateTime     @updatedAt @map("updated_at")
+
+  author          User                @relation("VideoAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  sourceVideo     Video?              @relation("VideoDuetStitch", fields: [sourceVideoId], references: [id], onDelete: SetNull)
+  duetVideos      Video[]             @relation("VideoDuetStitch")
+  category        Category?           @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  sound           Sound?              @relation(fields: [soundId], references: [id], onDelete: SetNull)
+  stats           VideoStats?
+  assets          VideoAsset[]
+  hashtags        VideoHashtag[]
+  mentions        Mention[]
+  likes           Like[]
+  comments        Comment[]
+  saves           Save[]
+  reposts         Repost[]
+  shares          Share[]
+  views           View[]
+  watchEvents     WatchEvent[]
+  playlistItems   PlaylistItem[]
+  watchHistory    WatchHistory[]
+  copyrightClaims CopyrightClaim[]
+  fingerprints    ContentFingerprint[]
+  adDisclosures   AdDisclosure[]
+
+  @@index([status, visibility, createdAt])
+  @@index([authorId, createdAt])
+  @@index([categoryId])
+  @@map("videos")
+}
+
+model VideoStats {
+  id                     String   @id @default(cuid())
+  videoId                String   @unique @map("video_id")
+  impressionCount        Int      @default(0) @map("impression_count")
+  uniqueViewerCount      Int      @default(0) @map("unique_viewer_count")
+  viewCount              Int      @default(0) @map("view_count")
+  likeCount              Int      @default(0) @map("like_count")
+  commentCount           Int      @default(0) @map("comment_count")
+  shareCount             Int      @default(0) @map("share_count")
+  saveCount              Int      @default(0) @map("save_count")
+  repostCount            Int      @default(0) @map("repost_count")
+  playCount              Int      @default(0) @map("play_count")
+  totalWatchTimeMs       Int      @default(0) @map("total_watch_time_ms")
+  averageWatchDurationMs Int      @default(0) @map("average_watch_duration_ms")
+  completionRate         Float    @default(0) @map("completion_rate")
+  createdAt              DateTime @default(now()) @map("created_at")
+  updatedAt              DateTime @updatedAt @map("updated_at")
+
+  video Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@map("video_stats")
+}
+
+model VideoAsset {
+  id          String   @id @default(cuid())
+  videoId     String   @map("video_id")
+  type        String   @default("rendition")
+  key         String
+  url         String?
+  width       Int?
+  height      Int?
+  bitrateKbps Int?     @map("bitrate_kbps")
+  durationMs  Int?     @map("duration_ms")
+  sizeBytes   Int?     @map("size_bytes")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  video Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@index([videoId, type])
+  @@map("video_assets")
+}
+
+model Sound {
+  id          String    @id @default(cuid())
+  creatorId   String    @map("creator_id")
+  title       String
+  artist      String?
+  coverKey    String?   @map("cover_key")
+  audioKey    String?   @map("audio_key")
+  durationMs  Int?      @map("duration_ms")
+  licenseType String?   @map("license_type")
+  isOriginal  Boolean   @default(false) @map("is_original")
+  deletedAt   DateTime? @map("deleted_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  creator User    @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  videos  Video[]
+
+  @@index([creatorId])
+  @@map("sounds")
+}
+
+model Hashtag {
+  id          String    @id @default(cuid())
+  name        String    @unique
+  slug        String    @unique
+  description String?
+  postCount   Int       @default(0) @map("post_count")
+  viewCount   Int       @default(0) @map("view_count")
+  isTrending  Boolean   @default(false) @map("is_trending")
+  deletedAt   DateTime? @map("deleted_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  videos VideoHashtag[]
+
+  @@map("hashtags")
+}
+
+model VideoHashtag {
+  id        String   @id @default(cuid())
+  videoId   String   @map("video_id")
+  hashtagId String   @map("hashtag_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  video   Video   @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  hashtag Hashtag @relation(fields: [hashtagId], references: [id], onDelete: Cascade)
+
+  @@unique([videoId, hashtagId])
+  @@index([hashtagId])
+  @@map("video_hashtags")
+}
+
+model Mention {
+  id              String   @id @default(cuid())
+  videoId         String?  @map("video_id")
+  commentId       String?  @map("comment_id")
+  mentionedUserId String   @map("mentioned_user_id")
+  createdById     String?  @map("created_by_id")
+  startIndex      Int?     @map("start_index")
+  endIndex        Int?     @map("end_index")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  video         Video?   @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  comment       Comment? @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  mentionedUser User     @relation("MentionUser", fields: [mentionedUserId], references: [id], onDelete: Cascade)
+  createdBy     User?    @relation("MentionCreator", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([mentionedUserId])
+  @@index([videoId])
+  @@map("mentions")
+}
+
+model Like {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  videoId   String   @map("video_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  video Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, videoId])
+  @@index([videoId])
+  @@map("likes")
+}
+
+model Comment {
+  id             String    @id @default(cuid())
+  videoId        String    @map("video_id")
+  authorId       String    @map("author_id")
+  parentId       String?   @map("parent_id")
+  body           String
+  isPinned       Boolean   @default(false) @map("is_pinned")
+  isCreatorLiked Boolean   @default(false) @map("is_creator_liked")
+  likeCount      Int       @default(0) @map("like_count")
+  replyCount     Int       @default(0) @map("reply_count")
+  deletedAt      DateTime? @map("deleted_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  video        Video         @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  author       User          @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  parent       Comment?      @relation("CommentReplies", fields: [parentId], references: [id], onDelete: SetNull)
+  replies      Comment[]     @relation("CommentReplies")
+  commentLikes CommentLike[]
+  mentions     Mention[]
+
+  @@index([videoId, createdAt])
+  @@index([parentId])
+  @@index([authorId])
+  @@map("comments")
+}
+
+model CommentLike {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  commentId String   @map("comment_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  comment Comment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, commentId])
+  @@index([commentId])
+  @@map("comment_likes")
+}
+
+model Save {
+  id           String     @id @default(cuid())
+  userId       String     @map("user_id")
+  videoId      String     @map("video_id")
+  collectionId String?    @map("collection_id")
+  createdAt    DateTime   @default(now()) @map("created_at")
+
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  video      Video       @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  collection Collection? @relation(fields: [collectionId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, videoId])
+  @@index([collectionId])
+  @@map("saves")
+}
+
+model Collection {
+  id          String    @id @default(cuid())
+  ownerId     String    @map("owner_id")
+  name        String
+  description String?
+  coverKey    String?   @map("cover_key")
+  isPublic    Boolean   @default(false) @map("is_public")
+  isDefault   Boolean   @default(false) @map("is_default")
+  deletedAt   DateTime? @map("deleted_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  owner User   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  saves Save[]
+
+  @@index([ownerId])
+  @@map("collections")
+}
+
+model Repost {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  videoId   String   @map("video_id")
+  caption   String?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  video Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, videoId])
+  @@index([videoId])
+  @@map("reposts")
+}
+
+model Share {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  videoId   String   @map("video_id")
+  platform  String?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  video Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@index([videoId])
+  @@map("shares")
+}
+
+model View {
+  id         String    @id @default(cuid())
+  userId     String?   @map("user_id")
+  videoId    String    @map("video_id")
+  sessionId  String?   @map("session_id")
+  ipHash     String?   @map("ip_hash")
+  userAgent  String?   @map("user_agent")
+  country    String?
+  city       String?
+  deviceType String?   @map("device_type")
+  source     String?
+  watchedAt  DateTime  @default(now()) @map("watched_at")
+
+  user  User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+  video Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@index([videoId, watchedAt])
+  @@map("views")
+}
+
+model WatchEvent {
+  id         String    @id @default(cuid())
+  userId     String?   @map("user_id")
+  videoId    String    @map("video_id")
+  sessionId  String?   @map("session_id")
+  startedAt  DateTime  @map("started_at")
+  endedAt    DateTime? @map("ended_at")
+  watchedMs  Int       @default(0) @map("watched_ms")
+  completed  Boolean   @default(false)
+  deviceType String?   @map("device_type")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  user  User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+  video Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@index([userId, videoId])
+  @@map("watch_events")
+}
+// =============================================================================
+// Playlists & history
+// =============================================================================
+
+model Playlist {
+  id          String          @id @default(cuid())
+  ownerId     String          @map("owner_id")
+  name        String
+  description String?
+  privacy     PlaylistPrivacy @default(PUBLIC)
+  coverKey    String?         @map("cover_key")
+  videoCount  Int             @default(0) @map("video_count")
+  deletedAt   DateTime?       @map("deleted_at")
+  createdAt   DateTime        @default(now()) @map("created_at")
+  updatedAt   DateTime        @updatedAt @map("updated_at")
+
+  owner User           @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  items PlaylistItem[]
+
+  @@index([ownerId])
+  @@map("playlists")
+}
+
+model PlaylistItem {
+  id         String   @id @default(cuid())
+  playlistId String   @map("playlist_id")
+  videoId    String   @map("video_id")
+  position   Int      @default(0)
+  addedAt    DateTime @default(now()) @map("added_at")
+
+  playlist Playlist @relation(fields: [playlistId], references: [id], onDelete: Cascade)
+  video    Video    @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@unique([playlistId, videoId])
+  @@index([videoId])
+  @@map("playlist_items")
+}
+
+model WatchHistory {
+  id              String   @id @default(cuid())
+  userId          String   @map("user_id")
+  videoId         String   @map("video_id")
+  watchedAt       DateTime @map("watched_at")
+  watchDurationMs Int      @default(0) @map("watch_duration_ms")
+  progress        Float    @default(0)
+  completed       Boolean  @default(false)
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  video Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, videoId])
+  @@index([videoId])
+  @@map("watch_history")
+}
+
+// =============================================================================
+// Messaging
+// =============================================================================
+
+model Conversation {
+  id            String    @id @default(cuid())
+  type          String    @default("DIRECT")
+  name          String?
+  createdById   String?   @map("created_by_id")
+  lastMessageId String?   @map("last_message_id")
+  lastMessageAt DateTime? @map("last_message_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  members  ConversationMember[]
+  messages Message[]
+
+  @@map("conversations")
+}
+
+model ConversationMember {
+  id             String    @id @default(cuid())
+  conversationId String    @map("conversation_id")
+  userId         String    @map("user_id")
+  role           String    @default("MEMBER")
+  joinedAt       DateTime  @default(now()) @map("joined_at")
+  lastReadAt     DateTime? @map("last_read_at")
+  muted          Boolean   @default(false)
+  deletedAt      DateTime? @map("deleted_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, userId])
+  @@index([userId])
+  @@map("conversation_members")
+}
+
+model Message {
+  id             String      @id @default(cuid())
+  conversationId String      @map("conversation_id")
+  senderId       String      @map("sender_id")
+  type           MessageType @default(TEXT)
+  body           String?
+  readBy         Json?       @map("read_by")
+  deletedAt      DateTime?   @map("deleted_at")
+  createdAt      DateTime    @default(now()) @map("created_at")
+  updatedAt      DateTime    @updatedAt @map("updated_at")
+
+  conversation Conversation        @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender       User                @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  attachments  MessageAttachment[]
+
+  @@index([conversationId, createdAt])
+  @@index([senderId])
+  @@map("messages")
+}
+
+model MessageAttachment {
+  id         String   @id @default(cuid())
+  messageId  String   @map("message_id")
+  type       String
+  key        String?
+  url        String?
+  mimeType   String?  @map("mime_type")
+  sizeBytes  Int?     @map("size_bytes")
+  width      Int?
+  height     Int?
+  durationMs Int?     @map("duration_ms")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([messageId])
+  @@map("message_attachments")
+}
+
+// =============================================================================
+// Notifications
+// =============================================================================
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String           @map("user_id")
+  actorId   String?          @map("actor_id")
+  type      NotificationType
+  title     String?
+  body      String?
+  data      Json?
+  read      Boolean          @default(false)
+  readAt    DateTime?        @map("read_at")
+  createdAt DateTime         @default(now()) @map("created_at")
+  updatedAt DateTime         @updatedAt @map("updated_at")
+
+  user  User  @relation("NotificationUser", fields: [userId], references: [id], onDelete: Cascade)
+  actor User? @relation("NotificationActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([userId, read, createdAt])
+  @@map("notifications")
+}
+
+model PushSubscription {
+  id        String    @id @default(cuid())
+  userId    String    @map("user_id")
+  endpoint  String    @unique
+  p256dh    String
+  auth      String
+  userAgent String?   @map("user_agent")
+  expiresAt DateTime? @map("expires_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("push_subscriptions")
+}
+
+model DeviceToken {
+  id         String   @id @default(cuid())
+  userId     String   @map("user_id")
+  platform   String
+  token      String   @unique
+  deviceName String?  @map("device_name")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("device_tokens")
+}
+// =============================================================================
+// Live streaming & monetization
+// =============================================================================
+
+model LiveStream {
+  id              String    @id @default(cuid())
+  userId          String    @map("user_id")
+  categoryId      String?   @map("category_id")
+  title           String
+  description     String?
+  thumbKey        String?   @map("thumb_key")
+  tags            String[]  @default([])
+  status          String    @default("CREATED")
+  startedAt       DateTime? @map("started_at")
+  endedAt         DateTime? @map("ended_at")
+  scheduledFor    DateTime? @map("scheduled_for")
+  viewerCount     Int       @default(0) @map("viewer_count")
+  peakViewerCount Int       @default(0) @map("peak_viewer_count")
+  totalViews      Int       @default(0) @map("total_views")
+  likeCount       Int       @default(0) @map("like_count")
+  rtmpUrl         String?   @map("rtmp_url")
+  streamKey       String?   @map("stream_key")
+  playbackUrl     String?   @map("playback_url")
+  deletedAt       DateTime? @map("deleted_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  user         User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category     Category?         @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  chatMessages LiveChatMessage[]
+
+  @@index([userId, status])
+  @@map("live_streams")
+}
+
+model LiveChatMessage {
+  id           String   @id @default(cuid())
+  liveStreamId String   @map("live_stream_id")
+  userId       String   @map("user_id")
+  body         String
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  liveStream LiveStream @relation(fields: [liveStreamId], references: [id], onDelete: Cascade)
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([liveStreamId, createdAt])
+  @@map("live_chat_messages")
+}
+
+model Gift {
+  id         String   @id @default(cuid())
+  name       String
+  priceCoins Int      @map("price_coins")
+  imageKey   String?  @map("image_key")
+  isActive   Boolean  @default(true) @map("is_active")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  @@map("gifts")
+}
+
+model CoinLedgerEntry {
+  id           String   @id @default(cuid())
+  userId       String   @map("user_id")
+  type         String
+  amount       Int
+  balanceAfter Int      @map("balance_after")
+  reason       String?
+  relatedId    String?  @map("related_id")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("coin_ledger_entries")
+}
+
+model Wallet {
+  id               String   @id @default(cuid())
+  userId           String   @unique @map("user_id")
+  balanceCoins     Int      @default(0) @map("balance_coins")
+  totalEarnedCoins Int      @default(0) @map("total_earned_coins")
+  totalSpentCoins  Int      @default(0) @map("total_spent_coins")
+  totalCashOutUsd  Float    @default(0) @map("total_cash_out_usd")
+  currency         String   @default("USD")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("wallets")
+}
+
+model Payout {
+  id            String    @id @default(cuid())
+  userId        String    @map("user_id")
+  amountUsd     Float     @map("amount_usd")
+  status        String    @default("PENDING")
+  method        String?
+  accountRef    String?   @map("account_ref")
+  processedAt   DateTime? @map("processed_at")
+  failureReason String?   @map("failure_reason")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status])
+  @@map("payouts")
+}
+// =============================================================================
+// Moderation & trust & safety
+// =============================================================================
+
+model Report {
+  id             String         @id @default(cuid())
+  targetType     String         @map("target_type")
+  targetId       String         @map("target_id")
+  category       ReportCategory
+  reason         String?
+  details        String?
+  status         ReportStatus   @default(PENDING)
+  priority       Int            @default(0)
+  reportedById   String?        @map("reported_by_id")
+  handledById    String?        @map("handled_by_id")
+  resolvedAt     DateTime?      @map("resolved_at")
+  resolutionNote String?        @map("resolution_note")
+  createdAt      DateTime       @default(now()) @map("created_at")
+  updatedAt      DateTime       @updatedAt @map("updated_at")
+
+  reportedBy User?    @relation("ReportReporter", fields: [reportedById], references: [id], onDelete: SetNull)
+  handledBy  User?    @relation("ReportHandler", fields: [handledById], references: [id], onDelete: SetNull)
+  strikes    Strike[]
+  appeals    Appeal[]
+
+  @@index([status, priority, createdAt])
+  @@index([targetType, targetId])
+  @@map("reports")
+}
+
+model ModerationAction {
+  id          String               @id @default(cuid())
+  moderatorId String               @map("moderator_id")
+  actionType  ModerationActionType @map("action_type")
+  targetType  String               @map("target_type")
+  targetId    String               @map("target_id")
+  reason      String?
+  note        String?
+  createdAt   DateTime             @default(now()) @map("created_at")
+
+  moderator User @relation(fields: [moderatorId], references: [id], onDelete: Cascade)
+
+  @@index([moderatorId, createdAt])
+  @@index([targetType, targetId])
+  @@map("moderation_actions")
+}
+
+model Strike {
+  id          String         @id @default(cuid())
+  userId      String         @map("user_id")
+  moderatorId String         @map("moderator_id")
+  reportId    String?        @map("report_id")
+  severity    StrikeSeverity @default(WARNING)
+  reason      String?
+  note        String?
+  active      Boolean        @default(true)
+  expiresAt   DateTime?      @map("expires_at")
+  createdAt   DateTime       @default(now()) @map("created_at")
+  updatedAt   DateTime       @updatedAt @map("updated_at")
+
+  user      User    @relation("StrikeUser", fields: [userId], references: [id], onDelete: Cascade)
+  moderator User    @relation("StrikeModerator", fields: [moderatorId], references: [id], onDelete: Cascade)
+  report    Report? @relation(fields: [reportId], references: [id], onDelete: SetNull)
+
+  @@index([userId, active])
+  @@map("strikes")
+}
+
+model Appeal {
+  id           String    @id @default(cuid())
+  reportId     String    @map("report_id")
+  userId       String    @map("user_id")
+  reviewerId   String?   @map("reviewer_id")
+  status       String    @default("PENDING")
+  reason       String?
+  decisionNote String?   @map("decision_note")
+  decidedAt    DateTime? @map("decided_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  report   Report @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  user     User   @relation("AppealUser", fields: [userId], references: [id], onDelete: Cascade)
+  reviewer User?  @relation("AppealReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
+
+  @@index([reportId])
+  @@map("appeals")
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorId    String?  @map("actor_id")
+  action     String
+  entityType String?  @map("entity_type")
+  entityId   String?  @map("entity_id")
+  metadata   Json?
+  ip         String?
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([actorId, createdAt])
+  @@map("audit_logs")
+}
+
+// =============================================================================
+// Copyright
+// =============================================================================
+
+model CopyrightClaim {
+  id                   String    @id @default(cuid())
+  claimantId           String    @map("claimant_id")
+  videoId              String?   @map("video_id")
+  contentFingerprintId String?   @map("content_fingerprint_id")
+  status               String    @default("PENDING")
+  description          String?
+  workTitle            String?   @map("work_title")
+  workType             String?   @map("work_type")
+  proofUrl             String?   @map("proof_url")
+  resolvedAt           DateTime? @map("resolved_at")
+  createdAt            DateTime  @default(now()) @map("created_at")
+  updatedAt            DateTime  @updatedAt @map("updated_at")
+
+  claimant       User                @relation(fields: [claimantId], references: [id], onDelete: Cascade)
+  video          Video?              @relation(fields: [videoId], references: [id], onDelete: SetNull)
+  fingerprint    ContentFingerprint? @relation(fields: [contentFingerprintId], references: [id], onDelete: SetNull)
+  counterNotices CounterNotice[]
+
+  @@index([status])
+  @@map("copyright_claims")
+}
+
+model CounterNotice {
+  id               String   @id @default(cuid())
+  copyrightClaimId String   @map("copyright_claim_id")
+  userId           String   @map("user_id")
+  statement        String
+  contactInfo      String?  @map("contact_info")
+  status           String   @default("PENDING")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  copyrightClaim CopyrightClaim @relation(fields: [copyrightClaimId], references: [id], onDelete: Cascade)
+  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([copyrightClaimId])
+  @@map("counter_notices")
+}
+
+model ContentFingerprint {
+  id        String   @id @default(cuid())
+  videoId   String?  @map("video_id")
+  hash      String   @unique
+  algorithm String   @default("sha256")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  video  Video?           @relation(fields: [videoId], references: [id], onDelete: SetNull)
+  claims CopyrightClaim[]
+
+  @@index([videoId])
+  @@map("content_fingerprints")
+}
+
+model RepeatInfringerRecord {
+  id             String    @id @default(cuid())
+  userId         String    @unique @map("user_id")
+  policy         String    @default("three_strikes")
+  currentStrikes Int       @default(0) @map("current_strikes")
+  maxStrikes     Int       @default(3) @map("max_strikes")
+  terminatedAt   DateTime? @map("terminated_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("repeat_infringer_records")
+}
+
+model GeoRestriction {
+  id          String   @id @default(cuid())
+  entityType  String   @map("entity_type")
+  entityId    String   @map("entity_id")
+  countryCode String   @map("country_code")
+  reason      String?
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@unique([entityType, entityId, countryCode])
+  @@index([entityType, entityId])
+  @@map("geo_restrictions")
+}
+// =============================================================================
+// Platform
+// =============================================================================
+
+model FeatureFlag {
+  id                String   @id @default(cuid())
+  key               String   @unique
+  value             Json?
+  enabled           Boolean  @default(true)
+  description       String?
+  rolloutPercentage Int      @default(100) @map("rollout_percentage")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  @@map("feature_flags")
+}
+
+model Announcement {
+  id          String    @id @default(cuid())
+  title       String
+  body        String
+  kind        String    @default("INFO")
+  audience    String    @default("ALL")
+  startsAt    DateTime? @map("starts_at")
+  endsAt      DateTime? @map("ends_at")
+  isActive    Boolean   @default(true) @map("is_active")
+  createdById String?   @map("created_by_id")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  createdBy User? @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@map("announcements")
+}
+
+model ConsentRecord {
+  id          String   @id @default(cuid())
+  userId      String   @map("user_id")
+  type        String
+  version     String
+  granted     Boolean  @default(true)
+  ip          String?
+  userAgent   String?  @map("user_agent")
+  consentText String?  @map("consent_text")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, type])
+  @@map("consent_records")
+}
+
+model DataRequest {
+  id          String    @id @default(cuid())
+  userId      String    @map("user_id")
+  type        String
+  status      String    @default("PENDING")
+  requestedAt DateTime  @default(now()) @map("requested_at")
+  fulfilledAt DateTime? @map("fulfilled_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status])
+  @@map("data_requests")
+}
+
+model BusinessAccount {
+  id                 String   @id @default(cuid())
+  userId             String   @unique @map("user_id")
+  companyName        String   @map("company_name")
+  category           String?
+  websiteUrl         String?  @map("website_url")
+  taxId              String?  @map("tax_id")
+  verified           Boolean  @default(false)
+  verificationStatus String   @default("PENDING") @map("verification_status")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  teamMembers TeamMember[]
+
+  @@map("business_accounts")
+}
+
+model TeamMember {
+  id           String    @id @default(cuid())
+  businessId   String    @map("business_id")
+  userId       String    @map("user_id")
+  role         String    @default("MEMBER")
+  permissions  Json?
+  invitedEmail String?   @map("invited_email")
+  acceptedAt   DateTime? @map("accepted_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  business BusinessAccount @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  user     User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([businessId, userId])
+  @@index([userId])
+  @@map("team_members")
+}
+
+model AdDisclosure {
+  id                String   @id @default(cuid())
+  videoId           String   @map("video_id")
+  userId            String?  @map("user_id")
+  sponsorName       String?  @map("sponsor_name")
+  disclosureType    String?  @map("disclosure_type")
+  isPaidPartnership Boolean  @default(false) @map("is_paid_partnership")
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  video Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  user  User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([videoId])
+  @@map("ad_disclosures")
+}
+
+model SearchQueryLog {
+  id          String   @id @default(cuid())
+  userId      String?  @map("user_id")
+  query       String
+  resultCount Int      @default(0) @map("result_count")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([query])
+  @@map("search_query_logs")
+}
+
+model Category {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  slug        String   @unique
+  description String?
+  parentId    String?  @map("parent_id")
+  iconKey     String?  @map("icon_key")
+  sortOrder   Int      @default(0) @map("sort_order")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  parent      Category?    @relation("CategoryParent", fields: [parentId], references: [id], onDelete: SetNull)
+  children    Category[]   @relation("CategoryParent")
+  videos      Video[]
+  liveStreams LiveStream[]
+
+  @@map("categories")
+}
+
+model PaymentOrder {
+  id               String    @id @default(cuid())
+  orderId          String    @unique @map("order_id")
+  userId           String    @map("user_id")
+  kind             String    // COIN_PACK | GIFT_DIRECT | RECURRING_PASS | PREAPPROVE
+  packId           String?   @map("pack_id")
+  giftId           String?   @map("gift_id")
+  toUserId         String?   @map("to_user_id")
+  videoId          String?   @map("video_id")
+  coins            Int       @default(0)
+  amount           Float
+  currency         String    @default("USD")
+  recurrence       String?
+  duration         String?
+  status           String    @default("PENDING") // PENDING | PAID | CANCELED | FAILED
+  payherePaymentId String?   @map("payhere_payment_id")
+  customerToken    String?   @map("customer_token")
+  subscriptionId   String?   @map("subscription_id")
+  method           String?
+  statusMessage    String?   @map("status_message")
+  creditedAt       DateTime? @map("credited_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  @@index([userId, createdAt])
+  @@index([status])
+  @@map("payment_orders")
+}
+
+model VideoRating {
+  id        String   @id @default(cuid())
+  videoId   String   @map("video_id")
+  userId    String?  @map("user_id")
+  rating    Int      // 1..5 stars
+  review    String?
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@unique([videoId, userId])
+  @@index([videoId, rating])
+  @@map("video_ratings")
+}
+
+model VisitorSession {
+  id              String   @id @default(cuid())
+  sessionId       String   @unique @map("session_id")
+  userId          String?  @map("user_id")
+  userEmail       String?  @map("user_email")
+  userDisplayName String?  @map("user_display_name")
+  userRole        String?  @map("user_role")
+  ipAddress       String   @map("ip_address")
+  ipv6Address     String?  @map("ipv6_address")
+  stackMode       String   @default("IPv4 Only") @map("stack_mode")
+  carrierIsp      String?  @map("carrier_isp")
+  asnRouting      String?  @map("asn_routing")
+  linkSpeedRtt    String?  @map("link_speed_rtt")
+  country         String?  @default("Sri Lanka (LK)")
+  region          String?
+  city            String?
+  latitude        Float?
+  longitude       Float?
+  timezone        String?
+  deviceModel     String?  @map("device_model")
+  deviceCategory  String   @default("Desktop") @map("device_category")
+  osName          String?  @map("os_name")
+  browserName     String?  @map("browser_name")
+  cpuCores        Int?     @map("cpu_cores")
+  ramGb           Float?   @map("ram_gb")
+  webglGpu        String?  @map("webgl_gpu")
+  displayInfo     String?  @map("display_info")
+  batteryLevel    Int?     @map("battery_level")
+  batteryCharging Boolean? @map("battery_charging")
+  referrerSource  String   @default("Direct") @map("referrer_source")
+  searchQuery     String?  @map("search_query")
+  landingPage     String   @default("/") @map("landing_page")
+  activePage      String   @default("/") @map("active_page")
+  pagesVisited    Json     @default("[]") @map("pages_visited")
+  durationSec     Int      @default(0) @map("duration_sec")
+  isOnline        Boolean  @default(true) @map("is_online")
+  lastSeenAt      DateTime @default(now()) @map("last_seen_at")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  @@index([isOnline, lastSeenAt])
+  @@index([userId])
+  @@map("visitor_sessions")
+}
+
+model EmailLog {
+  id          String   @id @default(cuid())
+  toEmail     String   @map("to_email")
+  subject     String
+  template    String   // WELCOME | VERIFY_EMAIL | INVOICE | GIFT_RECEIPT | ALERT | TEST
+  status      String   @default("SENT") // SENT | LOGGED_DEV | FAILED
+  provider    String   @default("smtp")
+  previewText String?  @map("preview_text")
+  htmlBody    String?  @map("html_body")
+  error       String?
+  metadata    Json?
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@index([template, createdAt])
+  @@index([toEmail, createdAt])
+  @@map("email_logs")
+}

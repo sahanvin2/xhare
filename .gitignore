@@ -1,0 +1,55 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+.next/
+dist/
+out/
+build/
+
+# Turborepo
+.turbo/
+
+# Environment files (keep the example template)
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+.env.local
+.env.*.local
+
+# Test coverage
+coverage/
+
+# Logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# OS / editor cruft
+.DS_Store
+Thumbs.db
+
+# Local media and uploads (never commit user-generated content)
+media/
+uploads/
+apps/api/storage/
+apps/web/public/public/
+*.tar.gz
+
+# Flutter build & tooling caches
+apps/mobile/.dart_tool/
+apps/mobile/build/
+apps/mobile/.flutter-plugins
+apps/mobile/.flutter-plugins-dependencies
+apps/mobile/.packages
+apps/mobile/android/.gradle/
+apps/mobile/ios/Pods/
+
+# Generated artifacts
+prisma-generated/
+*.tsbuildinfo

@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base href="$FLUTTER_BASE_HREF">
+
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="description" content="XHARE - Short & Long-Form Social Video & Communities">
+
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="XHARE">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+  <link rel="icon" type="image/png" href="favicon.png"/>
+
+  <title>XHARE</title>
+  <link rel="manifest" href="manifest.json">
+  <style>
+    .xhare-web-video::-webkit-media-controls { display: none !important; }
+  </style>
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>
+  <script>
+    (function () {
+      var registry = {};
+
+      function notify(viewId, overrides) {
+        var entry = registry[viewId];
+        if (!entry || typeof entry.onState !== 'function') return;
+        var v = entry.video;
+        var currentLevel = -1;
+        var levels = [];
+        if (entry.hls) {
+          currentLevel = entry.hls.currentLevel;
+          levels = (entry.hls.levels || []).map(function (lv, idx) {
+            return { index: idx, height: lv.height || 0, label: (lv.height ? lv.height + 'p' : ('L' + idx)) };
+          });
+        }
+        entry.onState(JSON.stringify(Object.assign({
+          initialized: !!entry.initialized,
+          playing: !v.paused && !v.ended,
+          buffering: !!entry.buffering,
+          muted: !!v.muted,
+          positionMs: Math.round((v.currentTime || 0) * 1000),
+          durationMs: Math.round((isFinite(v.duration) ? v.duration : 0) * 1000),
+          rate: v.playbackRate || 1.0,
+          currentLevel: currentLevel,
+          levels: levels,
+          error: entry.error || ''
+        }, overrides || {})));
+      }
+
+      window.XhareWebVideo = {
+        mount: function (viewId, src, poster, fitMode, muted, autoPlay, loop, onState) {
+          window.XhareWebVideo.destroy(viewId);
+          var wrap = document.createElement('div');
+          wrap.style.cssText = 'width:100%;height:100%;background:#000;position:relative;overflow:hidden;';
+
+          var v = document.createElement('video');
+          v.className = 'xhare-web-video';
+          v.style.cssText = 'width:100%;height:100%;display:block;object-fit:' + (fitMode || 'cover') + ';background:#000;';
+          v.playsInline = true;
+          v.setAttribute('playsinline', '');
+          v.setAttribute('webkit-playsinline', '');
+          v.muted = !!muted;
+          v.loop = !!loop;
+          if (poster) v.poster = poster;
+          wrap.appendChild(v);
+
+          var entry = { video: v, wrapper: wrap, hls: null, initialized: false, buffering: true, error: '', onState: onState };
+          registry[viewId] = entry;
+
+          v.addEventListener('loadedmetadata', function () {
+            entry.initialized = true;
+            entry.buffering = false;
+            notify(viewId);
+          });
+          v.addEventListener('canplay', function () {
+            entry.initialized = true;
+            entry.buffering = false;
+            notify(viewId);
+          });
+          v.addEventListener('playing', function () {
+            entry.initialized = true;
+            entry.buffering = false;
+            entry.error = '';
+            notify(viewId);
+          });
+          v.addEventListener('pause', function () { notify(viewId); });
+          v.addEventListener('waiting', function () { entry.buffering = true; notify(viewId); });
+          v.addEventListener('timeupdate', function () { notify(viewId); });
+          v.addEventListener('volumechange', function () { notify(viewId); });
+          v.addEventListener('error', function () {
+            entry.buffering = false;
+            entry.error = 'Playback failed. Tap retry.';
+            notify(viewId);
+          });
+
+          if (src && src.indexOf('.m3u8') !== -1 && window.Hls && window.Hls.isSupported()) {
+            var hls = new window.Hls({ startLevel: -1, capLevelToPlayerSize: true, maxBufferLength: 20 });
+            entry.hls = hls;
+            hls.loadSource(src);
+            hls.attachMedia(v);
+            hls.on(window.Hls.Events.MANIFEST_PARSED, function () {
+              entry.initialized = true;
+              entry.buffering = false;
+              notify(viewId);
+              if (autoPlay) v.play().catch(function () {});
+            });
+            hls.on(window.Hls.Events.LEVEL_SWITCHED, function () { notify(viewId); });
+            hls.on(window.Hls.Events.ERROR, function (_ev, data) {
+              if (data && data.fatal) {
+                if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR) {
+                  hls.startLoad();
+                } else if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR) {
+                  hls.recoverMediaError();
+                } else {
+                  entry.error = 'Stream unavailable (' + (data.details || 'HLS error') + ')';
+                  entry.buffering = false;
+                  notify(viewId);
+                }
+              }
+            });
+          } else {
+            v.src = src || '';
+            if (autoPlay) {
+              v.play().catch(function () {});
+            }
+          }
+          return wrap;
+        },
+        command: function (viewId, cmd, arg) {
+          var entry = registry[viewId];
+          if (!entry) return;
+          var v = entry.video;
+          if (cmd === 'play') {
+            v.play().catch(function () {});
+          } else if (cmd === 'pause') {
+            v.pause();
+          } else if (cmd === 'mute') {
+            v.muted = !!arg;
+            notify(viewId);
+          } else if (cmd === 'seek') {
+            var sec = Number(arg || 0) / 1000;
+            if (isFinite(sec)) v.currentTime = Math.max(0, sec);
+            notify(viewId);
+          } else if (cmd === 'rate') {
+            var r = Number(arg || 1);
+            if (isFinite(r) && r > 0) v.playbackRate = r;
+            notify(viewId);
+          } else if (cmd === 'quality' && entry.hls) {
+            entry.hls.currentLevel = Number(arg);
+            notify(viewId);
+          }
+        },
+        destroy: function (viewId) {
+          var entry = registry[viewId];
+          if (!entry) return;
+          try { if (entry.hls) entry.hls.destroy(); } catch (e) {}
+          try { entry.video.pause(); entry.video.removeAttribute('src'); entry.video.load(); } catch (e) {}
+          delete registry[viewId];
+        }
+      };
+    })();
+  </script>
+</head>
+<body>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>

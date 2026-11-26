@@ -1,0 +1,56 @@
+import 'package:material_ui/material_ui.dart';
+import 'core/theme/xhare_theme.dart';
+import 'features/shell/xhare_shell.dart';
+import 'state/app_state.dart';
+
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const XhareMobileApp());
+}
+
+class XhareMobileApp extends StatefulWidget {
+  const XhareMobileApp({super.key, this.initializeAsync = true});
+
+  final bool initializeAsync;
+
+  @override
+  State<XhareMobileApp> createState() => _XhareMobileAppState();
+}
+
+class _XhareMobileAppState extends State<XhareMobileApp> {
+  late final XhareAppState _state = XhareAppState(autoFetch: widget.initializeAsync);
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initializeAsync) {
+      _state.init();
+    }
+  }
+
+  @override
+  void dispose() {
+    _state.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return XhareStateScope(
+      notifier: _state,
+      child: AnimatedBuilder(
+        animation: _state,
+        builder: (context, _) {
+          return MaterialApp(
+            title: 'XHARE',
+            debugShowCheckedModeBanner: false,
+            theme: XhareTheme.light(),
+            darkTheme: XhareTheme.dark(),
+            themeMode: _state.themeMode,
+            home: const XhareShellScreen(),
+          );
+        },
+      ),
+    );
+  }
+}
