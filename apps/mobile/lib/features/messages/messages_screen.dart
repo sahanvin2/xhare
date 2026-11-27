@@ -123,10 +123,10 @@ class _MessagesScreenState extends State<MessagesScreen> {
               const SizedBox(height: 12),
               const Text('Direct Messages', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
               const SizedBox(height: 6),
-              const Text(
+              Text(
                 'Log in to chat with creators, share videos & posts, and connect in real time.',
                 textAlign: TextAlign.center,
-                style: TextStyle(color: XhareColors.darkTextMuted, fontSize: 13),
+                style: TextStyle(color: context.palette.textMuted, fontSize: 13),
               ),
               const SizedBox(height: 16),
               FilledButton(
@@ -158,8 +158,8 @@ class _MessagesScreenState extends State<MessagesScreen> {
                 icon: const Icon(XhareIcons.plus, size: 14),
                 label: const Text('New chat', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800)),
                 style: FilledButton.styleFrom(
-                  backgroundColor: XhareColors.darkSurface2,
-                  foregroundColor: Colors.white,
+                  backgroundColor: context.palette.surface2,
+                  foregroundColor: context.palette.text,
                   shape: const StadiumBorder(),
                 ),
               ),
@@ -212,11 +212,11 @@ class _MessagesScreenState extends State<MessagesScreen> {
                   onRefresh: _load,
                   child: _convs.isEmpty
                       ? ListView(
-                          children: const [
+                          children: [
                             SizedBox(height: 80),
                             Center(
                               child: Text('Tap any creator above or + New chat to start messaging.',
-                                  style: TextStyle(color: XhareColors.darkTextMuted, fontSize: 13)),
+                                  style: TextStyle(color: context.palette.textMuted, fontSize: 13)),
                             ),
                           ],
                         )
@@ -239,14 +239,14 @@ class _MessagesScreenState extends State<MessagesScreen> {
                                 conv.lastMessageBody,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(color: XhareColors.darkTextMuted, fontSize: 12.5),
+                                style: TextStyle(color: context.palette.textMuted, fontSize: 12.5),
                               ),
                               trailing: Column(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 crossAxisAlignment: CrossAxisAlignment.end,
                                 children: [
                                   Text(formatRelativeTime(conv.lastMessageAt),
-                                      style: const TextStyle(fontSize: 11, color: XhareColors.darkTextMuted)),
+                                      style: TextStyle(fontSize: 11, color: context.palette.textMuted)),
                                   if (conv.unreadCount > 0) ...[
                                     const SizedBox(height: 4),
                                     Container(
@@ -332,9 +332,9 @@ class _NewChatPickerSheetState extends State<_NewChatPickerSheet> {
       constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.72),
       padding: EdgeInsets.fromLTRB(16, 12, 16, 18 + bottom),
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
+        color: context.palette.surface1,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-        border: Border.all(color: XhareColors.darkBorder),
+        border: Border.all(color: context.palette.border),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -368,11 +368,11 @@ class _NewChatPickerSheetState extends State<_NewChatPickerSheet> {
                 : _error != null
                     ? Center(child: Text(_error!, style: const TextStyle(color: XhareColors.danger)))
                     : _contacts.isEmpty
-                        ? const Center(
+                        ? Center(
                             child: Padding(
                               padding: EdgeInsets.all(24),
                               child: Text('No matching creators found.',
-                                  style: TextStyle(color: XhareColors.darkTextMuted)),
+                                  style: TextStyle(color: context.palette.textMuted)),
                             ),
                           )
                         : ListView.builder(
@@ -536,7 +536,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                     Text(widget.conversation.peer.displayName,
                         style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
                     Text('@${widget.conversation.peer.username}',
-                        style: const TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted)),
+                        style: TextStyle(fontSize: 11.5, color: context.palette.textMuted)),
                   ],
                 ),
               ),
@@ -553,11 +553,11 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                     onRefresh: _load,
                     child: _messages.isEmpty
                         ? ListView(
-                            children: const [
+                            children: [
                               SizedBox(height: 80),
                               Center(
                                 child: Text('Say hi to start chatting!',
-                                    style: TextStyle(color: XhareColors.darkTextMuted)),
+                                    style: TextStyle(color: context.palette.textMuted)),
                               ),
                             ],
                           )
@@ -578,7 +578,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                   margin: const EdgeInsets.symmetric(vertical: 4),
                                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                                   decoration: BoxDecoration(
-                                    color: isMe ? XhareColors.primary : XhareColors.darkSurface2,
+                                    color: isMe ? XhareColors.primary : context.palette.surface2,
                                     borderRadius: BorderRadius.only(
                                       topLeft: const Radius.circular(18),
                                       topRight: const Radius.circular(18),
@@ -592,7 +592,9 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                     children: [
                                       if (parsed.cleanText.isNotEmpty)
                                         Text(parsed.cleanText,
-                                            style: const TextStyle(color: Colors.white, fontSize: 14.5)),
+                                            style: TextStyle(
+                                                color: isMe ? XhareColors.onMedia : context.palette.text,
+                                                fontSize: 14.5)),
                                       if (parsed.url != null) ...[
                                         if (parsed.cleanText.isNotEmpty) const SizedBox(height: 6),
                                         InkWell(
@@ -605,21 +607,25 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                           child: Container(
                                             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
                                             decoration: BoxDecoration(
-                                              color: Colors.black.withValues(alpha: 0.25),
+                                              color: isMe
+                                                  ? Colors.black.withValues(alpha: 0.25)
+                                                  : context.palette.surface3,
                                               borderRadius: BorderRadius.circular(12),
                                             ),
                                             child: Row(
                                               mainAxisSize: MainAxisSize.min,
                                               children: [
-                                                const Icon(XhareIcons.playCircle, color: XhareColors.accent, size: 16),
+                                                Icon(XhareIcons.playCircle,
+                                                    color: isMe ? XhareColors.accent : context.palette.accentInk,
+                                                    size: 16),
                                                 const SizedBox(width: 6),
                                                 Flexible(
                                                   child: Text(
                                                     parsed.url!,
                                                     maxLines: 1,
                                                     overflow: TextOverflow.ellipsis,
-                                                    style: const TextStyle(
-                                                      color: Colors.white,
+                                                    style: TextStyle(
+                                                      color: isMe ? XhareColors.onMedia : context.palette.text,
                                                       fontSize: 12,
                                                       decoration: TextDecoration.underline,
                                                     ),
@@ -633,7 +639,9 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                       const SizedBox(height: 3),
                                       Text(
                                         formatRelativeTime(m.createdAt),
-                                        style: const TextStyle(color: Colors.white60, fontSize: 10),
+                                        style: TextStyle(
+                                            color: isMe ? Colors.white60 : context.palette.textMuted,
+                                            fontSize: 10),
                                       ),
                                     ],
                                   ),
@@ -647,8 +655,8 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
             top: false,
             child: Container(
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
-              decoration: const BoxDecoration(
-                border: Border(top: BorderSide(color: XhareColors.darkBorder)),
+              decoration: BoxDecoration(
+                border: Border(top: BorderSide(color: context.palette.border)),
               ),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.end,

@@ -121,13 +121,14 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF111116),
+                    color: context.palette.surface1,
                     borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: const Color(0xFF23232D)),
+                    border: Border.all(color: context.palette.border),
+                    boxShadow: [BoxShadow(color: context.palette.shadow, blurRadius: 10, offset: const Offset(0, 4))],
                   ),
-                  child: const Text(
+                  child: Text(
                     'Choose which activities alert you across XHARE. Missing server keys safely fall back to the defaults shown here.',
-                    style: TextStyle(fontSize: 12.5, color: XhareColors.darkTextMuted, height: 1.4),
+                    style: TextStyle(fontSize: 12.5, color: context.palette.textMuted, height: 1.4),
                   ),
                 ),
                 const SizedBox(height: 16),
@@ -136,14 +137,14 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
                   SwitchListTile(
                     value: _pushEnabled,
                     title: const Text('Push notifications', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-                    subtitle: const Text('Instant alerts on this device', style: TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted)),
+                    subtitle: Text('Instant alerts on this device', style: TextStyle(fontSize: 11.5, color: context.palette.textMuted)),
                     onChanged: (v) => setState(() => _pushEnabled = v),
                   ),
-                  const Divider(height: 1, color: Color(0xFF1F1F28)),
+                  Divider(height: 1, color: context.palette.border),
                   SwitchListTile(
                     value: _priorityAlerts,
                     title: const Text('Priority creator alerts', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-                    subtitle: const Text('Premium drops and first-look announcements from creators you follow', style: TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted)),
+                    subtitle: Text('Premium drops and first-look announcements from creators you follow', style: TextStyle(fontSize: 11.5, color: context.palette.textMuted)),
                     onChanged: (v) => setState(() => _priorityAlerts = v),
                   ),
                 ]),
@@ -173,9 +174,7 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
 
     if (widget.embedded) return body;
     return Scaffold(
-      backgroundColor: Colors.black,
       appBar: AppBar(
-        backgroundColor: Colors.black,
         leading: IconButton(
           icon: const Icon(XhareIcons.angleLeft, size: 19),
           onPressed: () => Navigator.of(context).pop(),
@@ -196,11 +195,11 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
       children.add(SwitchListTile(
         value: _prefs[row.$1] == true,
         title: Text(row.$2, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-        subtitle: Text(row.$3, style: const TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted)),
+        subtitle: Text(row.$3, style: TextStyle(fontSize: 11.5, color: context.palette.textMuted)),
         onChanged: (v) => setState(() => _prefs[row.$1] = v),
       ));
       if (i < rows.length - 1) {
-        children.add(const Divider(height: 1, color: Color(0xFF1F1F28)));
+        children.add(Divider(height: 1, color: context.palette.border));
       }
     }
     return children;
@@ -217,7 +216,7 @@ class _SectionLabel extends StatelessWidget {
       padding: const EdgeInsets.only(left: 4, bottom: 8),
       child: Text(
         text,
-        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: XhareColors.darkTextMuted, letterSpacing: 0.6),
+        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: context.palette.textMuted, letterSpacing: 0.6),
       ),
     );
   }
@@ -231,9 +230,10 @@ class _PrefCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: const Color(0xFF111116),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+        color: context.palette.surface1,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: context.palette.border),
+        boxShadow: [BoxShadow(color: context.palette.shadow, blurRadius: 10, offset: const Offset(0, 4))],
       ),
       child: Column(children: children),
     );
@@ -251,7 +251,7 @@ class _ErrorBanner extends StatelessWidget {
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: XhareColors.danger.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: XhareColors.danger.withValues(alpha: 0.35)),
       ),
       child: Row(
@@ -260,7 +260,7 @@ class _ErrorBanner extends StatelessWidget {
           const SizedBox(width: 8),
           Expanded(
             child: Text(message, maxLines: 3, overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 12, color: Colors.white70)),
+                style: TextStyle(fontSize: 12, color: context.palette.text)),
           ),
           TextButton(onPressed: onRetry, child: const Text('Retry', style: TextStyle(fontSize: 12))),
         ],

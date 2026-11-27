@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import '../../core/theme/xhare_icons.dart';
 import '../../core/theme/xhare_theme.dart';
+import '../../l10n/app_strings.dart';
 import '../../models/xhare_models.dart';
 import '../../services/xhare_repository.dart';
 import '../../widgets/xhare_widgets.dart';
@@ -73,10 +74,10 @@ class _WalletScreenState extends State<WalletScreen> {
           ),
           child: const Icon(XhareIcons.wallet, color: XhareColors.warning, size: 24),
         ),
-        title: const Text(
-          'Coming soon',
+        title: Text(
+          context.l10n.t('wallet.comingSoon'),
           textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
+          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
         ),
         content: const Text(
           'Coin purchases are not available yet \u2014 PayHere checkout is coming soon.',
@@ -123,10 +124,10 @@ class _WalletScreenState extends State<WalletScreen> {
           ),
           child: const Icon(XhareIcons.paperPlane, color: XhareColors.accent, size: 22),
         ),
-        title: const Text(
-          'Creator payouts are coming soon',
+        title: Text(
+          context.l10n.t('wallet.payoutsSoon'),
           textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
+          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
         ),
         content: const Text(
           'Creator payouts are not available yet. We are finalizing the payout provider \u2014 your earned coins stay safe in your wallet.',
@@ -169,8 +170,8 @@ class _WalletScreenState extends State<WalletScreen> {
             children: [
               const Icon(XhareIcons.wallet, size: 16, color: XhareColors.warning),
               const SizedBox(width: 8),
-              const Text('COIN PACKS',
-                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: XhareColors.darkTextMuted)),
+              Text(context.l10n.t('wallet.coinPacks').toUpperCase(),
+                  style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: XhareColors.darkTextMuted)),
               const Spacer(),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
@@ -179,9 +180,9 @@ class _WalletScreenState extends State<WalletScreen> {
                   borderRadius: BorderRadius.circular(20),
                   border: Border.all(color: XhareColors.warning.withValues(alpha: 0.35)),
                 ),
-                child: const Text(
-                  'PREVIEW',
-                  style: TextStyle(fontSize: 9, fontWeight: FontWeight.w900, letterSpacing: 1.1, color: XhareColors.warning),
+                child: Text(
+                  context.l10n.t('wallet.preview').toUpperCase(),
+                  style: const TextStyle(fontSize: 9, fontWeight: FontWeight.w900, letterSpacing: 1.1, color: XhareColors.warning),
                 ),
               ),
             ],
@@ -296,7 +297,7 @@ class _WalletScreenState extends State<WalletScreen> {
           icon: const Icon(XhareIcons.angleLeft, size: 18),
           onPressed: () => Navigator.of(context).pop(),
         ),
-        title: const Text('Wallet & Coins', style: TextStyle(fontWeight: FontWeight.w900)),
+        title: Text(context.l10n.t('wallet.title'), style: const TextStyle(fontWeight: FontWeight.w900)),
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
@@ -319,8 +320,8 @@ class _WalletScreenState extends State<WalletScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('XHARE COIN BALANCE',
-                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: XhareColors.darkTextMuted)),
+                        Text(context.l10n.t('wallet.balance').toUpperCase(),
+                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: XhareColors.darkTextMuted)),
                         const SizedBox(height: 6),
                         Text(
                           '${_wallet?.balanceCoins ?? 0} Coins',
@@ -328,7 +329,10 @@ class _WalletScreenState extends State<WalletScreen> {
                         ),
                         const SizedBox(height: 6),
                         Text(
-                          'Creator Earned: ${_wallet?.totalEarnedCoins ?? 0} Coins \u00b7 Withdrawable: ${_wallet?.withdrawableEarnedCoins ?? 0}',
+                          context.l10n.t('wallet.creatorEarnedLine', args: {
+                            'earned': _wallet?.totalEarnedCoins ?? 0,
+                            'withdrawable': _wallet?.withdrawableEarnedCoins ?? 0,
+                          }),
                           style: const TextStyle(fontSize: 12.5, color: XhareColors.accent),
                         ),
                         const SizedBox(height: 16),
@@ -345,8 +349,8 @@ class _WalletScreenState extends State<WalletScreen> {
                                   shape: const StadiumBorder(),
                                 ),
                                 icon: const Icon(XhareIcons.wallet, size: 15),
-                                label: const Text('Recharge Coins \u00b7 Soon',
-                                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5)),
+                                label: Text(context.l10n.t('wallet.rechargeSoon'),
+                                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5)),
                               ),
                               OutlinedButton.icon(
                                 onPressed: _showPayoutUnavailableDialog,
@@ -355,8 +359,8 @@ class _WalletScreenState extends State<WalletScreen> {
                                   side: const BorderSide(color: XhareColors.accent),
                                 ),
                                 icon: const Icon(XhareIcons.paperPlane, size: 14, color: XhareColors.accent),
-                                label: const Text('Withdraw \u00b7 Soon',
-                                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5, color: XhareColors.accent)),
+                                label: Text(context.l10n.t('wallet.withdrawSoon'),
+                                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5, color: XhareColors.accent)),
                               ),
                             ],
                           ),
@@ -392,14 +396,15 @@ class _WalletScreenState extends State<WalletScreen> {
                         )),
                   ],
                   const SizedBox(height: 20),
-                  const Text('RECENT TRANSACTIONS',
-                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: XhareColors.darkTextMuted)),
+                  Text(context.l10n.t('wallet.recentTransactions').toUpperCase(),
+                      style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: XhareColors.darkTextMuted)),
                   const SizedBox(height: 10),
                   if (_ledger.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 28),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 28),
                       child: Center(
-                        child: Text('No wallet transactions yet.', style: TextStyle(color: XhareColors.darkTextMuted)),
+                        child: Text(context.l10n.t('wallet.noTransactions'),
+                            style: const TextStyle(color: XhareColors.darkTextMuted)),
                       ),
                     )
                   else

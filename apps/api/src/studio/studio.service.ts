@@ -7,6 +7,32 @@ const bulkOpSchema = z.object({
   videoIds: z.array(z.string()).min(1),
 });
 
+// Asia/Colombo is a fixed UTC+5:30 offset (no daylight saving).
+const COLOMBO_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+
+function colomboDateParts(date: Date): { year: number; month: number; day: number; hour: number } {
+  const shifted = new Date(date.getTime() + COLOMBO_OFFSET_MS);
+  return {
+    year: shifted.getUTCFullYear(),
+    month: shifted.getUTCMonth() + 1,
+    day: shifted.getUTCDate(),
+    hour: shifted.getUTCHours(),
+  };
+}
+
+function colomboDateKey(date: Date): string {
+  const { year, month, day } = colomboDateParts(date);
+  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+function colomboHour(date: Date): number {
+  return colomboDateParts(date).hour;
+}
+
+function colomboDayKey(daysAgo: number): string {
+  return colomboDateKey(new Date(Date.now() - daysAgo * 86_400_000));
+}
+
 function computeDemographics(
   viewerUserIds: Array<string | null>,
   profileMap: Map<string, { birthday: Date | null; pronoun: string | null }>,
@@ -122,7 +148,7 @@ export class StudioService {
               where: { videoId: { in: videoIds } },
               _count: { id: true },
               orderBy: { _count: { id: "desc" } },
-              take: 8,
+              take: 25,
             }),
             this.prisma.client.view.groupBy({
               by: ["deviceType"],
@@ -202,22 +228,21 @@ export class StudioService {
     const dayViews = new Map<string, number>();
     const dayWatchSec = new Map<string, number>();
     for (let i = safeDays - 1; i >= 0; i -= 1) {
-      const d = new Date(Date.now() - i * 86_400_000);
-      const k = d.toISOString().slice(0, 10);
+      const k = colomboDayKey(i);
       dayViews.set(k, 0);
       dayWatchSec.set(k, 0);
     }
     const hourlyCounts = new Array<number>(24).fill(0);
     for (const vw of allWindowViews) {
-      const key = vw.watchedAt.toISOString().slice(0, 10);
+      const key = colomboDateKey(vw.watchedAt);
       if (dayViews.has(key)) {
         dayViews.set(key, (dayViews.get(key) ?? 0) + 1);
       }
-      const hr = vw.watchedAt.getHours();
+      const hr = colomboHour(vw.watchedAt);
       hourlyCounts[hr] = (hourlyCounts[hr] ?? 0) + 1;
     }
     for (const ev of allWindowWatchEvents) {
-      const key = ev.createdAt.toISOString().slice(0, 10);
+      const key = colomboDateKey(ev.createdAt);
       if (dayWatchSec.has(key)) {
         dayWatchSec.set(key, (dayWatchSec.get(key) ?? 0) + Math.round((ev.watchedMs || 0) / 1000));
       }
@@ -523,7 +548,7 @@ export class StudioService {
         where: { videoId },
         _count: { id: true },
         orderBy: { _count: { id: "desc" } },
-        take: 8,
+        take: 25,
       }),
       this.prisma.client.view.groupBy({
         by: ["deviceType"],
@@ -576,22 +601,22 @@ export class StudioService {
     const vDayViews = new Map<string, number>();
     const vDayWatchSec = new Map<string, number>();
     for (let i = safeDays - 1; i >= 0; i -= 1) {
-      const k = new Date(Date.now() - i * 86_400_000).toISOString().slice(0, 10);
+      const k = colomboDayKey(i);
       vDayViews.set(k, 0);
       vDayWatchSec.set(k, 0);
     }
     const vHourly = new Array<number>(24).fill(0);
     for (const vw of videoViewsRaw) {
       if (vw.watchedAt >= windowStart) {
-        const k = vw.watchedAt.toISOString().slice(0, 10);
+        const k = colomboDateKey(vw.watchedAt);
         if (vDayViews.has(k)) vDayViews.set(k, (vDayViews.get(k) ?? 0) + 1);
       }
-      const hr = vw.watchedAt.getHours();
+      const hr = colomboHour(vw.watchedAt);
       vHourly[hr] = (vHourly[hr] ?? 0) + 1;
     }
     for (const ev of video.watchEvents) {
       if (ev.createdAt >= windowStart) {
-        const k = ev.createdAt.toISOString().slice(0, 10);
+        const k = colomboDateKey(ev.createdAt);
         if (vDayWatchSec.has(k)) vDayWatchSec.set(k, (vDayWatchSec.get(k) ?? 0) + Math.round((ev.watchedMs || 0) / 1000));
       }
     }

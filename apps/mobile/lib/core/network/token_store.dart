@@ -12,6 +12,7 @@ class TokenStore {
   static const _kRefresh = 'xhare_refresh_token';
   static const _kUser = 'xhare_user_json';
   static const _kTheme = 'xhare_theme_mode';
+  static const _kLanguage = 'xhare_language_code';
 
   final FlutterSecureStorage _secure = const FlutterSecureStorage();
   final Map<String, String> _memoryFallback = <String, String>{};
@@ -62,6 +63,7 @@ class TokenStore {
   Future<String?> getRefreshToken() => _read(_kRefresh);
   Future<String?> getCachedUserJson() => _read(_kUser);
   Future<String?> getThemeMode() => _read(_kTheme);
+  Future<String?> getLanguageCode() => _read(_kLanguage);
 
   Future<void> saveSession({
     required String accessToken,
@@ -78,6 +80,8 @@ class TokenStore {
   }
 
   Future<void> saveThemeMode(String mode) => _write(_kTheme, mode);
+
+  Future<void> saveLanguageCode(String code) => _write(_kLanguage, code);
 
   Future<void> clearSession() async {
     await _delete(_kAccess);

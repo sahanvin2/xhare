@@ -2,7 +2,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/xhare_icons.dart';
 import '../../core/theme/xhare_theme.dart';
+import '../../l10n/app_strings.dart';
 import '../../services/xhare_repository.dart';
+import '../../state/app_state.dart';
 import '../../widgets/xhare_widgets.dart';
 
 class ContentPreferencesScreen extends StatefulWidget {
@@ -15,20 +17,6 @@ class ContentPreferencesScreen extends StatefulWidget {
 }
 
 class _ContentPreferencesScreenState extends State<ContentPreferencesScreen> {
-  static const _languages = <(String, String)>[
-    ('en', 'English'),
-    ('si', 'Sinhala'),
-    ('ta', 'Tamil'),
-    ('hi', 'Hindi'),
-    ('ar', 'Arabic'),
-    ('fr', 'French'),
-    ('es', 'Spanish'),
-    ('de', 'German'),
-    ('pt', 'Portuguese'),
-    ('ja', 'Japanese'),
-    ('ko', 'Korean'),
-    ('zh', 'Chinese'),
-  ];
 
   static const _regions = <(String, String)>[
     ('LK', 'Sri Lanka'),
@@ -72,6 +60,9 @@ class _ContentPreferencesScreenState extends State<ContentPreferencesScreen> {
         _content = results[1];
         _loading = false;
       });
+      if (results[0].isNotEmpty) {
+        XhareStateScope.of(context).updateLanguagePreferences(results[0]);
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -82,11 +73,8 @@ class _ContentPreferencesScreenState extends State<ContentPreferencesScreen> {
   }
 
   String _languageCode(String raw) {
-    final lower = raw.toLowerCase();
-    for (final lang in _languages) {
-      if (lower == lang.$1 || lower.startsWith('${lang.$1}-')) return lang.$1;
-    }
-    return 'en';
+    final code = AppStrings.normalize(raw);
+    return AppStrings.isShipped(code) ? code : 'en';
   }
 
   String _regionCode(String raw) {
@@ -118,12 +106,21 @@ class _ContentPreferencesScreenState extends State<ContentPreferencesScreen> {
   }
 
   Future<void> _saveLanguage(Map<String, dynamic> patch) async {
+    final state = XhareStateScope.of(context);
     final previous = _language;
-    final next = {..._languagePayload, ...patch};
+    final next = <String, dynamic>{
+      ..._languagePayload,
+      'appLanguage': state.languageCode,
+      ...patch,
+    };
     setState(() => _language = next);
     try {
       final res = await _repo.updateLanguageSettings(next);
-      if (mounted) setState(() => _language = {...next, ...res});
+      if (mounted) {
+        final saved = <String, dynamic>{...next, ...res};
+        setState(() => _language = saved);
+        state.updateLanguagePreferences(saved);
+      }
     } catch (e) {
       if (mounted) {
         setState(() => _language = previous);
@@ -158,9 +155,17 @@ class _ContentPreferencesScreenState extends State<ContentPreferencesScreen> {
       _error = null;
     });
     try {
-      await _repo.updateLanguageSettings(_languagePayload);
+      final state = XhareStateScope.of(context);
+      final languagePayload = <String, dynamic>{
+        ..._languagePayload,
+        'appLanguage': state.languageCode,
+      };
+      await _repo.updateLanguageSettings(languagePayload);
       await _repo.updateContentSettings(_contentPayload);
-      if (mounted) showXhareToast(context, 'Language & content preferences saved');
+      state.updateLanguagePreferences(languagePayload);
+      if (mounted) {
+        showXhareToast(context, context.l10n.t('settings.preferencesSaved'));
+      }
     } catch (e) {
       if (mounted) {
         setState(() => _error = e.toString());
@@ -181,14 +186,23 @@ class _ContentPreferencesScreenState extends State<ContentPreferencesScreen> {
       title: Text(label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
       subtitle: subtitle == null
           ? null
-          : Text(subtitle, style: const TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted)),
+          : Text(subtitle, style: TextStyle(fontSize: 11.5, color: context.palette.textMuted)),
       trailing: DropdownButton<String>(
         value: normalized,
         underline: const SizedBox.shrink(),
-        dropdownColor: const Color(0xFF16161E),
+        borderRadius: BorderRadius.circular(16),
+        dropdownColor: context.palette.menuBg,
+        style: TextStyle(color: context.palette.menuText, fontSize: 13, fontWeight: FontWeight.w600),
+        iconEnabledColor: context.palette.textMuted,
         items: [
-          for (final lang in _languages)
-            DropdownMenuItem(value: lang.$1, child: Text(lang.$2, style: const TextStyle(fontSize: 13))),
+          for (final lang in AppStrings.shippedLanguages)
+            DropdownMenuItem(
+              value: lang.code,
+              child: Text(
+                '${lang.nativeLabel} · ${lang.englishLabel}',
+                style: const TextStyle(fontSize: 13),
+              ),
+            ),
         ],
         onChanged: (v) {
           if (v != null) onChanged(v);
@@ -199,7 +213,8 @@ class _ContentPreferencesScreenState extends State<ContentPreferencesScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final appLanguage = (_language['appLanguage'] ?? 'en').toString();
+    final state = XhareStateScope.of(context);
+    final appLanguage = state.languageCode;
     final region = (_language['region'] ?? 'LK').toString();
     final translateLanguage = (_language['translateLanguage'] ?? 'en').toString();
     final autoTranslate = _language['autoTranslate'] == true;
@@ -220,30 +235,44 @@ class _ContentPreferencesScreenState extends State<ContentPreferencesScreen> {
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
                       color: XhareColors.danger.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(16),
                       border: Border.all(color: XhareColors.danger.withValues(alpha: 0.35)),
                     ),
                     child: Text(_error!, maxLines: 3, overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 12, color: Colors.white70)),
+                        style: TextStyle(fontSize: 12, color: context.palette.text)),
                   ),
                   const SizedBox(height: 12),
                 ],
-                const _SectionLabel('LANGUAGE & REGION'),
+                _SectionLabel(context.l10n.t('section.languageRegion')),
                 _Card(children: [
                   _languageDropdown(
-                    label: 'App language',
+                    label: context.l10n.t('settings.appLanguage'),
                     value: appLanguage,
-                    subtitle: 'Menus, labels and navigation',
-                    onChanged: (v) => _saveLanguage({'appLanguage': v}),
+                    subtitle: context.l10n.t('settings.appLanguageSub'),
+                    onChanged: (v) async {
+                      setState(() => _language = {..._languagePayload, 'appLanguage': v});
+                      state.updateLanguagePreferences(_languagePayload);
+                      final synced = await state.setLanguage(v);
+                      if (!synced && context.mounted) {
+                        showXhareToast(
+                          context,
+                          context.l10n.t('settings.languageSyncFailed'),
+                          isError: true,
+                        );
+                      }
+                    },
                   ),
-                  const Divider(height: 1, color: Color(0xFF1F1F28)),
+                  Divider(height: 1, color: context.palette.border),
                   ListTile(
-                    title: const Text('Content region', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-                    subtitle: const Text('Trending content and regional recommendations', style: TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted)),
+                    title: Text(context.l10n.t('settings.contentRegion'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                    subtitle: Text(context.l10n.t('settings.contentRegionSub'), style: TextStyle(fontSize: 11.5, color: context.palette.textMuted)),
                     trailing: DropdownButton<String>(
                       value: _regionCode(region),
                       underline: const SizedBox.shrink(),
-                      dropdownColor: const Color(0xFF16161E),
+                      borderRadius: BorderRadius.circular(16),
+                      dropdownColor: context.palette.menuBg,
+                      style: TextStyle(color: context.palette.menuText, fontSize: 13, fontWeight: FontWeight.w600),
+                      iconEnabledColor: context.palette.textMuted,
                       items: [
                         for (final r in _regions)
                           DropdownMenuItem(value: r.$1, child: Text(r.$2, style: const TextStyle(fontSize: 13))),
@@ -253,54 +282,54 @@ class _ContentPreferencesScreenState extends State<ContentPreferencesScreen> {
                       },
                     ),
                   ),
-                  const Divider(height: 1, color: Color(0xFF1F1F28)),
+                  Divider(height: 1, color: context.palette.border),
                   _languageDropdown(
-                    label: 'Translation language',
+                    label: context.l10n.t('settings.translationLanguage'),
                     value: translateLanguage,
-                    subtitle: 'Captions and post translations',
+                    subtitle: context.l10n.t('settings.translationLanguageSub'),
                     onChanged: (v) => _saveLanguage({'translateLanguage': v}),
                   ),
-                  const Divider(height: 1, color: Color(0xFF1F1F28)),
+                  Divider(height: 1, color: context.palette.border),
                   SwitchListTile(
                     value: autoTranslate,
-                    title: const Text('Auto-translate captions', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-                    subtitle: const Text('Translate captions into your chosen language', style: TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted)),
+                    title: Text(context.l10n.t('settings.autoTranslate'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                    subtitle: Text(context.l10n.t('settings.autoTranslateSub'), style: TextStyle(fontSize: 11.5, color: context.palette.textMuted)),
                     onChanged: (v) => _saveLanguage({'autoTranslate': v}),
                   ),
-                  const Divider(height: 1, color: Color(0xFF1F1F28)),
+                  Divider(height: 1, color: context.palette.border),
                   SwitchListTile(
                     value: bilingualSubs,
-                    title: const Text('Bilingual subtitles (CC)', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-                    subtitle: const Text('Show original and translated subtitle tracks together', style: TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted)),
+                    title: Text(context.l10n.t('settings.bilingualSubs'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                    subtitle: Text(context.l10n.t('settings.bilingualSubsSub'), style: TextStyle(fontSize: 11.5, color: context.palette.textMuted)),
                     onChanged: (v) => _saveLanguage({'bilingualSubs': v}),
                   ),
                 ]),
                 const SizedBox(height: 16),
-                const _SectionLabel('PLAYBACK'),
+                _SectionLabel(context.l10n.t('section.playback')),
                 _Card(children: [
                   SwitchListTile(
                     value: autoplay,
-                    title: const Text('Autoplay feed videos', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                    title: Text(context.l10n.t('settings.autoplay'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
                     onChanged: (v) => _saveContent({'autoplay': v}),
                   ),
-                  const Divider(height: 1, color: Color(0xFF1F1F28)),
+                  Divider(height: 1, color: context.palette.border),
                   SwitchListTile(
                     value: restricted,
-                    title: const Text('Restricted mode', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-                    subtitle: const Text('Filter mature or sensitive videos from feeds', style: TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted)),
+                    title: Text(context.l10n.t('settings.restrictedMode'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                    subtitle: Text(context.l10n.t('settings.restrictedModeSub'), style: TextStyle(fontSize: 11.5, color: context.palette.textMuted)),
                     onChanged: (v) => _saveContent({'restrictedMode': v}),
                   ),
-                  const Divider(height: 1, color: Color(0xFF1F1F28)),
+                  Divider(height: 1, color: context.palette.border),
                   ListTile(
-                    title: const Text('Preferred streaming quality', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                    title: Text(context.l10n.t('settings.streamingQuality'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
                     trailing: DropdownButton<String>(
                       value: ['auto', 'high', 'data_saver'].contains(quality) ? quality : 'auto',
                       underline: const SizedBox.shrink(),
-                      dropdownColor: const Color(0xFF16161E),
-                      items: const [
-                        DropdownMenuItem(value: 'auto', child: Text('Auto')),
-                        DropdownMenuItem(value: 'high', child: Text('HD (High)')),
-                        DropdownMenuItem(value: 'data_saver', child: Text('Data Saver')),
+                      dropdownColor: context.palette.menuBg,
+                      items: [
+                        DropdownMenuItem(value: 'auto', child: Text(context.l10n.t('settings.auto'))),
+                        DropdownMenuItem(value: 'high', child: Text(context.l10n.t('settings.hdHigh'))),
+                        DropdownMenuItem(value: 'data_saver', child: Text(context.l10n.t('settings.dataSaver'))),
                       ],
                       onChanged: (v) {
                         if (v != null) _saveContent({'videoQuality': v});
@@ -319,7 +348,12 @@ class _ContentPreferencesScreenState extends State<ContentPreferencesScreen> {
                   icon: _saving
                       ? const SizedBox(width: 15, height: 15, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                       : const Icon(XhareIcons.check, size: 15),
-                  label: Text(_saving ? 'Saving...' : 'Save preferences', style: const TextStyle(fontWeight: FontWeight.w800)),
+                  label: Text(
+                    _saving
+                        ? context.l10n.t('settings.saving')
+                        : context.l10n.t('settings.savePreferences'),
+                    style: const TextStyle(fontWeight: FontWeight.w800),
+                  ),
                 ),
               ],
             ),
@@ -327,16 +361,14 @@ class _ContentPreferencesScreenState extends State<ContentPreferencesScreen> {
 
     if (widget.embedded) return body;
     return Scaffold(
-      backgroundColor: Colors.black,
       appBar: AppBar(
-        backgroundColor: Colors.black,
         leading: IconButton(
           icon: const Icon(XhareIcons.angleLeft, size: 19),
           onPressed: () => Navigator.of(context).pop(),
         ),
-        title: const Text('Content & Language', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 17)),
+        title: Text(context.l10n.t('settings.contentLanguage'), style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 17)),
         actions: [
-          IconButton(tooltip: 'Refresh', icon: const Icon(XhareIcons.refresh, size: 17), onPressed: _load),
+          IconButton(tooltip: context.l10n.t('common.refresh'), icon: const Icon(XhareIcons.refresh, size: 17), onPressed: _load),
         ],
       ),
       body: body,
@@ -354,7 +386,7 @@ class _SectionLabel extends StatelessWidget {
       padding: const EdgeInsets.only(left: 4, bottom: 8),
       child: Text(
         text,
-        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: XhareColors.darkTextMuted, letterSpacing: 0.6),
+        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: context.palette.textMuted, letterSpacing: 0.6),
       ),
     );
   }
@@ -368,9 +400,10 @@ class _Card extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: const Color(0xFF111116),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+        color: context.palette.surface1,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: context.palette.border),
+        boxShadow: [BoxShadow(color: context.palette.shadow, blurRadius: 10, offset: const Offset(0, 4))],
       ),
       child: Column(children: children),
     );

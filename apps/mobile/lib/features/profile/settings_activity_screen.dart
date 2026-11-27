@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import '../../core/theme/xhare_icons.dart';
 import '../../core/theme/xhare_theme.dart';
+import '../../l10n/app_strings.dart';
 import '../../services/xhare_repository.dart';
 import '../../services/xhare_telemetry_service.dart';
 import '../../state/app_state.dart';
@@ -175,20 +176,20 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 13),
                     decoration: BoxDecoration(
-                      color: active ? XhareColors.primary : const Color(0xFF14141A),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: active ? XhareColors.primary : Colors.white.withValues(alpha: 0.08)),
+                      color: active ? context.palette.primary : context.palette.surface1,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: active ? context.palette.primary : context.palette.border),
                     ),
                     child: Row(
                       children: [
-                        Icon(f.$2, size: 13, color: active ? Colors.white : XhareColors.darkTextMuted),
+                        Icon(f.$2, size: 13, color: active ? XhareColors.onMedia : context.palette.textMuted),
                         const SizedBox(width: 6),
                         Text(
                           '${f.$1} (${f.$3})',
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w800,
-                            color: active ? Colors.white : Colors.white70,
+                            color: active ? XhareColors.onMedia : context.palette.textMuted,
                           ),
                         ),
                       ],
@@ -236,7 +237,7 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
                   subtitle: '@${author?['username'] ?? 'creator'} · Watched ${formatRelativeTime((row['watchedAt'] ?? '').toString())} · $pct%',
                   onTap: () => _openVideoById(vid),
                   trailing: IconButton(
-                    icon: const Icon(XhareIcons.cross, size: 13, color: XhareColors.darkTextMuted),
+                    icon: Icon(XhareIcons.cross, size: 13, color: context.palette.textMuted),
                     onPressed: () async {
                       await _repo.removeWatchHistoryItem(vid);
                       if (mounted) {
@@ -264,15 +265,15 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
                 final statusColor = status == 'RESOLVED'
                     ? XhareColors.success
                     : status == 'DISMISSED'
-                        ? XhareColors.darkTextMuted
+                        ? context.palette.textMuted
                         : XhareColors.warning;
                 return Container(
                   margin: const EdgeInsets.only(bottom: 10),
                   padding: const EdgeInsets.all(13),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF111116),
+                    color: context.palette.surface1,
                     borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+                    border: Border.all(color: context.palette.border),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -282,12 +283,12 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                             decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.07),
+                              color: context.palette.surface2,
                               borderRadius: BorderRadius.circular(8),
                             ),
                             child: Text(
                               (r['targetType'] ?? 'CONTENT').toString().toUpperCase(),
-                              style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: XhareColors.accent),
+                              style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: context.palette.accentInk),
                             ),
                           ),
                           const SizedBox(width: 8),
@@ -310,12 +311,12 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
                       if ((r['details'] ?? '').toString().isNotEmpty) ...[
                         const SizedBox(height: 6),
                         Text((r['details'] ?? '').toString(),
-                            style: const TextStyle(fontSize: 12.5, color: Colors.white70, height: 1.4)),
+                            style: TextStyle(fontSize: 12.5, color: context.palette.textMuted, height: 1.4)),
                       ],
                       const SizedBox(height: 6),
                       Text(
                         'Submitted ${formatRelativeTime((r['createdAt'] ?? '').toString())} · Ref ${(r['id'] ?? '').toString().substring(0, ((r['id'] ?? '').toString().length).clamp(0, 10))}',
-                        style: const TextStyle(fontSize: 11, color: XhareColors.darkTextMuted),
+                        style: TextStyle(fontSize: 11, color: context.palette.textMuted),
                       ),
                     ],
                   ),
@@ -402,9 +403,9 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
                     margin: const EdgeInsets.only(bottom: 8),
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF111116),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+                      color: context.palette.surface1,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: context.palette.border),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -413,13 +414,13 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
                           '${isPost ? 'Post' : 'Video'}: ${c['targetTitle'] ?? ''}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: XhareColors.accent),
+                          style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: context.palette.accentInk),
                         ),
                         const SizedBox(height: 4),
                         Text((c['body'] ?? '').toString(), style: const TextStyle(fontSize: 13.5, height: 1.35)),
                         const SizedBox(height: 4),
                         Text(formatRelativeTime((c['createdAt'] ?? '').toString()),
-                            style: const TextStyle(fontSize: 11, color: XhareColors.darkTextMuted)),
+                            style: TextStyle(fontSize: 11, color: context.palette.textMuted)),
                       ],
                     ),
                   ),
@@ -442,14 +443,14 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
                   margin: const EdgeInsets.only(bottom: 8),
                   padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF111116),
+                    color: context.palette.surface1,
                     borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+                    border: Border.all(color: context.palette.border),
                   ),
                   child: Row(
                     children: [
                       Icon(won ? XhareIcons.trophy : XhareIcons.gamepad,
-                          size: 18, color: won ? XhareColors.warning : XhareColors.accent),
+                          size: 18, color: won ? XhareColors.warning : context.palette.accentInk),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Column(
@@ -459,7 +460,7 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
                                 style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13.5)),
                             Text(
                               '${g['mode'] ?? 'solo'}${g['team'] != null ? ' · Team ${g['team']}' : ''} · ${formatRelativeTime((g['playedAt'] ?? '').toString())}',
-                              style: const TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted),
+                              style: TextStyle(fontSize: 11.5, color: context.palette.textMuted),
                             ),
                           ],
                         ),
@@ -468,9 +469,9 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
                           Text('${g['score'] ?? 0} pts',
-                              style: const TextStyle(fontWeight: FontWeight.w900, color: XhareColors.accent, fontSize: 13)),
+                              style: TextStyle(fontWeight: FontWeight.w900, color: context.palette.accentInk, fontSize: 13)),
                           Text(won ? 'Victory' : 'Played',
-                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: won ? XhareColors.success : XhareColors.darkTextMuted)),
+                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: won ? XhareColors.success : context.palette.textMuted)),
                         ],
                       ),
                     ],
@@ -492,9 +493,9 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
                     margin: const EdgeInsets.only(bottom: 8),
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF111116),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+                      color: context.palette.surface1,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: context.palette.border),
                     ),
                     child: Row(
                       children: [
@@ -505,7 +506,7 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text((u['displayName'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
-                              Text('@${u['username'] ?? ''}', style: const TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted)),
+                              Text('@${u['username'] ?? ''}', style: TextStyle(fontSize: 11.5, color: context.palette.textMuted)),
                             ],
                           ),
                         ),
@@ -520,7 +521,7 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
                               showXhareToast(context, 'Unblocked @${u['username']}');
                             }
                           },
-                          child: const Text('Unblock', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+                          child: Text(context.l10n.t('common.unblock'), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
                         ),
                       ],
                     ),
@@ -551,7 +552,7 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
             decoration: BoxDecoration(
               color: Theme.of(context).colorScheme.surface,
               borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-              border: Border.all(color: XhareColors.darkBorder),
+              border: Border.all(color: context.palette.border),
             ),
             child: SingleChildScrollView(
               child: Column(
@@ -716,7 +717,7 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
         padding: const EdgeInsets.fromLTRB(14, 12, 14, 48),
         children: [
           if (state.me != null) ...[
-            const _SectionHeader('ACCOUNT DETAILS'),
+            _SectionHeader(context.l10n.t('section.accountDetails')),
             _SettingsCard(children: [
               ListTile(
                 leading: const Icon(XhareIcons.user, size: 17, color: XhareColors.primary),
@@ -726,72 +727,72 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
                   '${state.me!.location.isNotEmpty ? state.me!.location : "Location unset"} · ${state.me!.occupation.isNotEmpty ? state.me!.occupation : "Occupation unset"}',
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted),
+                  style: TextStyle(fontSize: 11.5, color: context.palette.textMuted),
                 ),
-                trailing: const Text('Edit', style: TextStyle(color: XhareColors.accent, fontWeight: FontWeight.w800, fontSize: 12)),
+                trailing: Text(context.l10n.t('common.edit'), style: TextStyle(color: context.palette.accentInk, fontWeight: FontWeight.w800, fontSize: 12)),
                 onTap: () => _showEditAccountSheet(state),
               ),
             ]),
             const SizedBox(height: 16),
           ],
-          const _SectionHeader('CREATOR, WALLET & NOTIFICATIONS'),
+          _SectionHeader(context.l10n.t('section.creatorWalletNotifications')),
           _SettingsCard(children: [
             ListTile(
               leading: const Icon(XhareIcons.wallet, size: 17, color: XhareColors.warning),
-              title: const Text('Wallet & Coins', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-              subtitle: const Text('Balance, payouts, gifts and creator earnings', style: TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted)),
-              trailing: const Icon(XhareIcons.angleRight, size: 14, color: XhareColors.darkTextMuted),
+              title: Text(context.l10n.t('wallet.title'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+              subtitle: Text('Balance, payouts, gifts and creator earnings', style: TextStyle(fontSize: 11.5, color: context.palette.textMuted)),
+              trailing: Icon(XhareIcons.angleRight, size: 14, color: context.palette.textMuted),
               onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const WalletScreen())),
             ),
-            const Divider(height: 1, color: Color(0xFF1F1F28)),
+            Divider(height: 1, color: context.palette.border),
             ListTile(
               leading: const Icon(XhareIcons.chart, size: 17, color: XhareColors.primary),
               title: const Text('Creator Studio & Analytics', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-              trailing: const Icon(XhareIcons.angleRight, size: 14, color: XhareColors.darkTextMuted),
+              trailing: Icon(XhareIcons.angleRight, size: 14, color: context.palette.textMuted),
               onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const CreatorStudioScreen())),
             ),
-            const Divider(height: 1, color: Color(0xFF1F1F28)),
+            Divider(height: 1, color: context.palette.border),
             ListTile(
-              leading: const Icon(XhareIcons.bell, size: 17, color: XhareColors.accent),
+              leading: Icon(XhareIcons.bell, size: 17, color: context.palette.accentInk),
               title: const Text('Notification preferences', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-              subtitle: const Text('Likes, comments, followers, messages and email', style: TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted)),
-              trailing: const Icon(XhareIcons.angleRight, size: 14, color: XhareColors.darkTextMuted),
+              subtitle: Text('Likes, comments, followers, messages and email', style: TextStyle(fontSize: 11.5, color: context.palette.textMuted)),
+              trailing: Icon(XhareIcons.angleRight, size: 14, color: context.palette.textMuted),
               onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NotificationSettingsScreen())),
             ),
-            const Divider(height: 1, color: Color(0xFF1F1F28)),
+            Divider(height: 1, color: context.palette.border),
             ListTile(
-              leading: const Icon(XhareIcons.envelope, size: 17, color: XhareColors.accent),
+              leading: Icon(XhareIcons.envelope, size: 17, color: context.palette.accentInk),
               title: const Text('Notifications & Inbox', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-              trailing: const Icon(XhareIcons.angleRight, size: 14, color: XhareColors.darkTextMuted),
+              trailing: Icon(XhareIcons.angleRight, size: 14, color: context.palette.textMuted),
               onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NotificationsScreen())),
             ),
           ]),
           const SizedBox(height: 16),
-          const _SectionHeader('APPEARANCE'),
+          _SectionHeader(context.l10n.t('section.appearance')),
           _SettingsCard(children: [
             SwitchListTile(
               value: state.isDark,
               title: const Text('Dark appearance', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-              subtitle: const Text('AMOLED black theme tuned for XHARE', style: TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted)),
+              subtitle: Text('AMOLED black theme tuned for XHARE', style: TextStyle(fontSize: 11.5, color: context.palette.textMuted)),
               onChanged: (_) => state.toggleTheme(),
             ),
           ]),
           const SizedBox(height: 16),
-          const _SectionHeader('HELP & LEGAL'),
+          _SectionHeader(context.l10n.t('section.helpLegal')),
           _SettingsCard(children: [
             ListTile(
-              leading: const Icon(XhareIcons.interrogation, size: 17, color: Colors.white70),
+              leading: Icon(XhareIcons.interrogation, size: 17, color: context.palette.textMuted),
               title: const Text('Help Center, Support & Legal', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-              trailing: const Icon(XhareIcons.angleRight, size: 14, color: XhareColors.darkTextMuted),
+              trailing: Icon(XhareIcons.angleRight, size: 14, color: context.palette.textMuted),
               onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const HelpCenterScreen())),
             ),
           ]),
           const SizedBox(height: 16),
-          const _SectionHeader('ACCOUNT ACTIONS'),
+          _SectionHeader(context.l10n.t('section.accountActions')),
           _SettingsCard(children: [
             ListTile(
               leading: const Icon(XhareIcons.logout, size: 17, color: XhareColors.warning),
-              title: const Text('Log Out', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
+              title: Text(context.l10n.t('menu.logout'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
               onTap: () async {
                 await state.logout();
                 if (mounted) Navigator.of(context).pop();
@@ -811,7 +812,7 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
       final active = visibility == value;
       return ChoiceChip(
         label: Text(label),
-        avatar: Icon(icon, size: 14, color: active ? Colors.white : XhareColors.darkTextMuted),
+        avatar: Icon(icon, size: 14, color: active ? Colors.white : context.palette.textMuted),
         selected: active,
         selectedColor: XhareColors.primary.withValues(alpha: 0.26),
         onSelected: (_) => _savePrivacy({'profileVisibility': value}),
@@ -823,12 +824,12 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
       child: ListView(
         padding: const EdgeInsets.fromLTRB(14, 12, 14, 48),
         children: [
-          const _SectionHeader('PROFILE VISIBILITY'),
+          _SectionHeader(context.l10n.t('section.profileVisibility')),
           _SettingsCard(children: [
-            const ListTile(
-              leading: Icon(XhareIcons.lock, size: 17, color: XhareColors.accent),
+            ListTile(
+              leading: Icon(XhareIcons.lock, size: 17, color: context.palette.accentInk),
               title: Text('Who can see your profile', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
-              subtitle: Text('Public, mutual friends, or approved followers only', style: TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted)),
+              subtitle: Text('Public, mutual friends, or approved followers only', style: TextStyle(fontSize: 11.5, color: context.palette.textMuted)),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
@@ -844,38 +845,41 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
             ),
           ]),
           const SizedBox(height: 16),
-          const _SectionHeader('PROFILE CONTENT'),
+          _SectionHeader(context.l10n.t('section.profileContent')),
           _SettingsCard(children: [
             SwitchListTile(
               value: _pBool('showLikedVideos', true),
               title: const Text('Show liked videos', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-              subtitle: const Text('Display your liked videos on your profile', style: TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted)),
+              subtitle: Text('Display your liked videos on your profile', style: TextStyle(fontSize: 11.5, color: context.palette.textMuted)),
               onChanged: (v) => _savePrivacy({'showLikedVideos': v}),
             ),
-            const Divider(height: 1, color: Color(0xFF1F1F28)),
+            Divider(height: 1, color: context.palette.border),
             SwitchListTile(
               value: _pBool('showFollowing', true),
               title: const Text('Show following list', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-              subtitle: const Text('Let others see the creators you follow', style: TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted)),
+              subtitle: Text('Let others see the creators you follow', style: TextStyle(fontSize: 11.5, color: context.palette.textMuted)),
               onChanged: (v) => _savePrivacy({'showFollowing': v}),
             ),
           ]),
           const SizedBox(height: 16),
-          const _SectionHeader('COMMENTS & INTERACTIONS'),
+          _SectionHeader(context.l10n.t('section.commentsInteractions')),
           _SettingsCard(children: [
             SwitchListTile(
               value: _pBool('allowComments', true),
               title: const Text('Allow comments', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
               onChanged: (v) => _savePrivacy({'allowComments': v}),
             ),
-            const Divider(height: 1, color: Color(0xFF1F1F28)),
+            Divider(height: 1, color: context.palette.border),
             ListTile(
               title: const Text('Comment permission', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-              subtitle: const Text('Who can comment on your videos', style: TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted)),
+              subtitle: Text('Who can comment on your videos', style: TextStyle(fontSize: 11.5, color: context.palette.textMuted)),
               trailing: DropdownButton<String>(
                 value: commentPermission,
                 underline: const SizedBox.shrink(),
-                dropdownColor: const Color(0xFF16161E),
+                borderRadius: BorderRadius.circular(16),
+                dropdownColor: context.palette.menuBg,
+                style: TextStyle(color: context.palette.menuText, fontSize: 13.5, fontWeight: FontWeight.w600),
+                iconEnabledColor: context.palette.textMuted,
                 items: const [
                   DropdownMenuItem(value: 'EVERYONE', child: Text('Everyone')),
                   DropdownMenuItem(value: 'FOLLOWERS', child: Text('Followers')),
@@ -886,19 +890,19 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
                 },
               ),
             ),
-            const Divider(height: 1, color: Color(0xFF1F1F28)),
+            Divider(height: 1, color: context.palette.border),
             SwitchListTile(
               value: _pBool('allowDuet', true),
               title: const Text('Allow Duet', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
               onChanged: (v) => _savePrivacy({'allowDuet': v}),
             ),
-            const Divider(height: 1, color: Color(0xFF1F1F28)),
+            Divider(height: 1, color: context.palette.border),
             SwitchListTile(
               value: _pBool('allowStitch', true),
               title: const Text('Allow Stitch', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
               onChanged: (v) => _savePrivacy({'allowStitch': v}),
             ),
-            const Divider(height: 1, color: Color(0xFF1F1F28)),
+            Divider(height: 1, color: context.palette.border),
             SwitchListTile(
               value: _pBool('allowDownload', true),
               title: const Text('Allow video downloads', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
@@ -906,7 +910,7 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
             ),
           ]),
           const SizedBox(height: 16),
-          const _SectionHeader('DIRECT MESSAGES'),
+          _SectionHeader(context.l10n.t('section.directMessages')),
           _SettingsCard(children: [
             ListTile(
               leading: const Icon(XhareIcons.paperPlane, size: 17, color: XhareColors.primary),
@@ -914,7 +918,10 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
               trailing: DropdownButton<String>(
                 value: directMessages,
                 underline: const SizedBox.shrink(),
-                dropdownColor: const Color(0xFF16161E),
+                borderRadius: BorderRadius.circular(16),
+                dropdownColor: context.palette.menuBg,
+                style: TextStyle(color: context.palette.menuText, fontSize: 13.5, fontWeight: FontWeight.w600),
+                iconEnabledColor: context.palette.textMuted,
                 items: const [
                   DropdownMenuItem(value: 'EVERYONE', child: Text('Everyone')),
                   DropdownMenuItem(value: 'FOLLOWERS', child: Text('Followers')),
@@ -927,26 +934,26 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
             ),
           ]),
           const SizedBox(height: 16),
-          const _SectionHeader('DISCOVERABILITY'),
+          _SectionHeader(context.l10n.t('section.discoverability')),
           _SettingsCard(children: [
             SwitchListTile(
               value: _pBool('allowFindByPhone', false),
               title: const Text('Find me by phone number', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
               onChanged: (v) => _savePrivacy({'allowFindByPhone': v}),
             ),
-            const Divider(height: 1, color: Color(0xFF1F1F28)),
+            Divider(height: 1, color: context.palette.border),
             SwitchListTile(
               value: _pBool('allowFindByEmail', false),
               title: const Text('Find me by email', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
               onChanged: (v) => _savePrivacy({'allowFindByEmail': v}),
             ),
-            const Divider(height: 1, color: Color(0xFF1F1F28)),
+            Divider(height: 1, color: context.palette.border),
             ListTile(
               leading: const Icon(XhareIcons.ban, size: 17, color: XhareColors.danger),
               title: const Text('Blocked accounts', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
               subtitle: Text('${_listOf('blockedUsers').length} blocked accounts managed in Activity',
-                  style: const TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted)),
-              trailing: const Icon(XhareIcons.angleRight, size: 14, color: XhareColors.darkTextMuted),
+                  style: TextStyle(fontSize: 11.5, color: context.palette.textMuted)),
+              trailing: Icon(XhareIcons.angleRight, size: 14, color: context.palette.textMuted),
               onTap: () {
                 setState(() => _activityFilter = 6);
                 _tabs.animateTo(_tabActivity);
@@ -964,12 +971,12 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
       child: ListView(
         padding: const EdgeInsets.fromLTRB(14, 12, 14, 48),
         children: [
-          const _SectionHeader('SECURITY & TWO-FACTOR AUTH (2FA)'),
+          _SectionHeader(context.l10n.t('section.security2fa')),
           _SettingsCard(children: [
             ListTile(
-              leading: const Icon(XhareIcons.lock, size: 17, color: XhareColors.accent),
+              leading: Icon(XhareIcons.lock, size: 17, color: context.palette.accentInk),
               title: const Text('Two-Factor Authentication (2FA)', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
-              subtitle: const Text('Protect your account with an Authenticator app code', style: TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted)),
+              subtitle: Text('Protect your account with an Authenticator app code', style: TextStyle(fontSize: 11.5, color: context.palette.textMuted)),
               trailing: FilledButton(
                 style: FilledButton.styleFrom(backgroundColor: XhareColors.primary, padding: const EdgeInsets.symmetric(horizontal: 12)),
                 onPressed: () async {
@@ -981,16 +988,15 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
                     await showDialog<void>(
                       context: context,
                       builder: (ctx) => AlertDialog(
-                        backgroundColor: const Color(0xFF14141D),
                         title: const Text('Enable 2FA', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
                         content: Column(
                           mainAxisSize: MainAxisSize.min,
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text('Add this secret key to Google Authenticator / Authy:',
-                                style: TextStyle(fontSize: 12, color: XhareColors.darkTextMuted)),
+                            Text('Add this secret key to Google Authenticator / Authy:',
+                                style: TextStyle(fontSize: 12, color: context.palette.textMuted)),
                             const SizedBox(height: 8),
-                            SelectableText(secret, style: const TextStyle(fontFamily: 'monospace', fontWeight: FontWeight.w900, color: XhareColors.accent)),
+                            SelectableText(secret, style: TextStyle(fontFamily: 'monospace', fontWeight: FontWeight.w900, color: context.palette.accentInk)),
                             const SizedBox(height: 12),
                             TextField(controller: codeCtrl, keyboardType: TextInputType.number,
                                 decoration: const InputDecoration(labelText: '6-digit verification code')),
@@ -1023,21 +1029,21 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
             ),
           ]),
           const SizedBox(height: 16),
-          const _SectionHeader('SAFETY CONTROLS'),
+          _SectionHeader(context.l10n.t('section.safetyControls')),
           _SettingsCard(children: [
             ListTile(
               leading: const Icon(XhareIcons.shieldCheck, size: 17, color: XhareColors.primary),
               title: const Text('Privacy & safety controls', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-              subtitle: const Text('Comments, downloads, visibility and discoverability', style: TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted)),
-              trailing: const Icon(XhareIcons.angleRight, size: 14, color: XhareColors.darkTextMuted),
+              subtitle: Text('Comments, downloads, visibility and discoverability', style: TextStyle(fontSize: 11.5, color: context.palette.textMuted)),
+              trailing: Icon(XhareIcons.angleRight, size: 14, color: context.palette.textMuted),
               onTap: () => _tabs.animateTo(_tabPrivacy),
             ),
-            const Divider(height: 1, color: Color(0xFF1F1F28)),
+            Divider(height: 1, color: context.palette.border),
             ListTile(
               leading: const Icon(XhareIcons.ban, size: 17, color: XhareColors.danger),
               title: const Text('Blocked accounts', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-              subtitle: Text('${_listOf('blockedUsers').length} blocked accounts', style: const TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted)),
-              trailing: const Icon(XhareIcons.angleRight, size: 14, color: XhareColors.darkTextMuted),
+              subtitle: Text('${_listOf('blockedUsers').length} blocked accounts', style: TextStyle(fontSize: 11.5, color: context.palette.textMuted)),
+              trailing: Icon(XhareIcons.angleRight, size: 14, color: context.palette.textMuted),
               onTap: () {
                 setState(() => _activityFilter = 6);
                 _tabs.animateTo(_tabActivity);
@@ -1045,11 +1051,11 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
             ),
           ]),
           const SizedBox(height: 16),
-          const _SectionHeader('ACTIVE DEVICES & SESSIONS'),
+          _SectionHeader(context.l10n.t('section.activeDevices')),
           _SettingsCard(children: [
             if (sessions.isEmpty)
-              const ListTile(
-                leading: Icon(XhareIcons.mobileNotch, size: 17, color: XhareColors.accent),
+              ListTile(
+                leading: Icon(XhareIcons.mobileNotch, size: 17, color: context.palette.accentInk),
                 title: Text('Current Device Active', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
               )
             else ...[
@@ -1067,11 +1073,11 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
                                 : rawUa;
                 final rawIp = (s['ip'] ?? 'Hidden').toString().replaceFirst('::ffff:', '');
                 return ListTile(
-                  leading: const Icon(XhareIcons.mobileNotch, size: 16, color: XhareColors.accent),
+                  leading: Icon(XhareIcons.mobileNotch, size: 16, color: context.palette.accentInk),
                   title: Text(deviceLabel, maxLines: 1, overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
                   subtitle: Text('IP $rawIp · Active ${formatRelativeTime((s['lastSeenAt'] ?? s['createdAt'] ?? '').toString())}',
-                      style: const TextStyle(fontSize: 11, color: XhareColors.darkTextMuted)),
+                      style: TextStyle(fontSize: 11, color: context.palette.textMuted)),
                   trailing: IconButton(
                     tooltip: 'Revoke session',
                     icon: const Icon(XhareIcons.cross, size: 13, color: XhareColors.danger),
@@ -1143,21 +1149,20 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
             }
           }
           return AlertDialog(
-            backgroundColor: const Color(0xFF141418),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(20),
-              side: const BorderSide(color: XhareColors.darkBorder),
-            ),
             title: const Text('Connect linked account', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 17)),
             content: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text('Link your $label account to XHARE for faster sign-in and cross-posting.',
-                    style: const TextStyle(fontSize: 12, color: XhareColors.darkTextMuted, height: 1.4)),
+                    style: TextStyle(fontSize: 12, color: context.palette.textMuted, height: 1.4)),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
                   initialValue: provider,
+                  borderRadius: BorderRadius.circular(16),
+                  dropdownColor: context.palette.menuBg,
+                  style: TextStyle(color: context.palette.menuText, fontSize: 13.5, fontWeight: FontWeight.w600),
+                  iconEnabledColor: context.palette.textMuted,
                   decoration: const InputDecoration(labelText: 'Provider', isDense: true),
                   items: [
                     for (final p in providers)
@@ -1213,16 +1218,11 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF141418),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-          side: const BorderSide(color: XhareColors.darkBorder),
-        ),
         title: Text('Disconnect $label?', style: const TextStyle(fontWeight: FontWeight.w900)),
-        content: const Text('You will no longer be able to sign in with this provider or cross-post from XHARE.',
-            style: TextStyle(fontSize: 13, color: XhareColors.darkTextMuted, height: 1.4)),
+        content: Text('You will no longer be able to sign in with this provider or cross-post from XHARE.',
+            style: TextStyle(fontSize: 13, color: context.palette.textMuted, height: 1.4)),
         actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: Text(context.l10n.t('common.cancel'))),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: XhareColors.danger),
             onPressed: () => Navigator.of(ctx).pop(true),
@@ -1251,17 +1251,17 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: const Color(0xFF111116),
+              color: context.palette.surface1,
               borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: const Color(0xFF23232D)),
+              border: Border.all(color: context.palette.border),
             ),
-            child: const Text(
+            child: Text(
               'Connect social providers to sign in faster and share new uploads automatically. Disconnecting never deletes your XHARE account.',
-              style: TextStyle(fontSize: 12.5, color: XhareColors.darkTextMuted, height: 1.4),
+              style: TextStyle(fontSize: 12.5, color: context.palette.textMuted, height: 1.4),
             ),
           ),
           const SizedBox(height: 16),
-          const _SectionHeader('LINKED ACCOUNTS'),
+          _SectionHeader(context.l10n.t('section.linkedAccounts')),
           _SettingsCard(
             children: providers.asMap().entries.map((entry) {
               final item = entry.value;
@@ -1275,11 +1275,11 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
                   ListTile(
                     leading: CircleAvatar(
                       radius: 16,
-                      backgroundColor: connected ? XhareColors.success.withValues(alpha: 0.16) : Colors.white10,
+                      backgroundColor: connected ? context.palette.success.withValues(alpha: 0.16) : context.palette.surface3,
                       child: Text(
                         letter,
                         style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900,
-                            color: connected ? XhareColors.success : Colors.white70),
+                            color: connected ? context.palette.success : context.palette.textMuted),
                       ),
                     ),
                     title: Text(label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
@@ -1287,7 +1287,7 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
                       connected ? (account.isNotEmpty ? account : 'Connected') : 'Not connected',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted),
+                      style: TextStyle(fontSize: 11.5, color: context.palette.textMuted),
                     ),
                     trailing: connected
                         ? OutlinedButton(
@@ -1300,7 +1300,7 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
                             child: const Text('Connect', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800)),
                           ),
                   ),
-                  if (entry.key < providers.length - 1) const Divider(height: 1, color: Color(0xFF1F1F28)),
+                  if (entry.key < providers.length - 1) Divider(height: 1, color: context.palette.border),
                 ],
               );
             }).toList(),
@@ -1355,7 +1355,7 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
                       ),
                       const SizedBox(width: 6),
                       Expanded(
-                        child: Text(line, style: const TextStyle(fontSize: 12.5, color: Colors.white70, height: 1.35)),
+                        child: Text(line, style: TextStyle(fontSize: 12.5, color: context.palette.textMuted, height: 1.35)),
                       ),
                     ],
                   ),
@@ -1364,7 +1364,7 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
           ),
         ),
         const SizedBox(height: 18),
-        const _SectionHeader('WHY ARE YOU LEAVING?'),
+        _SectionHeader(context.l10n.t('section.whyLeaving')),
         _SettingsCard(
           children: [
             for (var i = 0; i < _deleteReasons.length; i++) ...[
@@ -1380,7 +1380,7 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
                           border: Border.all(
-                            color: _deleteReason == _deleteReasons[i].$1 ? XhareColors.primary : Colors.white24,
+                            color: _deleteReason == _deleteReasons[i].$1 ? context.palette.primary : context.palette.border,
                             width: 2,
                           ),
                         ),
@@ -1395,7 +1395,7 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(_deleteReasons[i].$2, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
-                            Text(_deleteReasons[i].$3, style: const TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted)),
+                            Text(_deleteReasons[i].$3, style: TextStyle(fontSize: 11.5, color: context.palette.textMuted)),
                           ],
                         ),
                       ),
@@ -1403,7 +1403,7 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
                   ),
                 ),
               ),
-              if (i < _deleteReasons.length - 1) const Divider(height: 1, color: Color(0xFF1F1F28)),
+              if (i < _deleteReasons.length - 1) Divider(height: 1, color: context.palette.border),
             ],
           ],
         ),
@@ -1412,7 +1412,7 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
           onPressed: () => _confirmDeleteAccount(_deleteReason),
           style: FilledButton.styleFrom(backgroundColor: XhareColors.danger, shape: const StadiumBorder(), padding: const EdgeInsets.symmetric(vertical: 13)),
           icon: const Icon(XhareIcons.trash, size: 16),
-          label: const Text('Delete my account', style: TextStyle(fontWeight: FontWeight.w900)),
+          label: Text(context.l10n.t('settings.deleteAccount'), style: const TextStyle(fontWeight: FontWeight.w900)),
         ),
       ],
     );
@@ -1422,22 +1422,17 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF141418),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-          side: const BorderSide(color: XhareColors.darkBorder),
-        ),
-        title: const Text('Delete account?', style: TextStyle(fontWeight: FontWeight.w900)),
-        content: const Text(
+        title: Text(context.l10n.t('settings.deleteAccount'), style: const TextStyle(fontWeight: FontWeight.w900)),
+        content: Text(
           'Your account will be deactivated immediately with a 30-day recovery grace period before permanent deletion. This action cannot be undone after the grace period.',
-          style: TextStyle(fontSize: 13, color: XhareColors.darkTextMuted, height: 1.4),
+          style: TextStyle(fontSize: 13, color: context.palette.textMuted, height: 1.4),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: Text(context.l10n.t('common.cancel'))),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: XhareColors.danger),
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Delete Account'),
+            child: Text(context.l10n.t('settings.deleteAccount')),
           ),
         ],
       ),
@@ -1456,17 +1451,15 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.black,
       appBar: AppBar(
-        backgroundColor: Colors.black,
         leading: IconButton(
           icon: const Icon(XhareIcons.angleLeft, size: 19),
           onPressed: () => Navigator.of(context).pop(),
         ),
-        title: const Text('Settings & Activity', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 17)),
+        title: Text(context.l10n.t('settings.title'), style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 17)),
         actions: [
           IconButton(
-            tooltip: 'Refresh',
+            tooltip: context.l10n.t('common.refresh'),
             icon: const Icon(XhareIcons.refresh, size: 17),
             onPressed: _loadAll,
           ),
@@ -1476,19 +1469,19 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
           isScrollable: true,
           tabAlignment: TabAlignment.start,
           indicatorColor: XhareColors.primary,
-          labelColor: Colors.white,
-          unselectedLabelColor: XhareColors.darkTextMuted,
+          labelColor: context.palette.text,
+          unselectedLabelColor: context.palette.textMuted,
           labelStyle: const TextStyle(fontWeight: FontWeight.w900, fontSize: 12.5),
-          tabs: const [
-            Tab(text: 'Activity'),
-            Tab(text: 'Account'),
-            Tab(text: 'Privacy'),
-            Tab(text: 'Security'),
-            Tab(text: 'Alerts'),
-            Tab(text: 'Content'),
-            Tab(text: 'Linked'),
-            Tab(text: 'Data'),
-            Tab(text: 'Delete'),
+          tabs: [
+            Tab(text: context.l10n.t('settings.activity')),
+            Tab(text: context.l10n.t('settings.account')),
+            Tab(text: context.l10n.t('settings.privacy')),
+            Tab(text: context.l10n.t('settings.security')),
+            Tab(text: context.l10n.t('settings.alerts')),
+            Tab(text: context.l10n.t('settings.content')),
+            Tab(text: context.l10n.t('settings.linked')),
+            Tab(text: context.l10n.t('settings.data')),
+            Tab(text: context.l10n.t('settings.delete')),
           ],
         ),
       ),
@@ -1522,7 +1515,7 @@ class _SectionHeader extends StatelessWidget {
       padding: const EdgeInsets.only(left: 4, bottom: 8),
       child: Text(
         text,
-        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: XhareColors.darkTextMuted, letterSpacing: 0.6),
+        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: context.palette.textMuted, letterSpacing: 0.6),
       ),
     );
   }
@@ -1536,9 +1529,10 @@ class _SettingsCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: const Color(0xFF111116),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+        color: context.palette.surface1,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: context.palette.border),
+        boxShadow: [BoxShadow(color: context.palette.shadow, blurRadius: 10, offset: const Offset(0, 4))],
       ),
       child: Column(children: children),
     );
@@ -1556,17 +1550,17 @@ class _StatChip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
-        color: const Color(0xFF111116),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+        color: context.palette.surface1,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: context.palette.border),
       ),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(icon, size: 14, color: XhareColors.accent),
+          Icon(icon, size: 14, color: context.palette.accentInk),
           const SizedBox(height: 4),
           Text(value, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
-          Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10, color: XhareColors.darkTextMuted)),
+          Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 10, color: context.palette.textMuted)),
         ],
       ),
     );
@@ -1597,9 +1591,9 @@ class _RecordTile extends StatelessWidget {
         margin: const EdgeInsets.only(bottom: 8),
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
-          color: const Color(0xFF111116),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+          color: context.palette.surface1,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: context.palette.border),
         ),
         child: Row(
           children: [
@@ -1611,9 +1605,9 @@ class _RecordTile extends StatelessWidget {
                 child: thumbUrl.isNotEmpty
                     ? XhareNetworkImage(imageUrl: thumbUrl, fit: BoxFit.cover)
                     : Container(
-                        color: const Color(0xFF1C1C24),
+                        color: context.palette.surface2,
                         alignment: Alignment.center,
-                        child: const Icon(XhareIcons.play, size: 16, color: Colors.white54),
+                        child: Icon(XhareIcons.play, size: 16, color: context.palette.textMuted),
                       ),
               ),
             ),
@@ -1624,11 +1618,11 @@ class _RecordTile extends StatelessWidget {
                 children: [
                   Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
                   const SizedBox(height: 2),
-                  Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted)),
+                  Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: context.palette.textMuted)),
                 ],
               ),
             ),
-            if (trailing != null) trailing! else const Icon(XhareIcons.angleRight, size: 14, color: XhareColors.darkTextMuted),
+            if (trailing != null) trailing! else Icon(XhareIcons.angleRight, size: 14, color: context.palette.textMuted),
           ],
         ),
       ),
@@ -1648,17 +1642,18 @@ class _EmptyRecordBox extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 34),
       decoration: BoxDecoration(
-        color: const Color(0xFF111116),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+        color: context.palette.surface1,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: context.palette.border),
+        boxShadow: [BoxShadow(color: context.palette.shadow, blurRadius: 10, offset: const Offset(0, 4))],
       ),
       child: Column(
         children: [
-          Icon(icon, size: 30, color: XhareColors.darkTextMuted),
+          Icon(icon, size: 30, color: context.palette.textMuted),
           const SizedBox(height: 10),
           Text(title, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
           const SizedBox(height: 4),
-          Text(subtitle, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12.5, color: XhareColors.darkTextMuted, height: 1.4)),
+          Text(subtitle, textAlign: TextAlign.center, style: TextStyle(fontSize: 12.5, color: context.palette.textMuted, height: 1.4)),
         ],
       ),
     );

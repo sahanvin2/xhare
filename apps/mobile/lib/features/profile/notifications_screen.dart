@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/xhare_icons.dart';
 import '../../core/theme/xhare_theme.dart';
+import '../../l10n/app_strings.dart';
 import '../../models/xhare_models.dart';
 import '../../services/xhare_repository.dart';
 import '../../state/app_state.dart';
@@ -23,12 +24,12 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   String _filter = 'all';
 
   static const List<(String, String)> _filters = [
-    ('all', 'All'),
-    ('likes', 'Likes'),
-    ('comments', 'Comments'),
-    ('mentions', 'Mentions'),
-    ('followers', 'Followers'),
-    ('system', 'System'),
+    ('all', 'notifications.all'),
+    ('likes', 'notifications.likes'),
+    ('comments', 'notifications.comments'),
+    ('mentions', 'notifications.mentions'),
+    ('followers', 'notifications.followers'),
+    ('system', 'notifications.system'),
   ];
 
   bool _matchesFilter(XhareNotificationItem item) {
@@ -110,7 +111,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   @override
   Widget build(BuildContext context) {
     final visible = _items.where(_matchesFilter).toList();
-    final label = _filters.firstWhere((f) => f.$1 == _filter, orElse: () => ('all', 'All')).$2;
+    final labelKey = _filters
+        .firstWhere((f) => f.$1 == _filter, orElse: () => ('all', 'notifications.all'))
+        .$2;
     return Scaffold(
       appBar: AppBar(
         leading: IconButton(
@@ -119,7 +122,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         ),
         title: Row(
           children: [
-            const Text('Notifications', style: TextStyle(fontWeight: FontWeight.w800)),
+            Text(context.l10n.t('notifications.title'), style: const TextStyle(fontWeight: FontWeight.w800)),
             if (_unread > 0) ...[
               const SizedBox(width: 8),
               Container(
@@ -138,7 +141,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           if (_unread > 0)
             TextButton(
               onPressed: _marking ? null : _markAllRead,
-              child: const Text('Mark all read', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+              child: Text(context.l10n.t('notifications.markAllRead'), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
             ),
         ],
       ),
@@ -156,7 +159,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                         Padding(
                           padding: const EdgeInsets.only(right: 8),
                           child: ChoiceChip(
-                            label: Text(filter.$2, style: const TextStyle(fontSize: 12)),
+                            label: Text(context.l10n.t(filter.$2), style: const TextStyle(fontSize: 12)),
                             selected: _filter == filter.$1,
                             selectedColor: XhareColors.primary.withValues(alpha: 0.26),
                             onSelected: (_) => setState(() => _filter = filter.$1),
@@ -175,9 +178,11 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                               Center(
                                 child: Text(
                                   _items.isEmpty
-                                      ? 'You are all caught up.'
-                                      : 'No ${label.toLowerCase()} notifications yet.',
-                                  style: const TextStyle(color: XhareColors.darkTextMuted),
+                                      ? context.l10n.t('notifications.emptyAll')
+                                      : context.l10n.t('notifications.emptyFilter', args: {
+                                          'filter': context.l10n.t(labelKey).toLowerCase(),
+                                        }),
+                                  style: TextStyle(color: context.palette.textMuted),
                                 ),
                               ),
                             ],
@@ -224,7 +229,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                                 ),
                                 subtitle: Text(n.body, style: const TextStyle(fontSize: 13)),
                                 trailing: Text(formatRelativeTime(n.createdAt),
-                                    style: const TextStyle(fontSize: 11, color: XhareColors.darkTextMuted)),
+                                    style: TextStyle(fontSize: 11, color: context.palette.textMuted)),
                               );
                             },
                           ),

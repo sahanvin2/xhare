@@ -246,7 +246,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
               if (onSeeAll != null)
                 TextButton(
                   onPressed: onSeeAll,
-                  child: const Text('See all →', style: TextStyle(color: XhareColors.accent, fontSize: 12, fontWeight: FontWeight.w800)),
+                  child: Text('See all →', style: TextStyle(color: context.palette.accentInk, fontSize: 12, fontWeight: FontWeight.w800)),
                 ),
             ],
           ),
@@ -291,9 +291,10 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
             Container(
               margin: const EdgeInsets.only(bottom: 8),
               decoration: BoxDecoration(
-                color: const Color(0xFF111118),
+                color: context.palette.surface1,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: XhareColors.darkBorder),
+                border: Border.all(color: context.palette.border),
+                boxShadow: [BoxShadow(color: context.palette.shadow, blurRadius: 10, offset: const Offset(0, 4))],
               ),
               child: ListTile(
                 leading: post.coverUrl != null && post.coverUrl!.isNotEmpty
@@ -305,7 +306,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                 title: Text(post.title, maxLines: 1, overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
                 subtitle: Text('@${post.author.username} · ${post.category} · ${formatCompactCount(post.viewCount)} views',
-                    style: const TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted)),
+                    style: TextStyle(fontSize: 11.5, color: context.palette.textMuted)),
                 trailing: const Icon(XhareIcons.angleRight, size: 15),
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute(builder: (_) => PostDetailScreen(post: post)),
@@ -332,7 +333,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
             children: [
               for (final tag in _hashtags.take(8))
                 ActionChip(
-                  avatar: const Icon(XhareIcons.atSign, size: 13, color: XhareColors.accent),
+                  avatar: Icon(XhareIcons.atSign, size: 13, color: context.palette.accentInk),
                   label: Text(
                     '#${(tag['name'] ?? tag['slug'] ?? 'trending').toString()}',
                     style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
@@ -355,9 +356,9 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
+          Row(
             children: [
-              Icon(XhareIcons.waveform, size: 16, color: XhareColors.accent),
+              Icon(XhareIcons.waveform, size: 16, color: context.palette.accentInk),
               SizedBox(width: 7),
               Text('Trending Sounds', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
             ],
@@ -371,18 +372,18 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                 width: 38,
                 height: 38,
                 decoration: BoxDecoration(
-                  color: const Color(0xFF16161E),
+                  color: context.palette.surface2,
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: XhareColors.darkBorder),
+                  border: Border.all(color: context.palette.border),
                 ),
-                child: const Icon(XhareIcons.music, size: 16, color: XhareColors.accent),
+                child: Icon(XhareIcons.music, size: 16, color: context.palette.accentInk),
               ),
               title: Text((sound['title'] ?? sound['name'] ?? 'XHARE Sound').toString(),
                   maxLines: 1, overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
               subtitle: Text((sound['artist'] ?? sound['creatorName'] ?? 'XHARE Creator').toString(),
                   maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted)),
+                  style: TextStyle(fontSize: 11.5, color: context.palette.textMuted)),
               trailing: const Icon(XhareIcons.playCircle, size: 18, color: XhareColors.primary),
               onTap: () => Navigator.of(context).push(
                 MaterialPageRoute(builder: (_) => const MusicHubScreen()),
@@ -463,13 +464,13 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
         padding: const EdgeInsets.fromLTRB(16, 10, 16, 96),
         children: [
           // Clean Discover Header (duplicate search pill removed — top navbar already has Search!)
-          const Column(
+          Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text('Discover XHARE', style: TextStyle(fontSize: 21, fontWeight: FontWeight.w900)),
               SizedBox(height: 2),
               Text('Games, music, communities, videos & posts',
-                  style: TextStyle(fontSize: 12, color: XhareColors.darkTextMuted)),
+                  style: TextStyle(fontSize: 12, color: context.palette.textMuted)),
             ],
           ),
           const SizedBox(height: 14),
@@ -524,7 +525,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                   onPressed: () => Navigator.of(context).push(
                     MaterialPageRoute(builder: (_) => const GamesHubScreen()),
                   ),
-                  child: const Text('All 9 Games →', style: TextStyle(color: XhareColors.accent, fontSize: 12, fontWeight: FontWeight.w800)),
+                  child: Text('All 9 Games →', style: TextStyle(color: context.palette.accentInk, fontSize: 12, fontWeight: FontWeight.w800)),
                 ),
               ],
             ),
@@ -574,7 +575,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
           if (_tracks.isNotEmpty) ...[
             Row(
               children: [
-                const Icon(XhareIcons.headphones, size: 16, color: XhareColors.accent),
+                Icon(XhareIcons.headphones, size: 16, color: context.palette.accentInk),
                 const SizedBox(width: 7),
                 const Text('Trending Free Music', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
                 const Spacer(),
@@ -582,7 +583,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                   onPressed: () => Navigator.of(context).push(
                     MaterialPageRoute(builder: (_) => const MusicHubScreen()),
                   ),
-                  child: const Text('Open Music →', style: TextStyle(color: XhareColors.accent, fontSize: 12, fontWeight: FontWeight.w800)),
+                  child: Text('Open Music →', style: TextStyle(color: context.palette.accentInk, fontSize: 12, fontWeight: FontWeight.w800)),
                 ),
               ],
             ),
@@ -602,9 +603,10 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                       width: 126,
                       padding: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF111118),
+                        color: context.palette.surface1,
                         borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: XhareColors.darkBorder),
+                        border: Border.all(color: context.palette.border),
+                        boxShadow: [BoxShadow(color: context.palette.shadow, blurRadius: 10, offset: const Offset(0, 4))],
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -635,7 +637,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                           Text(t.artistName,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 10.5, color: XhareColors.darkTextMuted)),
+                              style: TextStyle(fontSize: 10.5, color: context.palette.textMuted)),
                         ],
                       ),
                     ),
@@ -653,7 +655,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                 const Spacer(),
                 TextButton(
                   onPressed: () => widget.onNavigateHomeSection?.call(HomeSection.videos),
-                  child: const Text('Watch Reels →', style: TextStyle(color: XhareColors.accent, fontSize: 12, fontWeight: FontWeight.w800)),
+                  child: Text('Watch Reels →', style: TextStyle(color: context.palette.accentInk, fontSize: 12, fontWeight: FontWeight.w800)),
                 ),
               ],
             ),
@@ -692,7 +694,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                 const Spacer(),
                 TextButton(
                   onPressed: () => widget.onNavigateHomeSection?.call(HomeSection.posts),
-                  child: const Text('All Posts →', style: TextStyle(color: XhareColors.accent, fontSize: 12, fontWeight: FontWeight.w800)),
+                  child: Text('All Posts →', style: TextStyle(color: context.palette.accentInk, fontSize: 12, fontWeight: FontWeight.w800)),
                 ),
               ],
             ),
@@ -702,9 +704,10 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
               return Container(
                 margin: const EdgeInsets.only(bottom: 10),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF111118),
+                  color: context.palette.surface1,
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: XhareColors.darkBorder),
+                  border: Border.all(color: context.palette.border),
+                  boxShadow: [BoxShadow(color: context.palette.shadow, blurRadius: 10, offset: const Offset(0, 4))],
                 ),
                 child: ListTile(
                   leading: p.coverUrl != null && p.coverUrl!.isNotEmpty
@@ -718,7 +721,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
                   subtitle: Text('@${p.author.username} · ${p.category} · ${formatCompactCount(p.viewCount)} views',
-                      style: const TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted)),
+                      style: TextStyle(fontSize: 11.5, color: context.palette.textMuted)),
                   trailing: const Icon(XhareIcons.angleRight, size: 15),
                   onTap: () => Navigator.of(context).push(
                     MaterialPageRoute(builder: (_) => PostDetailScreen(post: p)),
@@ -736,7 +739,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                 const Spacer(),
                 TextButton(
                   onPressed: () => widget.onNavigateHomeSection?.call(HomeSection.community),
-                  child: const Text('Explore →', style: TextStyle(color: XhareColors.accent, fontSize: 12, fontWeight: FontWeight.w800)),
+                  child: Text('Explore →', style: TextStyle(color: context.palette.accentInk, fontSize: 12, fontWeight: FontWeight.w800)),
                 ),
               ],
             ),
@@ -754,9 +757,10 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                       width: 205,
                       margin: const EdgeInsets.only(right: 12),
                       decoration: BoxDecoration(
-                        color: Theme.of(context).colorScheme.surface,
-                        borderRadius: BorderRadius.circular(18),
-                        border: Border.all(color: XhareColors.darkBorder),
+                        color: context.palette.surface1,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: context.palette.border),
+                        boxShadow: [BoxShadow(color: context.palette.shadow, blurRadius: 10, offset: const Offset(0, 4))],
                       ),
                       padding: const EdgeInsets.all(12),
                       child: Column(
@@ -780,7 +784,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                           const SizedBox(height: 8),
                           Text(
                             'r/${cm.slug} \u00b7 ${cm.memberCount} members',
-                            style: const TextStyle(color: XhareColors.accent, fontSize: 11.5, fontWeight: FontWeight.w700),
+                            style: TextStyle(color: context.palette.accentInk, fontSize: 11.5, fontWeight: FontWeight.w700),
                           ),
                         ],
                       ),
@@ -813,9 +817,10 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                       margin: const EdgeInsets.only(right: 10),
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: Theme.of(context).colorScheme.surface,
-                        borderRadius: BorderRadius.circular(18),
-                        border: Border.all(color: XhareColors.darkBorder),
+                        color: context.palette.surface1,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: context.palette.border),
+                        boxShadow: [BoxShadow(color: context.palette.shadow, blurRadius: 10, offset: const Offset(0, 4))],
                       ),
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
@@ -837,7 +842,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                             '@${c.username}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 10.5, color: XhareColors.darkTextMuted),
+                            style: TextStyle(fontSize: 10.5, color: context.palette.textMuted),
                           ),
                         ],
                       ),
@@ -945,7 +950,6 @@ class _SearchOverlayScreenState extends State<SearchOverlayScreen> {
     final showSounds = (_filter == 'all' || _filter == 'sounds') && _sounds.isNotEmpty;
 
     return Scaffold(
-      backgroundColor: Colors.black,
       body: SafeArea(
         child: Column(
           children: [
@@ -961,10 +965,10 @@ class _SearchOverlayScreenState extends State<SearchOverlayScreen> {
                       height: 40,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: const Color(0xFF16161B),
-                        border: Border.all(color: const Color(0xFF2B2B33)),
+                        color: context.palette.surface2,
+                        border: Border.all(color: context.palette.border),
                       ),
-                      child: const Icon(XhareIcons.angleLeft, size: 17, color: Colors.white),
+                      child: Icon(XhareIcons.angleLeft, size: 17, color: context.palette.text),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -975,18 +979,18 @@ class _SearchOverlayScreenState extends State<SearchOverlayScreen> {
                       autofocus: false,
                       onChanged: _runSearch,
                       onSubmitted: _runSearch,
-                      style: const TextStyle(fontSize: 14, color: Colors.white),
+                      style: TextStyle(fontSize: 14, color: context.palette.text),
                       decoration: InputDecoration(
                         hintText: 'Search people, communities, videos...',
-                        hintStyle: const TextStyle(color: XhareColors.darkTextMuted, fontSize: 13.5),
+                        hintStyle: TextStyle(color: context.palette.textMuted, fontSize: 13.5),
                         isDense: true,
                         filled: true,
-                        fillColor: _isFocused ? const Color(0xFF14141A) : const Color(0xFF101014),
+                        fillColor: _isFocused ? context.palette.surface1 : context.palette.surface2,
                         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
                         prefixIcon: Icon(
                           XhareIcons.search,
                           size: 16,
-                          color: _isFocused ? XhareColors.primary : XhareColors.darkTextMuted,
+                          color: _isFocused ? XhareColors.primary : context.palette.textMuted,
                         ),
                         suffixIcon: _ctrl.text.isNotEmpty
                             ? IconButton(
@@ -999,7 +1003,7 @@ class _SearchOverlayScreenState extends State<SearchOverlayScreen> {
                             : null,
                         enabledBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(26),
-                          borderSide: const BorderSide(color: Color(0xFF2B2B33), width: 1.2),
+                          borderSide: BorderSide(color: context.palette.border, width: 1.2),
                         ),
                         focusedBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(26),
@@ -1020,14 +1024,17 @@ class _SearchOverlayScreenState extends State<SearchOverlayScreen> {
                       padding: const EdgeInsets.symmetric(horizontal: 15),
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
-                        color: _isFocused ? XhareColors.primary : const Color(0xFF16161B),
+                        color: _isFocused ? XhareColors.primary : context.palette.surface2,
                         borderRadius: BorderRadius.circular(22),
                         border: Border.all(
-                          color: _isFocused ? XhareColors.primary : const Color(0xFF2B2B33),
+                          color: _isFocused ? XhareColors.primary : context.palette.border,
                         ),
                       ),
-                      child: const Text('Go',
-                          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: Colors.white)),
+                      child: Text('Go',
+                          style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 13,
+                              color: _isFocused ? XhareColors.onMedia : context.palette.text)),
                     ),
                   ),
                 ],
@@ -1089,19 +1096,20 @@ class _SearchOverlayScreenState extends State<SearchOverlayScreen> {
                         if (showPeople) ...[
                           Text(
                             _ctrl.text.trim().isEmpty ? 'POPULAR CREATORS' : 'PEOPLE',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 11.5,
                               fontWeight: FontWeight.w800,
                               letterSpacing: 0.6,
-                              color: XhareColors.darkTextMuted,
+                              color: context.palette.textMuted,
                             ),
                           ),
                           const SizedBox(height: 8),
                           Container(
                             decoration: BoxDecoration(
-                              color: const Color(0xFF101014),
-                              borderRadius: BorderRadius.circular(18),
-                              border: Border.all(color: const Color(0xFF23232A)),
+                              color: context.palette.surface1,
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(color: context.palette.border),
+                              boxShadow: [BoxShadow(color: context.palette.shadow, blurRadius: 10, offset: const Offset(0, 4))],
                             ),
                             child: Column(
                               children: _users.asMap().entries.map((entry) {
@@ -1123,7 +1131,7 @@ class _SearchOverlayScreenState extends State<SearchOverlayScreen> {
                                           overflow: TextOverflow.ellipsis,
                                           style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
                                       subtitle: Text('@${u.username}',
-                                          style: const TextStyle(fontSize: 12, color: XhareColors.darkTextMuted)),
+                                          style: TextStyle(fontSize: 12, color: context.palette.textMuted)),
                                       trailing: const Text(
                                         'View',
                                         style: TextStyle(
@@ -1142,7 +1150,7 @@ class _SearchOverlayScreenState extends State<SearchOverlayScreen> {
                                       ),
                                     ),
                                     if (idx < _users.length - 1)
-                                      const Divider(height: 1, color: Color(0xFF23232A)),
+                                      Divider(height: 1, color: context.palette.border),
                                   ],
                                 );
                               }).toList(),
@@ -1151,13 +1159,13 @@ class _SearchOverlayScreenState extends State<SearchOverlayScreen> {
                           const SizedBox(height: 18),
                         ],
                         if (showComms) ...[
-                          const Text(
+                          Text(
                             'COMMUNITIES',
                             style: TextStyle(
                               fontSize: 11.5,
                               fontWeight: FontWeight.w800,
                               letterSpacing: 0.6,
-                              color: XhareColors.darkTextMuted,
+                              color: context.palette.textMuted,
                             ),
                           ),
                           const SizedBox(height: 8),
@@ -1165,18 +1173,19 @@ class _SearchOverlayScreenState extends State<SearchOverlayScreen> {
                             (c) => Container(
                               margin: const EdgeInsets.only(bottom: 10),
                               decoration: BoxDecoration(
-                                color: const Color(0xFF101014),
-                                borderRadius: BorderRadius.circular(18),
-                                border: Border.all(color: const Color(0xFF23232A)),
+                                color: context.palette.surface1,
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(color: context.palette.border),
+                                boxShadow: [BoxShadow(color: context.palette.shadow, blurRadius: 10, offset: const Offset(0, 4))],
                               ),
                               child: ListTile(
                                 leading: XhareAvatar(imageUrl: c.displayAvatarUrl, name: c.name, radius: 20),
                                 title: Text(c.name, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
                                 subtitle: Text(
                                   'r/${c.slug} \u00b7 ${c.memberCount} members',
-                                  style: const TextStyle(fontSize: 12, color: XhareColors.darkTextMuted),
+                                  style: TextStyle(fontSize: 12, color: context.palette.textMuted),
                                 ),
-                                trailing: const Icon(XhareIcons.angleRight, size: 15, color: XhareColors.darkTextMuted),
+                                trailing: Icon(XhareIcons.angleRight, size: 15, color: context.palette.textMuted),
                                 onTap: () async {
                                   if (!await requireSignedIn(context)) return;
                                   try {
@@ -1194,13 +1203,13 @@ class _SearchOverlayScreenState extends State<SearchOverlayScreen> {
                           const SizedBox(height: 10),
                         ],
                         if (showVideos) ...[
-                          const Text(
+                          Text(
                             'VIDEOS',
                             style: TextStyle(
                               fontSize: 11.5,
                               fontWeight: FontWeight.w800,
                               letterSpacing: 0.6,
-                              color: XhareColors.darkTextMuted,
+                              color: context.palette.textMuted,
                             ),
                           ),
                           const SizedBox(height: 8),
@@ -1208,9 +1217,10 @@ class _SearchOverlayScreenState extends State<SearchOverlayScreen> {
                             (v) => Container(
                               margin: const EdgeInsets.only(bottom: 10),
                               decoration: BoxDecoration(
-                                color: const Color(0xFF101014),
-                                borderRadius: BorderRadius.circular(18),
-                                border: Border.all(color: const Color(0xFF23232A)),
+                                color: context.palette.surface1,
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(color: context.palette.border),
+                                boxShadow: [BoxShadow(color: context.palette.shadow, blurRadius: 10, offset: const Offset(0, 4))],
                               ),
                               child: ListTile(
                                 contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -1218,7 +1228,7 @@ class _SearchOverlayScreenState extends State<SearchOverlayScreen> {
                                   borderRadius: BorderRadius.circular(10),
                                   child: v.thumbUrl.isNotEmpty
                                       ? XhareNetworkImage(imageUrl: v.thumbUrl, width: 66, height: 48, fit: BoxFit.cover)
-                                      : Container(width: 66, height: 48, color: XhareColors.darkSurface2),
+                                      : Container(width: 66, height: 48, color: context.palette.surface2),
                                 ),
                                 title: Text(
                                   v.title,
@@ -1228,7 +1238,7 @@ class _SearchOverlayScreenState extends State<SearchOverlayScreen> {
                                 ),
                                 subtitle: Text(
                                   '${v.author.displayName} \u00b7 ${formatCompactCount(v.viewCount)} views',
-                                  style: const TextStyle(fontSize: 12, color: XhareColors.darkTextMuted),
+                                  style: TextStyle(fontSize: 12, color: context.palette.textMuted),
                                 ),
                                 trailing: const Icon(XhareIcons.playCircle, size: 19, color: XhareColors.primary),
                                 onTap: () => Navigator.of(context).push(
@@ -1240,13 +1250,13 @@ class _SearchOverlayScreenState extends State<SearchOverlayScreen> {
                           const SizedBox(height: 10),
                         ],
                         if (showPosts) ...[
-                          const Text(
+                          Text(
                             'POSTS',
                             style: TextStyle(
                               fontSize: 11.5,
                               fontWeight: FontWeight.w800,
                               letterSpacing: 0.6,
-                              color: XhareColors.darkTextMuted,
+                              color: context.palette.textMuted,
                             ),
                           ),
                           const SizedBox(height: 8),
@@ -1254,9 +1264,10 @@ class _SearchOverlayScreenState extends State<SearchOverlayScreen> {
                             (p) => Container(
                               margin: const EdgeInsets.only(bottom: 10),
                               decoration: BoxDecoration(
-                                color: const Color(0xFF101014),
-                                borderRadius: BorderRadius.circular(18),
-                                border: Border.all(color: const Color(0xFF23232A)),
+                                color: context.palette.surface1,
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(color: context.palette.border),
+                                boxShadow: [BoxShadow(color: context.palette.shadow, blurRadius: 10, offset: const Offset(0, 4))],
                               ),
                               child: ListTile(
                                 leading: p.coverUrl != null && p.coverUrl!.isNotEmpty
@@ -1270,8 +1281,8 @@ class _SearchOverlayScreenState extends State<SearchOverlayScreen> {
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
                                 subtitle: Text('@${p.author.username} \u00b7 ${p.category}',
-                                    style: const TextStyle(fontSize: 12, color: XhareColors.darkTextMuted)),
-                                trailing: const Icon(XhareIcons.angleRight, size: 15, color: XhareColors.darkTextMuted),
+                                    style: TextStyle(fontSize: 12, color: context.palette.textMuted)),
+                                trailing: Icon(XhareIcons.angleRight, size: 15, color: context.palette.textMuted),
                                 onTap: () => Navigator.of(context).push(
                                   MaterialPageRoute(builder: (_) => PostDetailScreen(post: p)),
                                 ),
@@ -1280,13 +1291,13 @@ class _SearchOverlayScreenState extends State<SearchOverlayScreen> {
                           ),
                         ],
                         if (showHashtags) ...[
-                          const Text(
+                          Text(
                             'HASHTAGS',
                             style: TextStyle(
                               fontSize: 11.5,
                               fontWeight: FontWeight.w800,
                               letterSpacing: 0.6,
-                              color: XhareColors.darkTextMuted,
+                              color: context.palette.textMuted,
                             ),
                           ),
                           const SizedBox(height: 8),
@@ -1294,14 +1305,15 @@ class _SearchOverlayScreenState extends State<SearchOverlayScreen> {
                             (h) => Container(
                               margin: const EdgeInsets.only(bottom: 10),
                               decoration: BoxDecoration(
-                                color: const Color(0xFF101014),
-                                borderRadius: BorderRadius.circular(18),
-                                border: Border.all(color: const Color(0xFF23232A)),
+                                color: context.palette.surface1,
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(color: context.palette.border),
+                                boxShadow: [BoxShadow(color: context.palette.shadow, blurRadius: 10, offset: const Offset(0, 4))],
                               ),
                               child: ListTile(
-                                leading: const CircleAvatar(
-                                  backgroundColor: Color(0xFF1C1C24),
-                                  child: Icon(XhareIcons.atSign, size: 17, color: XhareColors.accent),
+                                leading: CircleAvatar(
+                                  backgroundColor: context.palette.surface2,
+                                  child: Icon(XhareIcons.atSign, size: 17, color: context.palette.accentInk),
                                 ),
                                 title: Text(
                                   '#${(h['name'] ?? h['slug'] ?? 'trending').toString()}',
@@ -1309,9 +1321,9 @@ class _SearchOverlayScreenState extends State<SearchOverlayScreen> {
                                 ),
                                 subtitle: Text(
                                   '${formatCompactCount((h['postCount'] ?? h['post_count'] ?? 0) is num ? ((h['postCount'] ?? h['post_count'] ?? 0) as num).toInt() : 0)} posts',
-                                  style: const TextStyle(fontSize: 12, color: XhareColors.darkTextMuted),
+                                  style: TextStyle(fontSize: 12, color: context.palette.textMuted),
                                 ),
-                                trailing: const Icon(XhareIcons.angleRight, size: 15, color: XhareColors.darkTextMuted),
+                                trailing: Icon(XhareIcons.angleRight, size: 15, color: context.palette.textMuted),
                                 onTap: () {
                                   _ctrl.text = '#${(h['name'] ?? h['slug'] ?? '').toString()}';
                                   _runSearch(_ctrl.text);
@@ -1322,13 +1334,13 @@ class _SearchOverlayScreenState extends State<SearchOverlayScreen> {
                           const SizedBox(height: 10),
                         ],
                         if (showSounds) ...[
-                          const Text(
+                          Text(
                             'SOUNDS',
                             style: TextStyle(
                               fontSize: 11.5,
                               fontWeight: FontWeight.w800,
                               letterSpacing: 0.6,
-                              color: XhareColors.darkTextMuted,
+                              color: context.palette.textMuted,
                             ),
                           ),
                           const SizedBox(height: 8),
@@ -1336,14 +1348,15 @@ class _SearchOverlayScreenState extends State<SearchOverlayScreen> {
                             (s) => Container(
                               margin: const EdgeInsets.only(bottom: 10),
                               decoration: BoxDecoration(
-                                color: const Color(0xFF101014),
-                                borderRadius: BorderRadius.circular(18),
-                                border: Border.all(color: const Color(0xFF23232A)),
+                                color: context.palette.surface1,
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(color: context.palette.border),
+                                boxShadow: [BoxShadow(color: context.palette.shadow, blurRadius: 10, offset: const Offset(0, 4))],
                               ),
                               child: ListTile(
-                                leading: const CircleAvatar(
-                                  backgroundColor: Color(0xFF1C1C24),
-                                  child: Icon(XhareIcons.music, size: 17, color: XhareColors.accent),
+                                leading: CircleAvatar(
+                                  backgroundColor: context.palette.surface2,
+                                  child: Icon(XhareIcons.music, size: 17, color: context.palette.accentInk),
                                 ),
                                 title: Text(
                                   (s['title'] ?? s['name'] ?? 'XHARE Sound').toString(),
@@ -1353,7 +1366,7 @@ class _SearchOverlayScreenState extends State<SearchOverlayScreen> {
                                 ),
                                 subtitle: Text(
                                   (s['artist'] ?? s['creatorName'] ?? 'XHARE Creator').toString(),
-                                  style: const TextStyle(fontSize: 12, color: XhareColors.darkTextMuted),
+                                  style: TextStyle(fontSize: 12, color: context.palette.textMuted),
                                 ),
                                 trailing: const Icon(XhareIcons.playCircle, size: 19, color: XhareColors.primary),
                                 onTap: () => Navigator.of(context).push(
@@ -1365,11 +1378,11 @@ class _SearchOverlayScreenState extends State<SearchOverlayScreen> {
                           const SizedBox(height: 10),
                         ],
                         if (!showPeople && !showComms && !showVideos && !showPosts && !showHashtags && !showSounds)
-                          const Padding(
+                          Padding(
                             padding: EdgeInsets.symmetric(vertical: 48),
                             child: Center(
                               child: Text('No results matched your search.',
-                                  style: TextStyle(color: XhareColors.darkTextMuted)),
+                                  style: TextStyle(color: context.palette.textMuted)),
                             ),
                           ),
                       ],
@@ -1398,10 +1411,10 @@ class _SearchFilterChip extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 15),
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: active ? XhareColors.primary : const Color(0xFF1A1A20),
-          borderRadius: BorderRadius.circular(22),
+          color: active ? XhareColors.primary : context.palette.surface1,
+          borderRadius: BorderRadius.circular(999),
           border: Border.all(
-            color: active ? XhareColors.primary : const Color(0xFF2A2A32),
+            color: active ? XhareColors.primary : context.palette.border,
           ),
         ),
         child: Text(
@@ -1409,7 +1422,7 @@ class _SearchFilterChip extends StatelessWidget {
           style: TextStyle(
             fontSize: 12.5,
             fontWeight: FontWeight.w800,
-            color: active ? Colors.white : Colors.white70,
+            color: active ? XhareColors.onMedia : context.palette.textMuted,
           ),
         ),
       ),

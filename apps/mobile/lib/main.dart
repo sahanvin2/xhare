@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'core/theme/xhare_theme.dart';
 import 'features/shell/xhare_shell.dart';
+import 'l10n/app_strings.dart';
 import 'state/app_state.dart';
 
 void main() {
@@ -47,6 +48,17 @@ class _XhareMobileAppState extends State<XhareMobileApp> {
           return MaterialApp(
             title: 'XHARE',
             debugShowCheckedModeBanner: false,
+            locale: _state.locale,
+            supportedLocales: AppStrings.supportedLocales,
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            localeResolutionCallback: (locale, supported) {
+              if (locale == null) return const Locale('en');
+              final code = AppStrings.normalize(locale.languageCode);
+              for (final candidate in supported) {
+                if (candidate.languageCode == code) return candidate;
+              }
+              return const Locale('en');
+            },
             theme: XhareTheme.light(),
             darkTheme: XhareTheme.dark(),
             themeMode: _state.themeMode,

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/network/api_client.dart';
 import '../core/network/token_store.dart';
 import '../core/socket/socket_service.dart';
+import '../l10n/app_strings.dart';
 import '../models/xhare_models.dart';
 import '../services/xhare_native_bridge.dart';
 import '../services/xhare_repository.dart';
@@ -13,6 +14,7 @@ import '../services/xhare_telemetry_service.dart';
 /// Root reactive state for Auth session, Dark/Light theme, and Notifications badge.
 class XhareAppState extends ChangeNotifier {
   XhareAppState({this.autoFetch = true}) {
+    AppStrings.setActive(_languageCode);
     ApiClient.instance.onSessionExpired = _handleExpiredSession;
     ApiClient.instance.onTokenRefreshed = (token) {
       SocketService.instance.updateToken(token);
@@ -32,6 +34,14 @@ class XhareAppState extends ChangeNotifier {
   ThemeMode _themeMode = ThemeMode.dark;
   bool _ready = false;
   int _unreadNotifications = 0;
+  String _languageCode = 'en';
+  int _languageMutation = 0;
+  Map<String, dynamic> _languagePrefs = <String, dynamic>{
+    'region': 'LK',
+    'translateLanguage': 'en',
+    'autoTranslate': false,
+    'bilingualSubs': true,
+  };
 
   XhareUser? get me => _me;
   bool get isLoggedIn => _me != null;
@@ -41,6 +51,100 @@ class XhareAppState extends ChangeNotifier {
   int get unreadNotifications => _unreadNotifications;
   bool get needsProfileOnboarding =>
       _me != null && (_me!.birthday.trim().isEmpty || _me!.gender.trim().isEmpty);
+  Locale get locale => Locale(_languageCode);
+  AppStrings get strings => AppStrings.forLanguage(_languageCode);
+  String get languageCode => _languageCode;
+  Map<String, dynamic> get languagePrefs =>
+      Map<String, dynamic>.unmodifiable(_languagePrefs);
+
+  void _storeLanguagePrefs(Map<String, dynamic> settings) {
+    final autoTranslate = settings['autoTranslate'];
+    final bilingualSubs = settings['bilingualSubs'];
+    _languagePrefs = <String, dynamic>{
+      'region': (settings['region'] ?? _languagePrefs['region'] ?? 'LK').toString(),
+      'translateLanguage': AppStrings.normalize(
+        (settings['translateLanguage'] ??
+                _languagePrefs['translateLanguage'] ??
+                'en')
+            .toString(),
+      ),
+      'autoTranslate': autoTranslate is bool
+          ? autoTranslate
+          : _languagePrefs['autoTranslate'] == true,
+      'bilingualSubs': bilingualSubs is bool
+          ? bilingualSubs
+          : _languagePrefs['bilingualSubs'] != false,
+    };
+  }
+
+  void _applyLanguageSettings(Map<String, dynamic> settings) {
+    if (settings.isEmpty) return;
+    final rawCode = (settings['appLanguage'] ?? '').toString();
+    final code = AppStrings.normalize(
+      rawCode.isNotEmpty ? rawCode : _languageCode,
+    );
+    _storeLanguagePrefs(settings);
+    if (AppStrings.isShipped(code)) {
+      _languageCode = code;
+      AppStrings.setActive(code);
+      unawaited(TokenStore.instance.saveLanguageCode(code));
+    }
+  }
+
+  /// Keeps the region/translation flags used by [setLanguage] in sync with the
+  /// content preferences screen without changing the active UI language.
+  void updateLanguagePreferences(Map<String, dynamic> preferences) {
+    _storeLanguagePrefs(preferences);
+    notifyListeners();
+  }
+
+  /// Pulls the server language settings without overwriting a newer local
+  /// selection made while the request was in flight.
+  Future<void> _syncLanguageFromServer() async {
+    if (_me == null) return;
+    final mutation = _languageMutation;
+    try {
+      final settings = await _repo.fetchLanguageSettings();
+      if (_languageMutation != mutation || settings.isEmpty) return;
+      _applyLanguageSettings(settings);
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  /// Applies [code] instantly and persists it locally. When signed in the full
+  /// five-field language payload is PATCHed so the API does not reset omitted
+  /// fields. Returns false when the local change succeeded but server sync
+  /// failed; the caller can surface a non-blocking toast.
+  Future<bool> setLanguage(String code) async {
+    final normalized = AppStrings.normalize(code);
+    if (!AppStrings.isShipped(normalized)) return false;
+    if (normalized == _languageCode) return true;
+
+    _languageMutation += 1;
+    final mutation = _languageMutation;
+    _languageCode = normalized;
+    AppStrings.setActive(normalized);
+    notifyListeners();
+    await TokenStore.instance.saveLanguageCode(normalized);
+
+    if (!isLoggedIn) return true;
+    try {
+      final response = await _repo.updateLanguageSettings(<String, dynamic>{
+        'appLanguage': normalized,
+        'region': (_languagePrefs['region'] ?? 'LK').toString(),
+        'translateLanguage':
+            (_languagePrefs['translateLanguage'] ?? 'en').toString(),
+        'autoTranslate': _languagePrefs['autoTranslate'] == true,
+        'bilingualSubs': _languagePrefs['bilingualSubs'] != false,
+      });
+      if (_languageMutation != mutation) return true;
+      _applyLanguageSettings(response);
+      notifyListeners();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
 
   Future<void> _consumeAuthDeepLink(String rawLink) async {
     final uri = Uri.tryParse(rawLink);
@@ -63,11 +167,17 @@ class XhareAppState extends ChangeNotifier {
       SocketService.instance.connect(accessToken);
       XhareTelemetryService.instance.updateUser(_me);
       await refreshUnreadCount();
+      await _syncLanguageFromServer();
       notifyListeners();
     } catch (_) {}
   }
 
   Future<void> init() async {
+    final savedLanguage = await TokenStore.instance.getLanguageCode();
+    if (savedLanguage != null && AppStrings.isShipped(savedLanguage)) {
+      _languageCode = AppStrings.normalize(savedLanguage);
+      AppStrings.setActive(_languageCode);
+    }
     final savedTheme = await TokenStore.instance.getThemeMode();
     if (savedTheme == 'light') {
       _themeMode = ThemeMode.light;
@@ -120,6 +230,7 @@ class XhareAppState extends ChangeNotifier {
         );
         SocketService.instance.connect(token);
         await refreshUnreadCount();
+        await _syncLanguageFromServer();
       } catch (_) {
         if (_me == null) {
           await TokenStore.instance.clearSession();
@@ -177,6 +288,7 @@ class XhareAppState extends ChangeNotifier {
     SocketService.instance.connect(accessToken);
     XhareTelemetryService.instance.updateUser(_me);
     await refreshUnreadCount();
+    await _syncLanguageFromServer();
     notifyListeners();
   }
 

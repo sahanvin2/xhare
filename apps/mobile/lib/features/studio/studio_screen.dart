@@ -481,33 +481,50 @@ class _StudioSectionStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      height: 47,
+      height: 54,
       decoration: const BoxDecoration(
-        color: XhareColors.darkSurface1,
+        color: XhareColors.darkBg,
         border: Border(bottom: BorderSide(color: XhareColors.darkBorder)),
       ),
       child: ListView(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
         children: _tabs.map((tab) {
           final selected = tab.$1 == section;
           return Padding(
             padding: const EdgeInsets.only(right: 6),
             child: InkWell(
               onTap: () => onSelect(tab.$1),
-              borderRadius: BorderRadius.circular(10),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 11),
+              borderRadius: BorderRadius.circular(999),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
                 decoration: BoxDecoration(
-                  color: selected ? XhareColors.primary : Colors.transparent,
-                  borderRadius: BorderRadius.circular(10),
+                  color: selected
+                      ? XhareColors.primary
+                      : XhareColors.darkSurface1,
+                  borderRadius: BorderRadius.circular(999),
                   border: Border.all(
                     color: selected
                         ? XhareColors.primary
                         : XhareColors.darkBorder,
+                    width: 1,
                   ),
+                  boxShadow: selected
+                      ? [
+                          BoxShadow(
+                            color: XhareColors.primary.withValues(alpha: 0.35),
+                            blurRadius: 16,
+                            spreadRadius: 1,
+                          ),
+                        ]
+                      : null,
                 ),
                 child: Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(
                       tab.$3,
@@ -520,10 +537,8 @@ class _StudioSectionStrip extends StatelessWidget {
                     Text(
                       tab.$2,
                       style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: selected
-                            ? FontWeight.w900
-                            : FontWeight.w600,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
                         color: selected
                             ? Colors.white
                             : XhareColors.darkTextMuted,

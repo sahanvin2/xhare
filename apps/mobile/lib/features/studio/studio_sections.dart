@@ -7,10 +7,13 @@ import '../../core/config/app_config.dart';
 import '../../core/network/api_client.dart';
 import '../../core/theme/xhare_icons.dart';
 import '../../core/theme/xhare_theme.dart';
+import '../../l10n/app_strings.dart';
 import '../../models/xhare_models.dart';
 import '../../services/xhare_audio_controller.dart';
 import '../../services/xhare_repository.dart';
 import '../../widgets/xhare_widgets.dart';
+import 'widgets/sri_lanka_dotted_map.dart';
+import 'widgets/studio_charts.dart';
 import '../music/music_hub_screen.dart';
 import '../posts/post_detail_screen.dart';
 import '../profile/help_wallet_screens.dart';
@@ -40,29 +43,29 @@ class StudioNavGroup {
   const StudioNavGroup(this.title, this.items);
 }
 
-const List<StudioNavGroup> studioNav = [
-  StudioNavGroup('Overview', [
-    (StudioSection.dashboard, 'Home', XhareIcons.grid),
-  ]),
-  StudioNavGroup('Insights & Results', [
-    (StudioSection.analytics, 'Video Results', XhareIcons.chart),
-    (StudioSection.music, 'Music Analytics', XhareIcons.headphones),
-    (StudioSection.posts, 'Post & Article Results', XhareIcons.article),
-    (StudioSection.traffic, 'Traffic Heatmap', XhareIcons.globe),
-  ]),
-  StudioNavGroup('Content', [
-    (StudioSection.content, 'Video Library', XhareIcons.videoCamera),
-    (StudioSection.planner, 'Planner & Schedule', XhareIcons.timePast),
-  ]),
-  StudioNavGroup('Engagement', [
-    (StudioSection.comments, 'Comments Manager', XhareIcons.comments),
-  ]),
-  StudioNavGroup('Monetization & Tools', [
-    (StudioSection.monetization, 'Earnings', XhareIcons.wallet),
-    (StudioSection.copyright, 'Copyright', XhareIcons.shieldCheck),
-    (StudioSection.settings, 'Settings', XhareIcons.settings),
-  ]),
-];
+List<StudioNavGroup> get studioNav => [
+      StudioNavGroup(AppStrings.active.t('studio.groupOverview'), [
+        (StudioSection.dashboard, AppStrings.active.t('studio.home'), XhareIcons.grid),
+      ]),
+      StudioNavGroup(AppStrings.active.t('studio.groupInsights'), [
+        (StudioSection.analytics, AppStrings.active.t('studio.videoResults'), XhareIcons.chart),
+        (StudioSection.music, AppStrings.active.t('studio.musicAnalytics'), XhareIcons.headphones),
+        (StudioSection.posts, AppStrings.active.t('studio.postResults'), XhareIcons.article),
+        (StudioSection.traffic, AppStrings.active.t('studio.trafficHeatmap'), XhareIcons.globe),
+      ]),
+      StudioNavGroup(AppStrings.active.t('studio.groupContent'), [
+        (StudioSection.content, AppStrings.active.t('studio.videoLibrary'), XhareIcons.videoCamera),
+        (StudioSection.planner, AppStrings.active.t('studio.planner'), XhareIcons.timePast),
+      ]),
+      StudioNavGroup(AppStrings.active.t('studio.groupEngagement'), [
+        (StudioSection.comments, AppStrings.active.t('studio.commentsManager'), XhareIcons.comments),
+      ]),
+      StudioNavGroup(AppStrings.active.t('studio.groupMonetization'), [
+        (StudioSection.monetization, AppStrings.active.t('studio.earnings'), XhareIcons.wallet),
+        (StudioSection.copyright, AppStrings.active.t('studio.copyright'), XhareIcons.shieldCheck),
+        (StudioSection.settings, AppStrings.active.t('studio.settings'), XhareIcons.settings),
+      ]),
+    ];
 
 String studioSectionLabel(StudioSection section) {
   for (final g in studioNav) {
@@ -70,7 +73,16 @@ String studioSectionLabel(StudioSection section) {
       if (item.$1 == section) return item.$2;
     }
   }
-  return 'Home';
+  return AppStrings.active.t('studio.home');
+}
+
+String studioRangeLabel(int days) {
+  return switch (days) {
+    7 => AppStrings.active.t('studio.range7d'),
+    28 => AppStrings.active.t('studio.range28d'),
+    90 => AppStrings.active.t('studio.range90d'),
+    _ => '${days}d',
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -504,51 +516,56 @@ class StudioErrorState extends StatelessWidget {
   }
 }
 
-class StudioBarChart extends StatelessWidget {
-  final List<Map<String, dynamic>> data;
-  final String valueKey;
-  final String labelKey;
-  final Color color;
-  const StudioBarChart({
-    super.key,
-    required this.data,
-    this.valueKey = 'views',
-    this.labelKey = 'label',
-    this.color = XhareColors.accent,
+class _StudioSegmentedToggle extends StatelessWidget {
+  final bool value;
+  final ValueChanged<bool> onChanged;
+  final String leftLabel;
+  final String rightLabel;
+  const _StudioSegmentedToggle({
+    required this.value,
+    required this.onChanged,
+    required this.leftLabel,
+    required this.rightLabel,
   });
 
   @override
   Widget build(BuildContext context) {
-    if (data.isEmpty) {
-      return const SizedBox(height: 40);
-    }
-    final maxValue = data.fold<int>(1, (acc, d) {
-      final v = asInt(d[valueKey]);
-      return v > acc ? v : acc;
-    });
-    return SizedBox(
-      height: 100,
+    return Container(
+      padding: const EdgeInsets.all(2),
+      decoration: BoxDecoration(
+        color: XhareColors.darkSurface2,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: XhareColors.darkBorder),
+      ),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: data.map((d) {
-          final v = asInt(d[valueKey]);
-          final h = (v / maxValue * 78).clamp(3.0, 78.0);
-          return Expanded(
-            child: Tooltip(
-              message: '${asStr(d[labelKey])}: $v',
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 1.5),
-                child: Container(
-                  height: h,
-                  decoration: BoxDecoration(
-                    color: v > 0 ? color : Colors.white12,
-                    borderRadius: BorderRadius.circular(3),
-                  ),
-                ),
-              ),
-            ),
-          );
-        }).toList(),
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _segment(false, leftLabel),
+          _segment(true, rightLabel),
+        ],
+      ),
+    );
+  }
+
+  Widget _segment(bool segmentValue, String label) {
+    final active = value == segmentValue;
+    return GestureDetector(
+      onTap: () => onChanged(segmentValue),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+        decoration: BoxDecoration(
+          color: active ? XhareColors.primary : Colors.transparent,
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 10,
+            fontWeight: FontWeight.w800,
+            color: active ? Colors.white : XhareColors.darkTextMuted,
+          ),
+        ),
       ),
     );
   }
@@ -979,6 +996,7 @@ class _StudioOverviewSectionState extends State<StudioOverviewSection> {
   final Map<String, int> _progress = {};
   final Map<String, bool> _ready = {};
   final Map<String, List<String>> _resolutions = {};
+  bool _trendWatch = false;
 
   @override
   void initState() {
@@ -1345,11 +1363,36 @@ class _StudioOverviewSectionState extends State<StudioOverviewSection> {
             ),
             const SizedBox(height: 12),
             StudioPanel(
-              title: 'Views · last ${widget.days} days',
+              title: _trendWatch
+                  ? 'Watch time · last ${widget.days} days'
+                  : 'Views · last ${widget.days} days',
               trailingText: growth >= 0
                   ? '+${growth.toStringAsFixed(1)}% vs prev'
                   : '${growth.toStringAsFixed(1)}% vs prev',
-              child: StudioBarChart(data: daily),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: _StudioSegmentedToggle(
+                      value: _trendWatch,
+                      onChanged: (watch) =>
+                          setState(() => _trendWatch = watch),
+                      leftLabel: 'Views',
+                      rightLabel: 'Watch time',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  XTrendChart(
+                    data: daily,
+                    valueKey: _trendWatch ? 'watchTimeSec' : 'views',
+                    labelKey: 'label',
+                    color: _trendWatch
+                        ? XhareColors.warning
+                        : XhareColors.accent,
+                  ),
+                ],
+              ),
             ),
             _ChannelStatusPanel(
               statusCounts: statusCounts,
@@ -2321,29 +2364,22 @@ class _StudioVideoResultsSectionState extends State<StudioVideoResultsSection> {
             StudioPanel(
               title: 'Daily Views Trend',
               trailingText: isAll ? 'Channel' : 'This video',
-              child: StudioBarChart(data: daily),
+              child: XTrendChart(
+                data: daily,
+                valueKey: 'views',
+                labelKey: 'label',
+                color: XhareColors.accent,
+              ),
             ),
             if (retention.isNotEmpty)
               StudioPanel(
                 title: 'Audience Retention',
-                child: Column(
-                  children: retention.map((r) {
-                    final max = retention.fold<int>(
-                      1,
-                      (a, e) => asInt(e['count']) > a ? asInt(e['count']) : a,
-                    );
-                    return StudioBreakdownRow(
-                      label: asStr(r['bucket']),
-                      value: asInt(r['count']),
-                      max: max,
-                      color: XhareColors.accent,
-                    );
-                  }).toList(),
-                ),
+                trailingText: '0 · 25 · 50 · 75%',
+                child: XRetentionCurve(data: retention),
               ),
             StudioPanel(
               title: 'Peak Viewing Hours (24h)',
-              child: StudioBarChart(data: hourly, color: XhareColors.primary),
+              child: XHeatStrip(data: hourly),
             ),
             _DemographicsPanel(
               demographics: demographics,
@@ -2352,8 +2388,8 @@ class _StudioVideoResultsSectionState extends State<StudioVideoResultsSection> {
             if (devices.isNotEmpty)
               StudioPanel(
                 title: 'Devices',
-                child: _BarsBreakdown(
-                  rows: devices,
+                child: XHorizontalBars(
+                  data: devices,
                   labelKey: 'name',
                   valueKey: 'views',
                   color: XhareColors.primary,
@@ -2362,8 +2398,8 @@ class _StudioVideoResultsSectionState extends State<StudioVideoResultsSection> {
             if (countries.isNotEmpty)
               StudioPanel(
                 title: 'Top Countries',
-                child: _BarsBreakdown(
-                  rows: countries,
+                child: XHorizontalBars(
+                  data: countries,
                   labelKey: 'name',
                   valueKey: 'views',
                   color: XhareColors.success,
@@ -2372,18 +2408,25 @@ class _StudioVideoResultsSectionState extends State<StudioVideoResultsSection> {
             if (cities.isNotEmpty)
               StudioPanel(
                 title: 'Top Cities',
-                child: _BarsBreakdown(
-                  rows: cities,
+                child: XHorizontalBars(
+                  data: cities,
                   labelKey: 'name',
                   valueKey: 'views',
                   color: XhareColors.accent,
                 ),
               ),
+            SriLankaHeatMap(
+              rows: cities,
+              metricLabel: 'views',
+              title: 'Sri Lanka Regional Heat Map',
+              subtitle:
+                  'District-level qualified views from the last ${widget.days} days',
+            ),
             if (sources.isNotEmpty)
               StudioPanel(
                 title: 'Traffic Sources',
-                child: _BarsBreakdown(
-                  rows: sources,
+                child: XHorizontalBars(
+                  data: sources,
                   labelKey: 'source',
                   valueKey: 'views',
                   color: XhareColors.warning,
@@ -3290,10 +3333,6 @@ class _StudioTrafficHeatmapSectionState
     final sources = asMaps(dash['trafficSources']);
     final videoTraffic = asMaps(dash['videoTrafficSummary']);
     final filtered = _filterTraffic(videoTraffic);
-    final byHour = <int, Map<String, dynamic>>{};
-    for (final slot in hourly) {
-      byHour[asInt(slot['hour'])] = slot;
-    }
 
     return RefreshIndicator(
       onRefresh: widget.onRefresh,
@@ -3544,73 +3583,14 @@ class _StudioTrafficHeatmapSectionState
             StudioPanel(
               title: '24-Hour Traffic Intensity',
               trailingText: 'Local distribution',
-              child: Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: List.generate(24, (hour) {
-                  final slot = byHour[hour];
-                  final views = asInt(slot?['views']);
-                  final peak = hourly.fold<int>(
-                    1,
-                    (acc, s) =>
-                        asInt(s['views']) > acc ? asInt(s['views']) : acc,
-                  );
-                  final ratio = views <= 0
-                      ? 0.0
-                      : (views / peak).clamp(0.0, 1.0);
-                  final color = views == 0
-                      ? Colors.white.withValues(alpha: 0.04)
-                      : ratio >= 0.72
-                      ? XhareColors.primary.withValues(alpha: 0.75)
-                      : ratio >= 0.4
-                      ? XhareColors.warning.withValues(alpha: 0.65)
-                      : XhareColors.accent.withValues(alpha: 0.32);
-                  final label = asStr(slot?['label']).isEmpty
-                      ? '${hour % 24}:00'
-                      : asStr(slot?['label']);
-                  return Container(
-                    width: 47,
-                    padding: const EdgeInsets.symmetric(vertical: 7),
-                    decoration: BoxDecoration(
-                      color: color,
-                      borderRadius: BorderRadius.circular(9),
-                      border: Border.all(color: XhareColors.darkBorder),
-                    ),
-                    child: Column(
-                      children: [
-                        Text(
-                          label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 8.5,
-                            fontWeight: FontWeight.w700,
-                            color: Colors.white70,
-                          ),
-                        ),
-                        Text(
-                          '$views',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w900,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                }),
-              ),
+              child: XHeatStrip(data: hourly),
             ),
-            StudioPanel(
-              title: 'Top Cities · last ${widget.days} days',
-              trailingText: '${cities.length} regions',
-              child: cities.isEmpty
-                  ? const StudioEmpty(
-                      message: 'No regional traffic recorded in this range.',
-                      icon: XhareIcons.globe,
-                    )
-                  : _HeatGrid(rows: cities),
+            SriLankaHeatMap(
+              rows: _mapRows(cities, filtered),
+              metricLabel: 'views',
+              title: 'Sri Lanka Regional Heat Map',
+              subtitle:
+                  'Privacy-safe district traffic · last ${widget.days} days',
             ),
             StudioPanel(
               title: 'Aggregated Traffic by Video',
@@ -3712,8 +3692,8 @@ class _StudioTrafficHeatmapSectionState
             if (devices.isNotEmpty)
               StudioPanel(
                 title: 'Devices',
-                child: _BarsBreakdown(
-                  rows: devices,
+                child: XHorizontalBars(
+                  data: devices,
                   labelKey: 'name',
                   valueKey: 'views',
                   color: XhareColors.primary,
@@ -3733,6 +3713,27 @@ class _StudioTrafficHeatmapSectionState
         ],
       ),
     );
+  }
+
+  List<Map<String, dynamic>> _mapRows(
+    List<Map<String, dynamic>> cities,
+    List<Map<String, dynamic>> filtered,
+  ) {
+    if (_source == 'ALL' && _query.isEmpty) return cities;
+    final aggregate = <String, int>{};
+    for (final row in filtered) {
+      final city = asStr(row['topCity']).trim();
+      if (city.isEmpty || city == 'Unknown Region') continue;
+      aggregate[city] = (aggregate[city] ?? 0) + asInt(row['views']);
+    }
+    return aggregate.entries
+        .map(
+          (entry) => <String, dynamic>{
+            'name': entry.key,
+            'views': entry.value,
+          },
+        )
+        .toList();
   }
 
   List<Map<String, dynamic>> _filterTraffic(List<Map<String, dynamic>> rows) {
@@ -3909,54 +3910,7 @@ class _SurfaceLine extends StatelessWidget {
   }
 }
 
-class _HeatGrid extends StatelessWidget {
-  final List<Map<String, dynamic>> rows;
-  const _HeatGrid({required this.rows});
 
-  @override
-  Widget build(BuildContext context) {
-    final max = rows.fold<int>(
-      1,
-      (a, e) => asInt(e['views']) > a ? asInt(e['views']) : a,
-    );
-    return Wrap(
-      spacing: 7,
-      runSpacing: 7,
-      children: rows.map((r) {
-        final value = asInt(r['views']);
-        final intensity = max <= 0
-            ? 0.0
-            : (0.15 + (value / max) * 0.85).clamp(0.15, 1.0);
-        return Container(
-          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
-          decoration: BoxDecoration(
-            color: XhareColors.primary.withValues(alpha: intensity * 0.55),
-            borderRadius: BorderRadius.circular(9),
-            border: Border.all(
-              color: XhareColors.primary.withValues(alpha: 0.5),
-            ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                asStr(r['name']),
-                style: const TextStyle(
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              Text(
-                formatCompactCount(value),
-                style: const TextStyle(fontSize: 9.5, color: Colors.white70),
-              ),
-            ],
-          ),
-        );
-      }).toList(),
-    );
-  }
-}
 // ---------------------------------------------------------------------------
 // Content — Video Library
 // ---------------------------------------------------------------------------
@@ -6251,13 +6205,18 @@ class StudioMusicAnalyticsSection extends StatelessWidget {
           StudioPanel(
             title: 'Streaming Trend (recent days)',
             trailingText: 'Fixed 14-day window',
-            child: StudioBarChart(data: chartData, color: XhareColors.primary),
+            child: XTrendChart(
+              data: chartData,
+              valueKey: 'value',
+              labelKey: 'label',
+              color: XhareColors.primary,
+            ),
           ),
           if (platforms.isNotEmpty)
             StudioPanel(
               title: 'Listening Platforms',
-              child: _BarsBreakdown(
-                rows: platforms,
+              child: XHorizontalBars(
+                data: platforms,
                 labelKey: 'name',
                 valueKey: 'count',
                 color: XhareColors.accent,

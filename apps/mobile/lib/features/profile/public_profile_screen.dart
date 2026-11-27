@@ -126,7 +126,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> with SingleTi
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
-          child: Text(emptyMsg, style: const TextStyle(color: XhareColors.darkTextMuted)),
+          child: Text(emptyMsg, style: TextStyle(color: context.palette.textMuted)),
         ),
       );
     }
@@ -161,7 +161,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> with SingleTi
             width: 78,
             height: 78,
             decoration: BoxDecoration(
-              color: const Color(0xFF14141A),
+              color: context.palette.surface2,
               shape: BoxShape.circle,
               border: Border.all(color: XhareColors.primary.withValues(alpha: 0.4)),
             ),
@@ -178,7 +178,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> with SingleTi
         Text(
           'Follow @$username to see their videos, posts, playlists and about information.',
           textAlign: TextAlign.center,
-          style: const TextStyle(fontSize: 13, color: XhareColors.darkTextMuted, height: 1.45),
+          style: TextStyle(fontSize: 13, color: context.palette.textMuted, height: 1.45),
         ),
         const SizedBox(height: 18),
         if (!_following)
@@ -200,7 +200,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> with SingleTi
   Widget _buildAboutTab() {
     final profile = _profile;
     if (profile == null) {
-      return const Center(child: Text('Profile unavailable', style: TextStyle(color: XhareColors.darkTextMuted)));
+      return Center(child: Text('Profile unavailable', style: TextStyle(color: context.palette.textMuted)));
     }
     final totalViews = _videos.fold<int>(0, (sum, v) => sum + v.viewCount);
     final totalLikes = _videos.fold<int>(0, (sum, v) => sum + v.likeCount);
@@ -213,11 +213,11 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> with SingleTi
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(icon, size: 15, color: XhareColors.accent),
+            Icon(icon, size: 15, color: context.palette.accentInk),
             const SizedBox(width: 10),
             SizedBox(
               width: 92,
-              child: Text(label, style: const TextStyle(fontSize: 12, color: XhareColors.darkTextMuted, fontWeight: FontWeight.w700)),
+              child: Text(label, style: TextStyle(fontSize: 12, color: context.palette.textMuted, fontWeight: FontWeight.w700)),
             ),
             Expanded(
               child: Text(value, style: const TextStyle(fontSize: 12.5, height: 1.35)),
@@ -239,38 +239,39 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> with SingleTi
         Container(
           padding: const EdgeInsets.symmetric(vertical: 6),
           decoration: BoxDecoration(
-            color: const Color(0xFF111116),
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: const Color(0xFF23232D)),
+            color: context.palette.surface1,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: context.palette.border),
+            boxShadow: [BoxShadow(color: context.palette.shadow, blurRadius: 10, offset: const Offset(0, 4))],
           ),
           child: Column(
             children: [
               if (profile.createdAt.isNotEmpty) ...[
                 infoRow(XhareIcons.cake, 'Joined', joined),
-                const Divider(height: 1, color: Color(0xFF1F1F28)),
+                Divider(height: 1, color: context.palette.border),
               ],
               if (profile.bio.isNotEmpty) ...[
                 infoRow(XhareIcons.info, 'Bio', profile.bio),
-                const Divider(height: 1, color: Color(0xFF1F1F28)),
+                Divider(height: 1, color: context.palette.border),
               ],
               if (profile.location.isNotEmpty) ...[
                 infoRow(XhareIcons.globe, 'Location', profile.location),
-                const Divider(height: 1, color: Color(0xFF1F1F28)),
+                Divider(height: 1, color: context.palette.border),
               ],
               if (profile.websiteUrl.isNotEmpty) ...[
                 infoRow(XhareIcons.link, 'Website', profile.websiteUrl),
-                const Divider(height: 1, color: Color(0xFF1F1F28)),
+                Divider(height: 1, color: context.palette.border),
               ],
               if (profile.occupation.isNotEmpty) ...[
                 infoRow(XhareIcons.user, 'Occupation', profile.occupation),
-                const Divider(height: 1, color: Color(0xFF1F1F28)),
+                Divider(height: 1, color: context.palette.border),
               ],
               infoRow(XhareIcons.badgeCheck, 'Account', profile.verified ? 'Verified creator' : 'Standard account'),
             ],
           ),
         ),
         const SizedBox(height: 16),
-        const Text('TOTALS', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: XhareColors.darkTextMuted, letterSpacing: 0.6)),
+        Text('TOTALS', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: context.palette.textMuted, letterSpacing: 0.6)),
         const SizedBox(height: 8),
         Wrap(
           spacing: 8,
@@ -284,23 +285,24 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> with SingleTi
           ],
         ),
         const SizedBox(height: 16),
-        const Text('CONTENT', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: XhareColors.darkTextMuted, letterSpacing: 0.6)),
+        Text('CONTENT', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: context.palette.textMuted, letterSpacing: 0.6)),
         const SizedBox(height: 8),
         Container(
           padding: const EdgeInsets.symmetric(vertical: 6),
           decoration: BoxDecoration(
-            color: const Color(0xFF111116),
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: const Color(0xFF23232D)),
+            color: context.palette.surface1,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: context.palette.border),
+            boxShadow: [BoxShadow(color: context.palette.shadow, blurRadius: 10, offset: const Offset(0, 4))],
           ),
           child: Column(
             children: [
               infoRow(XhareIcons.videoCamera, 'Videos', '${_videos.length} published videos'),
-              const Divider(height: 1, color: Color(0xFF1F1F28)),
+              Divider(height: 1, color: context.palette.border),
               infoRow(XhareIcons.timePast, 'Long videos', '${_videos.where((v) => v.kind.toUpperCase() == 'LONG' || v.durationMs >= 60000).length} long-form videos'),
-              const Divider(height: 1, color: Color(0xFF1F1F28)),
+              Divider(height: 1, color: context.palette.border),
               infoRow(XhareIcons.article, 'Posts', '${_posts.length} articles and posts'),
-              const Divider(height: 1, color: Color(0xFF1F1F28)),
+              Divider(height: 1, color: context.palette.border),
               infoRow(XhareIcons.folder, 'Playlists', '${_playlists.length} playlists'),
             ],
           ),
@@ -329,14 +331,9 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> with SingleTi
         final confirmed = await showDialog<bool>(
           context: context,
           builder: (ctx) => AlertDialog(
-            backgroundColor: const Color(0xFF141418),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(20),
-              side: const BorderSide(color: XhareColors.darkBorder),
-            ),
             title: Text('Block @${profile.username}?', style: const TextStyle(fontWeight: FontWeight.w900)),
-            content: const Text('They will not be able to message or follow you, and their content will be hidden from your feeds.',
-                style: TextStyle(fontSize: 13, color: XhareColors.darkTextMuted, height: 1.4)),
+            content: Text('They will not be able to message or follow you, and their content will be hidden from your feeds.',
+                style: TextStyle(fontSize: 13, color: context.palette.textMuted, height: 1.4)),
             actions: [
               TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
               FilledButton(
@@ -378,9 +375,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> with SingleTi
     final locked = !isSelf && (_profile?.isPrivate ?? false) && !_following;
 
     return Scaffold(
-      backgroundColor: Colors.black,
       appBar: AppBar(
-        backgroundColor: Colors.black,
         leading: IconButton(
           icon: const Icon(XhareIcons.angleLeft, size: 19),
           onPressed: () => Navigator.of(context).pop(),
@@ -390,9 +385,15 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> with SingleTi
           if (_profile != null && !isSelf)
             PopupMenuButton<String>(
               icon: const Icon(XhareIcons.moreDotsVertical, size: 19),
-              color: const Color(0xFF141418),
+              constraints: const BoxConstraints(minWidth: 220),
+              color: context.palette.menuBg,
+              elevation: 12,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+                side: BorderSide(color: context.palette.menuBorder),
+              ),
               onSelected: (value) => _handleMoreAction(value),
-              itemBuilder: (_) => const [
+              itemBuilder: (_) => [
                 PopupMenuItem(
                   value: 'report',
                   child: ListTile(
@@ -407,7 +408,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> with SingleTi
                   child: ListTile(
                     dense: true,
                     contentPadding: EdgeInsets.zero,
-                    leading: Icon(XhareIcons.copy, size: 17, color: XhareColors.accent),
+                    leading: Icon(XhareIcons.copy, size: 17, color: context.palette.accentInk),
                     title: Text('Copy profile link', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
                   ),
                 ),
@@ -435,9 +436,10 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> with SingleTi
                       Container(
                         margin: const EdgeInsets.fromLTRB(14, 6, 14, 10),
                         decoration: BoxDecoration(
-                          color: const Color(0xFF0E0E12),
+                          color: context.palette.surface1,
                           borderRadius: BorderRadius.circular(22),
-                          border: Border.all(color: const Color(0xFF23232A)),
+                          border: Border.all(color: context.palette.border),
+                          boxShadow: [BoxShadow(color: context.palette.shadow, blurRadius: 12, offset: const Offset(0, 4))],
                         ),
                         clipBehavior: Clip.antiAlias,
                         child: Stack(
@@ -449,9 +451,9 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> with SingleTi
                               child: (_profile?.bannerUrl ?? '').isNotEmpty
                                   ? XhareNetworkImage(imageUrl: _profile!.bannerUrl, fit: BoxFit.cover)
                                   : Container(
-                                      decoration: const BoxDecoration(
+                                      decoration: BoxDecoration(
                                         gradient: LinearGradient(
-                                          colors: [Color(0xFF24101B), Color(0xFF0F2122), Color(0xFF0E0E12)],
+                                          colors: [Color(0xFF24101B), Color(0xFF0F2122), context.palette.surface1],
                                           begin: Alignment.topLeft,
                                           end: Alignment.bottomRight,
                                         ),
@@ -469,11 +471,11 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> with SingleTi
                             ),
                             Container(
                               height: 126,
-                              decoration: const BoxDecoration(
+                              decoration: BoxDecoration(
                                 gradient: LinearGradient(
                                   begin: Alignment.topCenter,
                                   end: Alignment.bottomCenter,
-                                  colors: [Colors.transparent, Color(0xCC0E0E12), Color(0xFF0E0E12)],
+                                  colors: [Colors.transparent, context.palette.surface1.withValues(alpha: 0.82), context.palette.surface1],
                                 ),
                               ),
                             ),
@@ -525,8 +527,8 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> with SingleTi
                                               const SizedBox(height: 2),
                                               Text(
                                                 '@$username',
-                                                style: const TextStyle(
-                                                  color: XhareColors.accent,
+                                                style: TextStyle(
+                                                  color: context.palette.accentInk,
                                                   fontWeight: FontWeight.w800,
                                                   fontSize: 13,
                                                 ),
@@ -541,7 +543,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> with SingleTi
                                     const SizedBox(height: 12),
                                     Text(
                                       _profile!.bio,
-                                      style: const TextStyle(fontSize: 13.5, height: 1.4, color: Colors.white),
+                                      style: TextStyle(fontSize: 13.5, height: 1.4, color: context.palette.text),
                                     ),
                                   ],
                                   if ((_profile?.location ?? '').isNotEmpty || (_profile?.websiteUrl ?? '').isNotEmpty) ...[
@@ -551,7 +553,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> with SingleTi
                                       children: [
                                         if ((_profile?.location ?? '').isNotEmpty)
                                           Text(_profile!.location,
-                                              style: const TextStyle(fontSize: 12, color: XhareColors.darkTextMuted)),
+                                              style: TextStyle(fontSize: 12, color: context.palette.textMuted)),
                                         if ((_profile?.websiteUrl ?? '').isNotEmpty)
                                           InkWell(
                                             onTap: () {
@@ -561,8 +563,8 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> with SingleTi
                                             },
                                             child: Text(
                                               _profile!.websiteUrl,
-                                              style: const TextStyle(
-                                                  fontSize: 12, color: XhareColors.accent, fontWeight: FontWeight.w700),
+                                              style: TextStyle(
+                                                  fontSize: 12, color: context.palette.accentInk, fontWeight: FontWeight.w700),
                                             ),
                                           ),
                                       ],
@@ -594,8 +596,8 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> with SingleTi
                                         FilledButton(
                                           onPressed: _toggleFollow,
                                           style: FilledButton.styleFrom(
-                                            backgroundColor: _following ? XhareColors.darkSurface2 : XhareColors.primary,
-                                            foregroundColor: Colors.white,
+                                            backgroundColor: _following ? context.palette.surface2 : context.palette.primary,
+                                            foregroundColor: _following ? context.palette.text : XhareColors.onMedia,
                                             shape: const StadiumBorder(),
                                             padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 11),
                                           ),
@@ -608,8 +610,8 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> with SingleTi
                                         OutlinedButton.icon(
                                           onPressed: _startChat,
                                           style: OutlinedButton.styleFrom(
-                                            foregroundColor: Colors.white,
-                                            side: const BorderSide(color: Color(0xFF2D2D36)),
+                                            foregroundColor: context.palette.text,
+                                            side: BorderSide(color: context.palette.border),
                                             shape: const StadiumBorder(),
                                             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
                                           ),
@@ -620,7 +622,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> with SingleTi
                                         IconButton.outlined(
                                           tooltip: 'Share Profile',
                                           style: IconButton.styleFrom(
-                                            side: const BorderSide(color: Color(0xFF2D2D36)),
+                                            side: BorderSide(color: context.palette.border),
                                           ),
                                           onPressed: () => showXhareShareSheet(
                                             context,
@@ -628,13 +630,13 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> with SingleTi
                                             url: xhareWebLink('/u/$username'),
                                             heading: 'Share profile',
                                           ),
-                                          icon: const Icon(XhareIcons.share, size: 16, color: Colors.white),
+                                          icon: Icon(XhareIcons.share, size: 16, color: context.palette.text),
                                         ),
                                         const SizedBox(width: 6),
                                         IconButton.outlined(
                                           tooltip: 'Send Gift',
                                           style: IconButton.styleFrom(
-                                            side: const BorderSide(color: Color(0xFF2D2D36)),
+                                            side: BorderSide(color: context.palette.border),
                                           ),
                                           onPressed: () {
                                             if (_profile != null) {
@@ -667,8 +669,8 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> with SingleTi
                           isScrollable: true,
                           tabAlignment: TabAlignment.start,
                           indicatorColor: XhareColors.primary,
-                          labelColor: Colors.white,
-                          unselectedLabelColor: XhareColors.darkTextMuted,
+                          labelColor: context.palette.text,
+                          unselectedLabelColor: context.palette.textMuted,
                           labelStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
                           tabs: [
                             Tab(text: 'Videos (${_videos.length})'),
@@ -697,17 +699,18 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> with SingleTi
                         padding: const EdgeInsets.all(14),
                         margin: const EdgeInsets.only(bottom: 14),
                         decoration: BoxDecoration(
-                          color: const Color(0xFF111116),
+                          color: context.palette.surface1,
                           borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: const Color(0xFF23232D)),
+                          border: Border.all(color: context.palette.border),
+                          boxShadow: [BoxShadow(color: context.palette.shadow, blurRadius: 10, offset: const Offset(0, 4))],
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
                               'Articles, video stories, and downloadable resources published by @${_profile?.username ?? widget.usernameOrId}.',
-                              style: const TextStyle(
-                                  fontSize: 12.5, color: XhareColors.darkTextMuted, height: 1.4),
+                              style: TextStyle(
+                                  fontSize: 12.5, color: context.palette.textMuted, height: 1.4),
                             ),
                             const SizedBox(height: 10),
                             FilledButton.icon(
@@ -736,11 +739,11 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> with SingleTi
                         ),
                       ),
                       if (_posts.isEmpty)
-                        const Padding(
+                        Padding(
                           padding: EdgeInsets.symmetric(vertical: 36),
                           child: Center(
                             child: Text('No posts yet.',
-                                style: TextStyle(color: XhareColors.darkTextMuted)),
+                                style: TextStyle(color: context.palette.textMuted)),
                           ),
                         )
                       else
@@ -802,7 +805,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> with SingleTi
                     ],
                   ),
                   _playlists.isEmpty
-                      ? const Center(child: Text('No public playlists yet.', style: TextStyle(color: XhareColors.darkTextMuted)))
+                      ? Center(child: Text('No public playlists yet.', style: TextStyle(color: context.palette.textMuted)))
                       : ListView.separated(
                           padding: const EdgeInsets.all(12),
                           itemCount: _playlists.length,
@@ -812,9 +815,10 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> with SingleTi
                             return Container(
                               padding: const EdgeInsets.all(12),
                               decoration: BoxDecoration(
-                                color: XhareColors.darkSurface1,
+                                color: context.palette.surface1,
                                 borderRadius: BorderRadius.circular(16),
-                                border: Border.all(color: XhareColors.darkBorder),
+                                border: Border.all(color: context.palette.border),
+                                boxShadow: [BoxShadow(color: context.palette.shadow, blurRadius: 10, offset: const Offset(0, 4))],
                               ),
                               child: Row(
                                 children: [
@@ -825,8 +829,8 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> with SingleTi
                                         : Container(
                                             width: 74,
                                             height: 54,
-                                            color: XhareColors.darkSurface2,
-                                            child: const Icon(XhareIcons.folder, color: XhareColors.accent),
+                                            color: context.palette.surface2,
+                                            child: Icon(XhareIcons.folder, color: context.palette.accentInk),
                                           ),
                                   ),
                                   const SizedBox(width: 12),
@@ -836,7 +840,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> with SingleTi
                                       children: [
                                         Text(pl.title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
                                         Text('${pl.itemCount} videos',
-                                            style: const TextStyle(fontSize: 12, color: XhareColors.darkTextMuted)),
+                                            style: TextStyle(fontSize: 12, color: context.palette.textMuted)),
                                       ],
                                     ),
                                   ),
@@ -864,16 +868,16 @@ class _PillCount extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
       decoration: BoxDecoration(
-        color: const Color(0xFF14141A),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0xFF26262F)),
+        color: context.palette.surface1,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: context.palette.border),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(count, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13.5)),
           const SizedBox(width: 5),
-          Text(label, style: const TextStyle(color: XhareColors.darkTextMuted, fontSize: 12.5)),
+          Text(label, style: TextStyle(color: context.palette.textMuted, fontSize: 12.5)),
         ],
       ),
     );

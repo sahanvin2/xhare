@@ -5,6 +5,7 @@ import {
   MessageBody,
   OnGatewayConnection,
   OnGatewayDisconnect,
+  OnGatewayInit,
   SubscribeMessage,
   WebSocketGateway,
   WebSocketServer,
@@ -19,14 +20,16 @@ interface GameSocket extends Socket {
   playerDisplayName?: string;
   playerAvatar?: string;
   roomCode?: string;
+  sessionKey?: string;
 }
 
 @WebSocketGateway({ namespace: "/games", cors: { origin: "*" } })
-export class GamesGateway implements OnGatewayConnection, OnGatewayDisconnect {
+export class GamesGateway implements OnGatewayConnection, OnGatewayDisconnect, OnGatewayInit {
   @WebSocketServer()
   server!: Server;
 
   private readonly logger = new Logger(GamesGateway.name);
+  private readonly pendingRemovals = new Map<string, ReturnType<typeof setTimeout>>();
 
   constructor(
     private readonly jwt: JwtService,
@@ -34,10 +37,30 @@ export class GamesGateway implements OnGatewayConnection, OnGatewayDisconnect {
     private readonly games: GamesService,
   ) {}
 
+  afterInit(server: Server): void {
+    // Authenticate BEFORE any connection handler runs so room:create/join never
+    // observes a socket-id guest for a valid logged-in token.
+    server.use((socket, next) => {
+      const client = socket as GameSocket;
+      void this.authenticateSocket(client)
+        .then(() => next())
+        .catch(() => next());
+    });
+  }
+
   async handleConnection(client: GameSocket): Promise<void> {
+    await this.authenticateSocket(client);
+  }
+
+  private async authenticateSocket(client: GameSocket): Promise<void> {
+    if (client.playerId) return;
+
+    const auth = (client.handshake.auth ?? {}) as Record<string, unknown>;
     const token =
-      (client.handshake.auth?.token as string | undefined) ||
+      (typeof auth.token === "string" ? auth.token : undefined) ||
       (client.handshake.headers.authorization?.replace(/^Bearer\s+/i, "") ?? "");
+    const rawSession = (typeof auth.sessionId === "string" ? auth.sessionId : "").trim().slice(0, 64);
+    const cleanSession = rawSession.replace(/[^a-zA-Z0-9_-]/g, "");
 
     if (token) {
       try {
@@ -51,6 +74,7 @@ export class GamesGateway implements OnGatewayConnection, OnGatewayDisconnect {
           client.playerUsername = user.username;
           client.playerDisplayName = user.displayName;
           client.playerAvatar = user.avatarKey || "";
+          client.sessionKey = cleanSession || user.id;
           return;
         }
       } catch {
@@ -58,18 +82,49 @@ export class GamesGateway implements OnGatewayConnection, OnGatewayDisconnect {
       }
     }
 
-    const guestName = ((client.handshake.auth?.displayName as string) || "").trim().slice(0, 32);
-    const shortId = client.id.slice(0, 5).toLowerCase();
-    client.playerId = `guest_${client.id}`;
-    client.playerUsername = guestName
-      ? guestName.toLowerCase().replace(/[^a-z0-9_]/g, "").slice(0, 18) || `guest_${shortId}`
-      : `guest_${shortId}`;
-    client.playerDisplayName = guestName || `Player ${shortId.toUpperCase()}`;
+    const guestName = ((typeof auth.displayName === "string" ? auth.displayName : "") || "").trim().slice(0, 32);
+    const guestKey = cleanSession || client.id;
+    const shortId = guestKey.slice(-6).toLowerCase();
+    const baseName = guestName
+      ? guestName.toLowerCase().replace(/[^a-z0-9_]/g, "").slice(0, 12)
+      : "guest";
+    client.sessionKey = guestKey;
+    client.playerId = `guest_${guestKey}`;
+    client.playerUsername = `${baseName || "guest"}_${shortId}`.slice(0, 24);
+    client.playerDisplayName = guestName || `Guest ${shortId.slice(-4).toUpperCase()}`;
     client.playerAvatar = "";
   }
 
   handleDisconnect(client: GameSocket): void {
-    const affected = this.games.removeSocket(client.id);
+    // Delay removal so transient transport drops can reconnect and rejoin the
+    // same seat/team/host instead of being kicked from the room.
+    const key = this.sessionKeyOf(client);
+    const socketId = client.id;
+    const existing = this.pendingRemovals.get(key);
+    if (existing) clearTimeout(existing);
+    const timer = setTimeout(() => {
+      this.pendingRemovals.delete(key);
+      this.removeSocketAndBroadcast(socketId);
+    }, 15_000);
+    timer.unref?.();
+    this.pendingRemovals.set(key, timer);
+  }
+
+  private sessionKeyOf(client: GameSocket): string {
+    return client.sessionKey || client.playerId || client.id;
+  }
+
+  private cancelPendingRemoval(client: GameSocket): void {
+    const key = this.sessionKeyOf(client);
+    const pending = this.pendingRemovals.get(key);
+    if (pending) {
+      clearTimeout(pending);
+      this.pendingRemovals.delete(key);
+    }
+  }
+
+  private removeSocketAndBroadcast(socketId: string): void {
+    const affected = this.games.removeSocket(socketId);
     for (const { code, room } of affected) {
       this.server.to(`room:${code}`).emit("room:update", room);
     }
@@ -86,6 +141,7 @@ export class GamesGateway implements OnGatewayConnection, OnGatewayDisconnect {
       username: client.playerUsername || "player",
       displayName: client.playerDisplayName || "Player",
       avatarUrl: client.playerAvatar || "",
+      sessionKey: client.sessionKey,
     };
   }
 
@@ -95,6 +151,7 @@ export class GamesGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @MessageBody()
     body: { gameId: string; mode?: "1v1" | "2v2" | "party"; isPublic?: boolean; displayName?: string },
   ) {
+    this.cancelPendingRemoval(client);
     const gameId: GameId = this.games.isValidGameId(body?.gameId) ? body.gameId : "tictactoe";
     const room = this.games.createRoom({
       gameId,
@@ -115,6 +172,7 @@ export class GamesGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @ConnectedSocket() client: GameSocket,
     @MessageBody() body: { code: string; team?: "ALPHA" | "BRAVO"; displayName?: string },
   ) {
+    this.cancelPendingRemoval(client);
     const res = this.games.joinRoom(
       body?.code || "",
       this.playerOf(client, body?.displayName),
@@ -134,11 +192,39 @@ export class GamesGateway implements OnGatewayConnection, OnGatewayDisconnect {
     return { ok: true, room: res.room };
   }
 
+  @SubscribeMessage("room:rejoin")
+  handleRejoin(
+    @ConnectedSocket() client: GameSocket,
+    @MessageBody() body: { code?: string; sessionId?: string },
+  ) {
+    this.cancelPendingRemoval(client);
+    const code = (body?.code || client.roomCode || "").trim().toUpperCase();
+    if (!code) return { ok: false, error: "No room code supplied." };
+    const res = this.games.rejoinRoom(
+      code,
+      this.playerOf(client),
+      body?.sessionId || client.sessionKey,
+    );
+    if (res.error || !res.room) {
+      client.emit("room:error", { message: res.error || "Could not rejoin room." });
+      return { ok: false, error: res.error };
+    }
+    if (client.roomCode && client.roomCode !== res.room.code) {
+      client.leave(`room:${client.roomCode}`);
+    }
+    client.roomCode = res.room.code;
+    client.join(`room:${res.room.code}`);
+    client.emit("room:joined", res.room);
+    this.server.to(`room:${res.room.code}`).emit("room:update", res.room);
+    return { ok: true, room: res.room };
+  }
+
   @SubscribeMessage("room:quickmatch")
   handleQuickMatch(
     @ConnectedSocket() client: GameSocket,
     @MessageBody() body: { gameId: string; mode?: "1v1" | "2v2" | "party"; displayName?: string },
   ) {
+    this.cancelPendingRemoval(client);
     const gameId: GameId = this.games.isValidGameId(body?.gameId) ? body.gameId : "tictactoe";
     const room = this.games.quickMatch(
       gameId,
@@ -157,13 +243,11 @@ export class GamesGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   @SubscribeMessage("room:leave")
   handleLeave(@ConnectedSocket() client: GameSocket) {
-    const affected = this.games.removeSocket(client.id);
+    this.cancelPendingRemoval(client);
+    this.removeSocketAndBroadcast(client.id);
     if (client.roomCode) {
       client.leave(`room:${client.roomCode}`);
       client.roomCode = undefined;
-    }
-    for (const { code, room } of affected) {
-      this.server.to(`room:${code}`).emit("room:update", room);
     }
     return { ok: true };
   }
@@ -186,12 +270,21 @@ export class GamesGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @ConnectedSocket() client: GameSocket,
     @MessageBody() body: { code?: string; initialState?: Record<string, unknown> },
   ) {
+    this.cancelPendingRemoval(client);
     const code = body?.code || client.roomCode || "";
-    const room = this.games.startMatch(code, body?.initialState);
-    if (room) {
-      this.server.to(`room:${room.code}`).emit("room:update", room);
-      this.server.to(`room:${room.code}`).emit("room:started", room);
+    const res = this.games.startMatch(
+      code,
+      client.playerId || `guest_${client.id}`,
+      body?.initialState,
+    );
+    if (res.error || !res.room) {
+      client.emit("room:error", { message: res.error || "Could not start the match." });
+      return { ok: false, error: res.error };
     }
+    const room = res.room;
+    this.server.to(`room:${room.code}`).emit("room:update", room);
+    this.server.to(`room:${room.code}`).emit("room:started", room);
+    return { ok: true, room };
   }
 
   @SubscribeMessage("room:chat")
@@ -220,13 +313,17 @@ export class GamesGateway implements OnGatewayConnection, OnGatewayDisconnect {
     },
   ) {
     const code = body?.code || client.roomCode || "";
-    const room = this.games.updateRoomState(code, {
-      state: body?.state,
-      turnSeat: body?.turnSeat,
-      status: body?.status,
-      winnerText: body?.winnerText,
-      scoresByUserId: body?.scoresByUserId,
-    });
+    const room = this.games.updateRoomState(
+      code,
+      {
+        state: body?.state,
+        turnSeat: body?.turnSeat,
+        status: body?.status,
+        winnerText: body?.winnerText,
+        scoresByUserId: body?.scoresByUserId,
+      },
+      client.playerId || `guest_${client.id}`,
+    );
     if (room) {
       this.server.to(`room:${room.code}`).emit("room:update", room);
     }

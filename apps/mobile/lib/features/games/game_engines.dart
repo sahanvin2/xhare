@@ -5,13 +5,15 @@ import '../../core/theme/xhare_theme.dart';
 
 typedef GameFinishCallback = void Function(int score, bool won);
 typedef GameScoreCallback = void Function(int score);
-typedef GameStatePushCallback = void Function(Map<String, dynamic> state);
+typedef GameStatePushCallback = void Function(Map<String, dynamic> payload);
 
 /// Router widget rendering all 9 upgraded native 60fps XHARE Arcade games.
 class XhareGameCanvas extends StatelessWidget {
   final String gameId;
   final bool isMultiplayer;
   final bool teamMode;
+  final bool isHost;
+  final bool started;
   final int myPlayerIndex;
   final List<int> roomSeats;
   final List<String> playerNames;
@@ -25,6 +27,8 @@ class XhareGameCanvas extends StatelessWidget {
     required this.gameId,
     required this.isMultiplayer,
     required this.teamMode,
+    required this.isHost,
+    required this.started,
     required this.myPlayerIndex,
     this.roomSeats = const [0],
     this.playerNames = const ['You'],
@@ -41,6 +45,8 @@ class XhareGameCanvas extends StatelessWidget {
         return _LudoRoyaleGame(
           isMultiplayer: isMultiplayer,
           teamMode: teamMode,
+          isHost: isHost,
+          started: started,
           myPlayerIndex: myPlayerIndex,
           roomSeats: roomSeats,
           playerNames: playerNames,
@@ -52,6 +58,8 @@ class XhareGameCanvas extends StatelessWidget {
       case 'checkers':
         return _CheckersProGame(
           isMultiplayer: isMultiplayer,
+          isHost: isHost,
+          started: started,
           myPlayerIndex: myPlayerIndex,
           remoteState: remoteState,
           onScore: onScore,
@@ -61,6 +69,8 @@ class XhareGameCanvas extends StatelessWidget {
       case 'connect4':
         return _ConnectFourGame(
           isMultiplayer: isMultiplayer,
+          isHost: isHost,
+          started: started,
           myPlayerIndex: myPlayerIndex,
           remoteState: remoteState,
           onScore: onScore,
@@ -70,6 +80,8 @@ class XhareGameCanvas extends StatelessWidget {
       case 'tictactoe':
         return _TicTacToeGame(
           isMultiplayer: isMultiplayer,
+          isHost: isHost,
+          started: started,
           myPlayerIndex: myPlayerIndex,
           remoteState: remoteState,
           onScore: onScore,
@@ -83,6 +95,8 @@ class XhareGameCanvas extends StatelessWidget {
       case 'pong':
         return _PingPongGame(
           isMultiplayer: isMultiplayer,
+          isHost: isHost,
+          started: started,
           myPlayerIndex: myPlayerIndex,
           playerNames: playerNames,
           remoteState: remoteState,
@@ -154,6 +168,8 @@ const int _ludoHomeStep = 56;
 class _LudoRoyaleGame extends StatefulWidget {
   final bool isMultiplayer;
   final bool teamMode;
+  final bool isHost;
+  final bool started;
   final int myPlayerIndex;
   final List<int> roomSeats;
   final List<String> playerNames;
@@ -165,6 +181,8 @@ class _LudoRoyaleGame extends StatefulWidget {
   const _LudoRoyaleGame({
     required this.isMultiplayer,
     required this.teamMode,
+    required this.isHost,
+    required this.started,
     required this.myPlayerIndex,
     this.roomSeats = const [0],
     this.playerNames = const ['You'],
@@ -188,6 +206,8 @@ class _LudoRoyaleGameState extends State<_LudoRoyaleGame> {
   bool _rolling = false;
   int _sixStreak = 0;
   String? _winner;
+  int? _winnerSeat;
+  bool _finishReported = false;
   String _status = 'Your turn (Red)! Roll 6 to unlock a token.';
 
   bool get _effectiveTeam => widget.isMultiplayer ? widget.teamMode : _soloPreset == '2v2';
@@ -204,29 +224,51 @@ class _LudoRoyaleGameState extends State<_LudoRoyaleGame> {
     super.initState();
     if (widget.teamMode) _soloPreset = '2v2';
     _reset();
+    final rs = widget.remoteState;
+    if (widget.isMultiplayer && rs != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final latest = widget.remoteState;
+        if (mounted && latest != null) _applyRemoteState(latest);
+      });
+    }
   }
 
   @override
   void didUpdateWidget(covariant _LudoRoyaleGame oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.isMultiplayer && widget.remoteState != null && widget.remoteState != oldWidget.remoteState) {
-      final rs = widget.remoteState!;
-      if (rs['tokens'] is List && (rs['tokens'] as List).length == 4) {
-        setState(() {
-          _tokens = (rs['tokens'] as List)
-              .map((row) => (row as List).map((e) => (e as num).toInt()).toList())
-              .toList();
-          _turn = (rs['turn'] as num?)?.toInt() ?? _turn;
-          _dice = (rs['dice'] as num?)?.toInt();
-          _lastRoll = (rs['lastRoll'] as num?)?.toInt() ?? _lastRoll;
-          _winner = rs['winner']?.toString();
-          _status = (rs['status'] ?? _status).toString();
-        });
-      }
+      _applyRemoteState(widget.remoteState!);
     }
   }
 
-  void _reset([String? preset]) {
+  void _applyRemoteState(Map<String, dynamic> rs) {
+    if (rs['tokens'] is! List || (rs['tokens'] as List).length != 4) return;
+    setState(() {
+      _tokens = (rs['tokens'] as List)
+          .map((row) => (row as List).map((e) => (e as num).toInt()).toList())
+          .toList();
+      _turn = (rs['turn'] as num?)?.toInt() ?? _turn;
+      _dice = (rs['dice'] as num?)?.toInt();
+      _lastRoll = (rs['lastRoll'] as num?)?.toInt() ?? _lastRoll;
+      _winner = rs['winner']?.toString();
+      _winnerSeat = (rs['winnerSeat'] as num?)?.toInt();
+      if (_winnerSeat == null) _finishReported = false;
+      _status = (rs['status'] ?? _status).toString();
+    });
+    _reportRemoteFinish();
+  }
+
+  void _reportRemoteFinish() {
+    if (!widget.isMultiplayer || _finishReported || _winnerSeat == null) return;
+    _finishReported = true;
+    final mySeat = widget.myPlayerIndex % 4;
+    final iWon = _isTeammate(mySeat, _winnerSeat!);
+    final score = _scoreFor(mySeat);
+    widget.onScore(score);
+    widget.onFinish(score + (iWon ? 450 : 60), iWon);
+  }
+
+  void _reset({String? preset, bool broadcast = false}) {
     if (preset != null) _soloPreset = preset;
     setState(() {
       _tokens = List.generate(4, (_) => [-1, -1, -1, -1]);
@@ -236,22 +278,30 @@ class _LudoRoyaleGameState extends State<_LudoRoyaleGame> {
       _rolling = false;
       _sixStreak = 0;
       _winner = null;
+      _winnerSeat = null;
+      _finishReported = false;
       _status = _effectiveTeam
           ? '2v2 Alliance: Red+Yellow (Alpha) vs Blue+Green (Bravo)'
           : 'Your turn (Red)! Roll 6 to enter the track.';
     });
-    _broadcast();
+    if (broadcast && (!widget.isMultiplayer || widget.isHost)) _broadcast();
   }
 
   void _broadcast() {
     if (!widget.isMultiplayer) return;
     widget.onPushState({
-      'tokens': _tokens,
-      'turn': _turn,
-      'dice': _dice,
-      'lastRoll': _lastRoll,
-      'status': _status,
-      'winner': _winner,
+      'state': {
+        'tokens': _tokens,
+        'turn': _turn,
+        'dice': _dice,
+        'lastRoll': _lastRoll,
+        'status': _status,
+        'winner': _winner,
+        'winnerSeat': _winnerSeat,
+      },
+      'turnSeat': _turn,
+      'status': _winner != null ? 'FINISHED' : 'PLAYING',
+      'winnerText': _winner,
     });
   }
 
@@ -300,7 +350,7 @@ class _LudoRoyaleGameState extends State<_LudoRoyaleGame> {
   }
 
   Future<void> _rollDice() async {
-    if (_rolling || _winner != null || _dice != null) return;
+    if (!widget.started || _rolling || _winner != null || _dice != null) return;
     final mySeat = widget.isMultiplayer ? (widget.myPlayerIndex % 4) : 0;
     if (_turn != mySeat) return;
 
@@ -400,6 +450,7 @@ class _LudoRoyaleGameState extends State<_LudoRoyaleGame> {
   }
 
   void _executeMove(int moveSeat, int tokenIdx, int rollVal) {
+    if (!widget.started) return;
     final cur = _tokens[moveSeat][tokenIdx];
     final nextPos = cur == -1 ? 0 : cur + rollVal;
     _tokens[moveSeat][tokenIdx] = nextPos;
@@ -429,6 +480,8 @@ class _LudoRoyaleGameState extends State<_LudoRoyaleGame> {
           : '${_ludoNames[moveSeat]} Wins Ludo Royale!';
       setState(() {
         _winner = winText;
+        _winnerSeat = moveSeat;
+        _finishReported = true;
         _dice = null;
         _status = '🏆 $winText';
       });
@@ -568,7 +621,7 @@ class _LudoRoyaleGameState extends State<_LudoRoyaleGame> {
                       label: Text(item.$2, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800)),
                       selected: _soloPreset == item.$1,
                       selectedColor: XhareColors.primary,
-                      onSelected: (_) => _reset(item.$1),
+                      onSelected: (_) => _reset(preset: item.$1),
                     ),
                   ),
               ],
@@ -590,7 +643,9 @@ class _LudoRoyaleGameState extends State<_LudoRoyaleGame> {
               const SizedBox(width: 8),
               Expanded(child: Text(_status, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800))),
               TextButton(
-                onPressed: () => _reset(),
+                onPressed: (!widget.isMultiplayer || widget.isHost)
+                    ? () => _reset(broadcast: widget.isMultiplayer)
+                    : null,
                 style: TextButton.styleFrom(minimumSize: Size.zero, padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4)),
                 child: const Text('Reset', style: TextStyle(fontSize: 11.5, color: XhareColors.accent, fontWeight: FontWeight.w800)),
               ),
@@ -640,7 +695,7 @@ class _LudoRoyaleGameState extends State<_LudoRoyaleGame> {
                 final step = item.$4;
                 final angle = n > 1 ? (i / n) * pi * 2 : 0.0;
                 final spread = n > 1 ? 0.22 : 0.0;
-                final canTap = p == moveSeat && movable.contains(t);
+                final canTap = widget.started && p == moveSeat && movable.contains(t);
                 final diameter = cell * (canTap ? 1.15 : (n > 2 ? 0.72 : (n == 2 ? 0.82 : 0.94)));
                 final left = (pos.dx + cos(angle) * spread) * cell - diameter / 2;
                 final top = (pos.dy + sin(angle) * spread) * cell - diameter / 2;
@@ -738,7 +793,7 @@ class _LudoRoyaleGameState extends State<_LudoRoyaleGame> {
               value: _dice ?? _lastRoll,
               rolling: _rolling,
               color: _ludoColors[_turn],
-              enabled: !_rolling && _winner == null && _dice == null && _turn == mySeat,
+              enabled: widget.started && !_rolling && _winner == null && _dice == null && _turn == mySeat,
               label: _rolling
                   ? 'Rolling...'
                   : _dice != null
@@ -986,6 +1041,8 @@ class _ChkMove {
 
 class _CheckersProGame extends StatefulWidget {
   final bool isMultiplayer;
+  final bool isHost;
+  final bool started;
   final int myPlayerIndex;
   final Map<String, dynamic>? remoteState;
   final GameScoreCallback onScore;
@@ -994,6 +1051,8 @@ class _CheckersProGame extends StatefulWidget {
 
   const _CheckersProGame({
     required this.isMultiplayer,
+    required this.isHost,
+    required this.started,
     required this.myPlayerIndex,
     required this.remoteState,
     required this.onScore,
@@ -1014,32 +1073,65 @@ class _CheckersProGameState extends State<_CheckersProGame> {
   int _myCaps = 0;
   int _oppCaps = 0;
   int _winner = 0;
+  bool _finishReported = false;
   String _banner = 'Pink Turn · Cut 2, 3, 4+ in a single chain!';
 
   @override
   void initState() {
     super.initState();
     _reset();
+    final rs = widget.remoteState;
+    if (widget.isMultiplayer && rs != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final latest = widget.remoteState;
+        if (mounted && latest != null) _applyRemoteState(latest);
+      });
+    }
   }
 
   @override
   void didUpdateWidget(covariant _CheckersProGame oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.isMultiplayer && widget.remoteState != null && widget.remoteState != oldWidget.remoteState) {
-      final rs = widget.remoteState!;
-      if (rs['board'] is List && (rs['board'] as List).length == 64) {
-        setState(() {
-          _board = (rs['board'] as List).map((e) => (e as num).toInt()).toList();
-          _turn = (rs['turn'] as num?)?.toInt() ?? 1;
-          _chainPiece = (rs['chainPiece'] as num?)?.toInt();
-          _winner = (rs['winner'] as num?)?.toInt() ?? 0;
-          _selected = _chainPiece;
-        });
-      }
+      _applyRemoteState(widget.remoteState!);
     }
   }
 
-  void _reset() {
+  void _applyRemoteState(Map<String, dynamic> rs) {
+    if (rs['board'] is! List || (rs['board'] as List).length != 64) return;
+    setState(() {
+      _board = (rs['board'] as List).map((e) => (e as num).toInt()).toList();
+      _turn = (rs['turn'] as num?)?.toInt() ?? 1;
+      _chainPiece = (rs['chainPiece'] as num?)?.toInt();
+      _winner = (rs['winner'] as num?)?.toInt() ?? 0;
+      if (_winner == 0) {
+        _finishReported = false;
+        _banner = _turn == -1
+            ? 'Cyan Turn · Chain-cut multiple pieces in one turn!'
+            : 'Your Turn (Pink) · Chain-cut multiple pieces in one turn!';
+      }
+      _selected = _chainPiece;
+    });
+    _reportRemoteWinner();
+  }
+
+  int _capturesForSide(int side) {
+    final remaining = _board.where((v) => (v > 0 ? 1 : v < 0 ? -1 : 0) == -side).length;
+    return max(0, 12 - remaining);
+  }
+
+  void _reportRemoteWinner() {
+    if (!widget.isMultiplayer || _finishReported || _winner == 0) return;
+    _finishReported = true;
+    final mySide = widget.myPlayerIndex % 2 == 0 ? 1 : -1;
+    final won = _winner == mySide;
+    final caps = _capturesForSide(mySide);
+    final pts = caps * 50 + (won ? 300 : 40);
+    widget.onScore(pts);
+    widget.onFinish(pts, won);
+  }
+
+  void _reset({bool broadcast = false}) {
     final b = List.filled(64, 0);
     for (int r = 0; r < 8; r++) {
       for (int c = 0; c < 8; c++) {
@@ -1058,8 +1150,17 @@ class _CheckersProGameState extends State<_CheckersProGame> {
       _myCaps = 0;
       _oppCaps = 0;
       _winner = 0;
+      _finishReported = false;
       _banner = 'Pink Turn · Multi-jump chain cuts enabled!';
     });
+    if (broadcast && (!widget.isMultiplayer || widget.isHost)) {
+      widget.onPushState({
+        'state': {'board': _board, 'turn': 1, 'chainPiece': null, 'winner': 0},
+        'turnSeat': 0,
+        'status': 'PLAYING',
+        'winnerText': null,
+      });
+    }
   }
 
   List<_ChkMove> _movesForPiece(List<int> b, int idx, bool jumpsOnly) {
@@ -1185,7 +1286,12 @@ class _CheckersProGameState extends State<_CheckersProGame> {
           _banner = '🔥 ${_chainCount}x MULTI-JUMP! Cut again!';
         });
         if (widget.isMultiplayer) {
-          widget.onPushState({'board': _board, 'turn': _turn, 'chainPiece': _chainPiece, 'winner': 0});
+          widget.onPushState({
+            'state': {'board': _board, 'turn': _turn, 'chainPiece': _chainPiece, 'winner': 0},
+            'turnSeat': _turn == 1 ? 0 : 1,
+            'status': 'PLAYING',
+            'winnerText': null,
+          });
         }
         if (!widget.isMultiplayer && _turn == -1) {
           Future.delayed(const Duration(milliseconds: 340), _botStep);
@@ -1202,12 +1308,19 @@ class _CheckersProGameState extends State<_CheckersProGame> {
     _chainCount = 0;
 
     if (!oppCanMove) {
+      final winLabel = _turn == 1 ? 'Pink Wins Checkers Pro!' : 'Cyan Wins Checkers Pro!';
       setState(() {
         _winner = _turn;
-        _banner = '🏆 ${_turn == 1 ? 'Pink' : 'Cyan'} Wins Checkers Pro!';
+        _finishReported = true;
+        _banner = '🏆 $winLabel';
       });
       if (widget.isMultiplayer) {
-        widget.onPushState({'board': _board, 'turn': nextTurn, 'chainPiece': null, 'winner': _winner});
+        widget.onPushState({
+          'state': {'board': _board, 'turn': nextTurn, 'chainPiece': null, 'winner': _winner},
+          'turnSeat': nextTurn == 1 ? 0 : 1,
+          'status': 'FINISHED',
+          'winnerText': winLabel,
+        });
       }
       widget.onFinish(_myCaps * 50 + (_winner == mySide ? 300 : 30), _winner == mySide);
       return;
@@ -1220,7 +1333,12 @@ class _CheckersProGameState extends State<_CheckersProGame> {
           : (nextTurn == 1 ? 'Your Turn (Pink)' : 'Cyan Thinking...');
     });
     if (widget.isMultiplayer) {
-      widget.onPushState({'board': _board, 'turn': _turn, 'chainPiece': null, 'winner': 0});
+      widget.onPushState({
+        'state': {'board': _board, 'turn': _turn, 'chainPiece': null, 'winner': 0},
+        'turnSeat': _turn == 1 ? 0 : 1,
+        'status': 'PLAYING',
+        'winnerText': null,
+      });
     }
     if (!widget.isMultiplayer && _turn == -1) {
       Future.delayed(const Duration(milliseconds: 340), _botStep);
@@ -1239,7 +1357,7 @@ class _CheckersProGameState extends State<_CheckersProGame> {
   }
 
   void _tapSquare(int idx) {
-    if (_winner != 0) return;
+    if (!widget.started || _winner != 0) return;
     final mySide = widget.isMultiplayer ? (widget.myPlayerIndex % 2 == 0 ? 1 : -1) : 1;
     if (_turn != mySide) return;
 
@@ -1400,10 +1518,9 @@ class _CheckersProGameState extends State<_CheckersProGame> {
         ),
         const SizedBox(height: 8),
         OutlinedButton(
-          onPressed: () {
-            _reset();
-            if (widget.isMultiplayer) widget.onPushState({'board': _board, 'turn': 1, 'chainPiece': null, 'winner': 0});
-          },
+          onPressed: (!widget.isMultiplayer || widget.isHost)
+              ? () => _reset(broadcast: widget.isMultiplayer)
+              : null,
           child: const Text('Reset Checkers Pro', style: TextStyle(fontWeight: FontWeight.w800)),
         ),
       ],
@@ -1439,6 +1556,8 @@ class _GoldCrownPainter extends CustomPainter {
 
 class _ConnectFourGame extends StatefulWidget {
   final bool isMultiplayer;
+  final bool isHost;
+  final bool started;
   final int myPlayerIndex;
   final Map<String, dynamic>? remoteState;
   final GameScoreCallback onScore;
@@ -1447,6 +1566,8 @@ class _ConnectFourGame extends StatefulWidget {
 
   const _ConnectFourGame({
     required this.isMultiplayer,
+    required this.isHost,
+    required this.started,
     required this.myPlayerIndex,
     required this.remoteState,
     required this.onScore,
@@ -1468,39 +1589,70 @@ class _ConnectFourGameState extends State<_ConnectFourGame> {
   Set<int> _winSet = {};
   int _p1Wins = 0;
   int _p2Wins = 0;
+  bool _finishReported = false;
 
   @override
   void initState() {
     super.initState();
     _reset();
+    final rs = widget.remoteState;
+    if (widget.isMultiplayer && rs != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final latest = widget.remoteState;
+        if (mounted && latest != null) _applyRemoteState(latest);
+      });
+    }
   }
 
   @override
   void didUpdateWidget(covariant _ConnectFourGame oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.isMultiplayer && widget.remoteState != null && widget.remoteState != oldWidget.remoteState) {
-      final rs = widget.remoteState!;
-      if (rs['grid'] is List && (rs['grid'] as List).length == 42) {
-        setState(() {
-          _grid = (rs['grid'] as List).map((e) => (e as num).toInt()).toList();
-          _turn = (rs['turn'] as num?)?.toInt() ?? 1;
-          _lastCell = (rs['lastCell'] as num?)?.toInt() ?? -1;
-          final res = _checkWin(_grid);
-          _winner = res.$1;
-          _winSet = res.$2;
-        });
-      }
+      _applyRemoteState(widget.remoteState!);
     }
   }
 
-  void _reset() {
+  void _applyRemoteState(Map<String, dynamic> rs) {
+    if (rs['grid'] is! List || (rs['grid'] as List).length != 42) return;
+    setState(() {
+      _grid = (rs['grid'] as List).map((e) => (e as num).toInt()).toList();
+      _turn = (rs['turn'] as num?)?.toInt() ?? 1;
+      _lastCell = (rs['lastCell'] as num?)?.toInt() ?? -1;
+      final res = _checkWin(_grid);
+      _winner = (rs['winner'] as num?)?.toInt() ?? res.$1;
+      if (_winner == 0) _finishReported = false;
+      _winSet = res.$2;
+    });
+    _reportRemoteWinner();
+  }
+
+  void _reportRemoteWinner() {
+    if (!widget.isMultiplayer || _finishReported || _winner == 0) return;
+    _finishReported = true;
+    final mySide = widget.myPlayerIndex % 2 == 0 ? 1 : 2;
+    final won = _winner == mySide;
+    final pts = won ? 250 : 60;
+    widget.onScore(pts);
+    widget.onFinish(pts, won);
+  }
+
+  void _reset({bool broadcast = false}) {
     setState(() {
       _grid = List.filled(42, 0);
       _turn = 1;
       _winner = 0;
       _lastCell = -1;
       _winSet = {};
+      _finishReported = false;
     });
+    if (broadcast && (!widget.isMultiplayer || widget.isHost)) {
+      widget.onPushState({
+        'state': {'grid': _grid, 'turn': 1, 'lastCell': -1, 'winner': 0},
+        'turnSeat': 0,
+        'status': 'PLAYING',
+        'winnerText': null,
+      });
+    }
   }
 
   int _dropRow(List<int> g, int col) {
@@ -1605,7 +1757,7 @@ class _ConnectFourGameState extends State<_ConnectFourGame> {
   }
 
   void _drop(int col, int actor) {
-    if (_winner != 0) return;
+    if (!widget.started || _winner != 0) return;
     final row = _dropRow(_grid, col);
     if (row < 0) return;
     final cell = row * _cols + col;
@@ -1621,11 +1773,22 @@ class _ConnectFourGameState extends State<_ConnectFourGame> {
     });
 
     if (widget.isMultiplayer) {
-      widget.onPushState({'grid': _grid, 'turn': _turn, 'lastCell': _lastCell});
+      final winLabel = _winner == 0
+          ? null
+          : _winner == 3
+              ? 'Connect Four Draw!'
+              : '${_winner == 1 ? 'Red' : 'Yellow'} Wins!';
+      widget.onPushState({
+        'state': {'grid': _grid, 'turn': _turn, 'lastCell': _lastCell, 'winner': _winner},
+        'turnSeat': _turn - 1,
+        'status': _winner != 0 ? 'FINISHED' : 'PLAYING',
+        'winnerText': winLabel,
+      });
     }
     final mySide = widget.isMultiplayer ? (widget.myPlayerIndex % 2 == 0 ? 1 : 2) : 1;
     if (_winner != 0) {
       final won = _winner == mySide;
+      _finishReported = true;
       widget.onScore(won ? 250 : 60);
       widget.onFinish(won ? 250 : 60, won);
       return;
@@ -1754,10 +1917,9 @@ class _ConnectFourGameState extends State<_ConnectFourGame> {
         ),
         const SizedBox(height: 10),
         OutlinedButton(
-          onPressed: () {
-            _reset();
-            if (widget.isMultiplayer) widget.onPushState({'grid': _grid, 'turn': 1, 'lastCell': -1});
-          },
+          onPressed: (!widget.isMultiplayer || widget.isHost)
+              ? () => _reset(broadcast: widget.isMultiplayer)
+              : null,
           child: const Text('New Match', style: TextStyle(fontWeight: FontWeight.w800)),
         ),
       ],
@@ -1771,6 +1933,8 @@ class _ConnectFourGameState extends State<_ConnectFourGame> {
 
 class _TicTacToeGame extends StatefulWidget {
   final bool isMultiplayer;
+  final bool isHost;
+  final bool started;
   final int myPlayerIndex;
   final Map<String, dynamic>? remoteState;
   final GameScoreCallback onScore;
@@ -1779,6 +1943,8 @@ class _TicTacToeGame extends StatefulWidget {
 
   const _TicTacToeGame({
     required this.isMultiplayer,
+    required this.isHost,
+    required this.started,
     required this.myPlayerIndex,
     required this.remoteState,
     required this.onScore,
@@ -1798,39 +1964,70 @@ class _TicTacToeGameState extends State<_TicTacToeGame> {
   String? _winner;
   Set<int> _winCells = {};
   int _xWins = 0, _draws = 0, _oWins = 0;
+  bool _finishReported = false;
 
   @override
   void initState() {
     super.initState();
     _reset(3);
+    final rs = widget.remoteState;
+    if (widget.isMultiplayer && rs != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final latest = widget.remoteState;
+        if (mounted && latest != null) _applyRemoteState(latest);
+      });
+    }
   }
 
   @override
   void didUpdateWidget(covariant _TicTacToeGame oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.isMultiplayer && widget.remoteState != null && widget.remoteState != oldWidget.remoteState) {
-      final rs = widget.remoteState!;
-      if (rs['board'] is List) {
-        setState(() {
-          _board = (rs['board'] as List).map((e) => e.toString()).toList();
-          _size = _board.length == 25 ? 5 : 3;
-          _turn = (rs['turn'] ?? 'X').toString();
-          final res = _checkWin(_board, _size);
-          _winner = res.$1;
-          _winCells = res.$2;
-        });
-      }
+      _applyRemoteState(widget.remoteState!);
     }
   }
 
-  void _reset(int newSize) {
+  void _applyRemoteState(Map<String, dynamic> rs) {
+    if (rs['board'] is! List) return;
+    setState(() {
+      _board = (rs['board'] as List).map((e) => e.toString()).toList();
+      _size = _board.length == 25 ? 5 : 3;
+      _turn = (rs['turn'] ?? 'X').toString();
+      final res = _checkWin(_board, _size);
+      _winner = rs['winner']?.toString() == 'DRAW' ? 'DRAW' : res.$1;
+      if (_winner == null) _finishReported = false;
+      _winCells = res.$2;
+    });
+    _reportRemoteWinner();
+  }
+
+  void _reportRemoteWinner() {
+    if (!widget.isMultiplayer || _finishReported || _winner == null) return;
+    _finishReported = true;
+    final myMark = widget.myPlayerIndex % 2 == 0 ? 'X' : 'O';
+    final won = _winner == myMark;
+    final pts = won ? (_size == 5 ? 200 : 140) : _winner == 'DRAW' ? 50 : 15;
+    widget.onScore(pts);
+    widget.onFinish(pts, won);
+  }
+
+  void _reset(int newSize, {bool broadcast = false}) {
     setState(() {
       _size = newSize;
       _board = List.filled(newSize * newSize, '');
       _turn = 'X';
       _winner = null;
       _winCells = {};
+      _finishReported = false;
     });
+    if (broadcast && (!widget.isMultiplayer || widget.isHost)) {
+      widget.onPushState({
+        'state': {'size': _size, 'board': _board, 'turn': 'X', 'winner': null},
+        'turnSeat': 0,
+        'status': 'PLAYING',
+        'winnerText': null,
+      });
+    }
   }
 
   (String?, Set<int>) _checkWin(List<String> b, int n) {
@@ -1879,6 +2076,7 @@ class _TicTacToeGameState extends State<_TicTacToeGame> {
   }
 
   void _commit(int idx, String mark) {
+    if (!widget.started) return;
     final myMark = widget.isMultiplayer ? (widget.myPlayerIndex % 2 == 0 ? 'X' : 'O') : 'X';
     setState(() {
       _board[idx] = mark;
@@ -1894,11 +2092,22 @@ class _TicTacToeGameState extends State<_TicTacToeGame> {
       }
     });
     if (widget.isMultiplayer) {
-      widget.onPushState({'size': _size, 'board': _board, 'turn': _turn});
+      final winLabel = _winner == null
+          ? null
+          : _winner == 'DRAW'
+              ? 'Tic-Tac-Toe Draw!'
+              : '$_winner Wins!';
+      widget.onPushState({
+        'state': {'size': _size, 'board': _board, 'turn': _turn, 'winner': _winner},
+        'turnSeat': _turn == 'X' ? 0 : 1,
+        'status': _winner != null ? 'FINISHED' : 'PLAYING',
+        'winnerText': winLabel,
+      });
     }
     if (_winner != null) {
       final won = _winner == myMark;
       final pts = won ? (_size == 5 ? 200 : 140) : (_winner == 'DRAW' ? 50 : 15);
+      _finishReported = true;
       widget.onScore(pts);
       widget.onFinish(pts, won);
       return;
@@ -1951,8 +2160,18 @@ class _TicTacToeGameState extends State<_TicTacToeGame> {
           spacing: 6,
           alignment: WrapAlignment.center,
           children: [
-            ChoiceChip(label: const Text('3×3'), selected: _size == 3, selectedColor: XhareColors.primary, onSelected: (_) => _reset(3)),
-            ChoiceChip(label: const Text('5×5 Pro'), selected: _size == 5, selectedColor: XhareColors.primary, onSelected: (_) => _reset(5)),
+            ChoiceChip(
+              label: const Text('3×3'),
+              selected: _size == 3,
+              selectedColor: XhareColors.primary,
+              onSelected: widget.isMultiplayer ? null : (_) => _reset(3),
+            ),
+            ChoiceChip(
+              label: const Text('5×5 Pro'),
+              selected: _size == 5,
+              selectedColor: XhareColors.primary,
+              onSelected: widget.isMultiplayer ? null : (_) => _reset(5),
+            ),
             if (!widget.isMultiplayer && _size == 3)
               ActionChip(
                 label: Text(_hardAi ? 'AI: Unbeatable' : 'AI: Casual', style: const TextStyle(fontSize: 11.5, color: XhareColors.accent)),
@@ -2003,10 +2222,9 @@ class _TicTacToeGameState extends State<_TicTacToeGame> {
         ),
         const SizedBox(height: 10),
         OutlinedButton(
-          onPressed: () {
-            _reset(_size);
-            if (widget.isMultiplayer) widget.onPushState({'size': _size, 'board': _board, 'turn': 'X'});
-          },
+          onPressed: (!widget.isMultiplayer || widget.isHost)
+              ? () => _reset(_size, broadcast: widget.isMultiplayer)
+              : null,
           child: const Text('New Round', style: TextStyle(fontWeight: FontWeight.w800)),
         ),
       ],
@@ -2534,6 +2752,8 @@ class _Spark {
 
 class _PingPongGame extends StatefulWidget {
   final bool isMultiplayer;
+  final bool isHost;
+  final bool started;
   final int myPlayerIndex;
   final List<String> playerNames;
   final Map<String, dynamic>? remoteState;
@@ -2542,6 +2762,8 @@ class _PingPongGame extends StatefulWidget {
   final GameStatePushCallback onPushState;
   const _PingPongGame({
     required this.isMultiplayer,
+    required this.isHost,
+    required this.started,
     required this.myPlayerIndex,
     this.playerNames = const ['You'],
     required this.remoteState,
@@ -2561,19 +2783,52 @@ class _PingPongGameState extends State<_PingPongGame> {
   double _playerX = 0.5, _botX = 0.5;
   int _myScore = 0, _botScore = 0;
   bool _running = false;
+  bool _finishReported = false;
+  bool _hostHydrated = false;
   int _syncTick = 0;
   final List<Offset> _trail = [];
   final List<_Spark> _sparks = [];
 
-  bool get _isHost => !widget.isMultiplayer || (widget.myPlayerIndex % 2 == 0);
+  bool get _isHost => !widget.isMultiplayer || widget.isHost;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _applyRemoteState();
+    });
+  }
 
   @override
   void didUpdateWidget(covariant _PingPongGame oldWidget) {
     super.didUpdateWidget(oldWidget);
+    // Host migration: if the previous host left mid-rally, resume the sim.
+    if (widget.isMultiplayer && !oldWidget.isHost && widget.isHost) {
+      _hostHydrated = true;
+      if (_running && _timer == null) {
+        _timer = Timer.periodic(const Duration(milliseconds: 16), (_) => _step());
+      }
+    }
     if (!widget.isMultiplayer || widget.remoteState == null || widget.remoteState == oldWidget.remoteState) return;
-    final rs = widget.remoteState!;
+    _applyRemoteState();
+  }
+
+  void _applyRemoteState() {
+    final rs = widget.remoteState;
+    if (!widget.isMultiplayer || rs == null) return;
     setState(() {
       if (_isHost) {
+        if (!_hostHydrated && (rs['bx'] is num || rs['running'] is bool)) {
+          if (rs['bx'] is num) _bx = (rs['bx'] as num).toDouble() / 400.0;
+          if (rs['by'] is num) _by = (rs['by'] as num).toDouble() / 440.0;
+          if (rs['p0x'] is num) _playerX = (rs['p0x'] as num).toDouble() / 400.0;
+          if (rs['s0'] is num && rs['s1'] is num) {
+            _myScore = (rs['s0'] as num).toInt();
+            _botScore = (rs['s1'] as num).toInt();
+          }
+          if (rs['running'] is bool) _running = rs['running'] as bool;
+          _hostHydrated = true;
+        }
         if (rs['p1x'] is num) _botX = 1.0 - (rs['p1x'] as num).toDouble() / 400.0;
       } else {
         if (rs['bx'] is num) _bx = 1.0 - (rs['bx'] as num).toDouble() / 400.0;
@@ -2586,6 +2841,21 @@ class _PingPongGameState extends State<_PingPongGame> {
         if (rs['running'] is bool) _running = rs['running'] as bool;
       }
     });
+    if (_isHost) {
+      if (_running && _timer == null) {
+        _timer = Timer.periodic(const Duration(milliseconds: 16), (_) => _step());
+      }
+      return;
+    }
+    if (rs['running'] == true) _finishReported = false;
+    final mine = (rs['s1'] as num?)?.toInt() ?? 0;
+    final opp = (rs['s0'] as num?)?.toInt() ?? 0;
+    if (rs['running'] != false || (mine < 7 && opp < 7) || _finishReported) return;
+    _finishReported = true;
+    final won = mine >= 7;
+    final finalScore = mine * 60 + (won ? 180 : 0);
+    widget.onScore(finalScore);
+    widget.onFinish(finalScore, won);
   }
 
   @override
@@ -2595,7 +2865,7 @@ class _PingPongGameState extends State<_PingPongGame> {
   }
 
   void _start() {
-    if (widget.isMultiplayer && !_isHost) return;
+    if (!widget.started || (widget.isMultiplayer && !_isHost)) return;
     _timer?.cancel();
     setState(() {
       _myScore = 0;
@@ -2605,9 +2875,16 @@ class _PingPongGameState extends State<_PingPongGame> {
       _sparks.clear();
       _resetBall(1);
       _running = true;
+      _finishReported = false;
+      _hostHydrated = true;
     });
     if (widget.isMultiplayer) {
-      widget.onPushState({'bx': 200.0, 'by': 220.0, 'p0x': 200.0, 'p1x': 200.0, 's0': 0, 's1': 0, 'running': true});
+      widget.onPushState({
+        'state': {'bx': 200.0, 'by': 220.0, 'p0x': 200.0, 'p1x': 200.0, 's0': 0, 's1': 0, 'running': true},
+        'turnSeat': 0,
+        'status': 'PLAYING',
+        'winnerText': null,
+      });
     }
     _timer = Timer.periodic(const Duration(milliseconds: 16), (_) => _step());
   }
@@ -2667,6 +2944,7 @@ class _PingPongGameState extends State<_PingPongGame> {
       if (_myScore >= 7) {
         _running = false;
         _timer?.cancel();
+        _finishReported = true;
         widget.onFinish(_myScore * 60 + 180, true);
       } else {
         _resetBall(1);
@@ -2676,6 +2954,7 @@ class _PingPongGameState extends State<_PingPongGame> {
       if (_botScore >= 7) {
         _running = false;
         _timer?.cancel();
+        _finishReported = true;
         widget.onFinish(_myScore * 60, false);
       } else {
         _resetBall(-1);
@@ -2683,13 +2962,21 @@ class _PingPongGameState extends State<_PingPongGame> {
     }
     if (widget.isMultiplayer && _isHost && _syncTick % 3 == 0) {
       widget.onPushState({
-        'bx': _bx * 400.0,
-        'by': _by * 440.0,
-        'p0x': _playerX * 400.0,
-        'p1x': (1.0 - _botX) * 400.0,
-        's0': _myScore,
-        's1': _botScore,
-        'running': _running,
+        'state': {
+          'bx': _bx * 400.0,
+          'by': _by * 440.0,
+          'p0x': _playerX * 400.0,
+          'p1x': (1.0 - _botX) * 400.0,
+          's0': _myScore,
+          's1': _botScore,
+          'running': _running,
+        },
+        'status': _running ? 'PLAYING' : 'FINISHED',
+        'winnerText': _running
+            ? null
+            : _myScore >= 7
+                ? 'You Won $_myScore-$_botScore'
+                : 'Opponent Won $_botScore-$_myScore',
       });
     }
     setState(() {});
@@ -2717,7 +3004,9 @@ class _PingPongGameState extends State<_PingPongGame> {
             void movePaddle(double nx) {
               setState(() => _playerX = nx.clamp(0.14, 0.86));
               if (widget.isMultiplayer && !_isHost) {
-                widget.onPushState({...?widget.remoteState, 'p1x': _playerX * 400.0});
+                widget.onPushState({
+                  'state': {...?widget.remoteState, 'p1x': _playerX * 400.0},
+                });
               }
             }
             return GestureDetector(
@@ -2742,11 +3031,17 @@ class _PingPongGameState extends State<_PingPongGame> {
                               Text(_myScore >= 7 ? '🏆 You Won $_myScore-$_botScore!' : _botScore >= 7 ? 'Bot Won $_botScore-$_myScore' : 'Drag Paddle to Smash!',
                                   style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
                               const SizedBox(height: 10),
-                              FilledButton(
-                                onPressed: _start,
-                                style: FilledButton.styleFrom(backgroundColor: XhareColors.primary),
-                                child: const Text('Serve Ball', style: TextStyle(fontWeight: FontWeight.w900)),
-                              ),
+                              if (widget.isMultiplayer && !_isHost)
+                                const Text(
+                                  'Waiting for host to serve...',
+                                  style: TextStyle(fontSize: 12.5, color: XhareColors.darkTextMuted),
+                                )
+                              else
+                                FilledButton(
+                                  onPressed: _start,
+                                  style: FilledButton.styleFrom(backgroundColor: XhareColors.primary),
+                                  child: const Text('Serve Ball', style: TextStyle(fontWeight: FontWeight.w900)),
+                                ),
                             ],
                           ),
                         ),

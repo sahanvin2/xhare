@@ -38,6 +38,7 @@ export interface RoomPlayer {
   username: string;
   displayName: string;
   avatarUrl: string;
+  sessionKey?: string;
   team: "ALPHA" | "BRAVO";
   seat: number;
   score: number;
@@ -62,6 +63,7 @@ export interface GameRoom {
   isPublic: boolean;
   status: "WAITING" | "PLAYING" | "FINISHED";
   maxPlayers: number;
+  minPlayers: number;
   players: RoomPlayer[];
   chat: RoomChatMessage[];
   state: Record<string, unknown>;
@@ -75,7 +77,7 @@ const CATALOG_SEED: ReadonlyArray<Omit<GameCatalogItem, "playCount" | "activeRoo
   {
     id: "ludo",
     name: "Ludo Royale",
-    tagline: "Classic 2–4P board + 2v2 Team Alliance with bots & room chat",
+    tagline: "Classic 2–4P board + 2v2 Team Alliance (needs 4 players) with bots & room chat",
     category: "Board & Team",
     supportsSolo: true,
     supportsBots: true,
@@ -90,14 +92,14 @@ const CATALOG_SEED: ReadonlyArray<Omit<GameCatalogItem, "playCount" | "activeRoo
   {
     id: "connect4",
     name: "Connect Four",
-    tagline: "Drop discs, build 4-in-a-row traps vs friends or smart AI",
+    tagline: "Drop discs, build 4-in-a-row traps in 1v1 duels vs friends or smart AI",
     category: "Strategy",
     supportsSolo: true,
     supportsBots: true,
     supportsMultiplayer: true,
-    supportsTeams: true,
+    supportsTeams: false,
     minPlayers: 2,
-    maxPlayers: 4,
+    maxPlayers: 2,
     playTime: "2–5 min",
     accentColor: "#F59E0B",
     iconKey: "grid",
@@ -105,14 +107,14 @@ const CATALOG_SEED: ReadonlyArray<Omit<GameCatalogItem, "playCount" | "activeRoo
   {
     id: "tictactoe",
     name: "Tic-Tac-Toe Blitz",
-    tagline: "Instant 3×3 Classic & 5×5 Pro duels with smart AI & rematches",
+    tagline: "Instant 3×3 Classic & 5×5 Pro 1v1 duels with smart AI & rematches",
     category: "Quick Duel",
     supportsSolo: true,
     supportsBots: true,
     supportsMultiplayer: true,
-    supportsTeams: true,
+    supportsTeams: false,
     minPlayers: 2,
-    maxPlayers: 4,
+    maxPlayers: 2,
     playTime: "1–2 min",
     accentColor: "#25F4EE",
     iconKey: "gamepad",
@@ -120,12 +122,12 @@ const CATALOG_SEED: ReadonlyArray<Omit<GameCatalogItem, "playCount" | "activeRoo
   {
     id: "snake",
     name: "Neon Snake Arena",
-    tagline: "Silky 60fps neon snake solo or live multiplayer score race",
+    tagline: "Silky 60fps neon snake solo or live multiplayer score race (no teams)",
     category: "Arcade",
     supportsSolo: true,
     supportsBots: false,
     supportsMultiplayer: true,
-    supportsTeams: true,
+    supportsTeams: false,
     minPlayers: 1,
     maxPlayers: 4,
     playTime: "1–5 min",
@@ -135,12 +137,12 @@ const CATALOG_SEED: ReadonlyArray<Omit<GameCatalogItem, "playCount" | "activeRoo
   {
     id: "2048",
     name: "2048 Arena",
-    tagline: "Merge tiles to 2048 solo or compete live in team score battles",
+    tagline: "Merge tiles to 2048 solo or compete live in a multiplayer score race",
     category: "Puzzle",
     supportsSolo: true,
     supportsBots: false,
     supportsMultiplayer: true,
-    supportsTeams: true,
+    supportsTeams: false,
     minPlayers: 1,
     maxPlayers: 4,
     playTime: "2–10 min",
@@ -155,9 +157,9 @@ const CATALOG_SEED: ReadonlyArray<Omit<GameCatalogItem, "playCount" | "activeRoo
     supportsSolo: true,
     supportsBots: true,
     supportsMultiplayer: true,
-    supportsTeams: true,
+    supportsTeams: false,
     minPlayers: 2,
-    maxPlayers: 4,
+    maxPlayers: 2,
     playTime: "2–5 min",
     accentColor: "#38BDF8",
     iconKey: "trophy",
@@ -165,12 +167,12 @@ const CATALOG_SEED: ReadonlyArray<Omit<GameCatalogItem, "playCount" | "activeRoo
   {
     id: "memory",
     name: "Memory Match",
-    tagline: "Flip matching pairs solo, 1v1, or 2v2 team turn battles",
+    tagline: "Flip matching pairs solo or in a live multiplayer score race (no teams)",
     category: "Brain",
     supportsSolo: true,
     supportsBots: true,
     supportsMultiplayer: true,
-    supportsTeams: true,
+    supportsTeams: false,
     minPlayers: 2,
     maxPlayers: 4,
     playTime: "1–5 min",
@@ -180,14 +182,14 @@ const CATALOG_SEED: ReadonlyArray<Omit<GameCatalogItem, "playCount" | "activeRoo
   {
     id: "checkers",
     name: "Checkers Pro",
-    tagline: "8×8 diagonal captures, multi-jumps & King crowns vs friends or AI",
+    tagline: "8×8 diagonal captures, multi-jumps & King crowns in 1v1 vs friends or AI",
     category: "Board",
     supportsSolo: true,
     supportsBots: true,
     supportsMultiplayer: true,
-    supportsTeams: true,
+    supportsTeams: false,
     minPlayers: 2,
-    maxPlayers: 4,
+    maxPlayers: 2,
     playTime: "5–15 min",
     accentColor: "#F97316",
     iconKey: "chess",
@@ -195,12 +197,12 @@ const CATALOG_SEED: ReadonlyArray<Omit<GameCatalogItem, "playCount" | "activeRoo
   {
     id: "racing",
     name: "Mini Car Racing",
-    tagline: "3-lane turbo dodge with nitro boosts & 2–4P live distance race",
+    tagline: "3-lane turbo dodge with nitro boosts & a live multiplayer distance race",
     category: "Racing",
     supportsSolo: true,
     supportsBots: false,
     supportsMultiplayer: true,
-    supportsTeams: true,
+    supportsTeams: false,
     minPlayers: 1,
     maxPlayers: 4,
     playTime: "1–5 min",
@@ -335,7 +337,7 @@ export class GamesService implements OnModuleInit {
     const safeScore = Math.max(0, Math.min(Math.round(Number(input.score) || 0), 9_999_999));
     const id = `gsc_${Date.now().toString(36)}_${randomBytes(4).toString("hex")}`;
 
-    let username = (input.username || "player").slice(0, 32);
+    let username = (input.username || (input.userId ? "player" : input.displayName || "guest")).slice(0, 32);
     let displayName = (input.displayName || username).slice(0, 64);
     let avatarUrl = (input.avatarUrl || "").slice(0, 400);
 
@@ -388,7 +390,7 @@ export class GamesService implements OnModuleInit {
         }>
       >(
         `SELECT
-           username,
+           MAX(username) AS username,
            MAX(display_name) AS display_name,
            MAX(avatar_url) AS avatar_url,
            MAX(score)::int AS best_score,
@@ -396,7 +398,7 @@ export class GamesService implements OnModuleInit {
            COUNT(*)::int AS matches
          FROM xhare_game_scores
          WHERE game_id = $1
-         GROUP BY username
+         GROUP BY COALESCE(user_id, display_name)
          ORDER BY best_score DESC, wins DESC
          LIMIT $2`,
         gameId,
@@ -424,14 +426,14 @@ export class GamesService implements OnModuleInit {
       }>
     >(
       `SELECT
-         username,
+         MAX(username) AS username,
          MAX(display_name) AS display_name,
          MAX(avatar_url) AS avatar_url,
          SUM(score)::int AS total_score,
          SUM(CASE WHEN won THEN 1 ELSE 0 END)::int AS wins,
          COUNT(*)::int AS matches
        FROM xhare_game_scores
-       GROUP BY username
+       GROUP BY COALESCE(user_id, display_name)
        ORDER BY wins DESC, total_score DESC
        LIMIT $1`,
       take,
@@ -476,8 +478,8 @@ export class GamesService implements OnModuleInit {
     }> = [];
     for (const room of this.rooms.values()) {
       if (!room.isPublic || room.players.length === 0) continue;
+      if (room.status !== "WAITING") continue;
       if (gameId && room.gameId !== gameId) continue;
-      if (room.players.length >= room.maxPlayers && room.status === "PLAYING") continue;
       const host = room.players.find((p) => p.isHost) ?? room.players[0]!;
       out.push({
         code: room.code,
@@ -499,8 +501,12 @@ export class GamesService implements OnModuleInit {
     host: Omit<RoomPlayer, "seat" | "score" | "ready" | "isHost" | "team">;
   }): GameRoom {
     const meta = CATALOG_SEED.find((g) => g.id === params.gameId) ?? CATALOG_SEED[0]!;
-    const mode = params.mode || (meta.maxPlayers >= 4 ? "2v2" : "1v1");
-    const maxPlayers = mode === "1v1" ? 2 : 4;
+    const supportsTeams = Boolean(meta.supportsTeams) && meta.maxPlayers >= 4;
+    let mode: GameRoom["mode"] = params.mode || (supportsTeams ? "1v1" : meta.maxPlayers > 2 ? "party" : "1v1");
+    if (mode === "2v2" && !supportsTeams) mode = "1v1";
+    if (!supportsTeams && mode === "1v1" && meta.maxPlayers > 2) mode = "party";
+    const maxPlayers = mode === "2v2" ? 4 : mode === "1v1" ? 2 : meta.maxPlayers;
+    const minPlayers = mode === "2v2" ? 4 : Math.max(2, meta.minPlayers);
     const code = this.generateCode();
 
     const room: GameRoom = {
@@ -510,6 +516,7 @@ export class GamesService implements OnModuleInit {
       isPublic: params.isPublic !== false,
       status: "WAITING",
       maxPlayers,
+      minPlayers,
       players: [
         {
           ...params.host,
@@ -556,28 +563,40 @@ export class GamesService implements OnModuleInit {
     const room = this.rooms.get(code);
     if (!room) return { error: `Room "${code}" not found or has ended.` };
 
-    // Reconnect same user cleanly
-    const existing = room.players.find((p) => p.userId === player.userId);
+    // Reconnect same user/session cleanly and preserve seat, team and host.
+    const existing = room.players.find(
+      (p) => p.userId === player.userId || (player.sessionKey && p.sessionKey === player.sessionKey),
+    );
     if (existing) {
       existing.socketId = player.socketId;
+      existing.userId = player.userId;
+      existing.username = player.username;
       existing.displayName = player.displayName;
       existing.avatarUrl = player.avatarUrl;
+      existing.sessionKey = player.sessionKey;
       room.updatedAt = Date.now();
       return { room };
     }
 
+    if (room.status !== "WAITING") return { error: "This match has already started." };
     if (room.players.length >= room.maxPlayers) {
       return { error: "This room is already full." };
     }
 
-    const alphaCount = room.players.filter((p) => p.team === "ALPHA").length;
-    const bravoCount = room.players.filter((p) => p.team === "BRAVO").length;
-    const assignedTeam: "ALPHA" | "BRAVO" =
-      preferredTeam ?? (alphaCount <= bravoCount ? "ALPHA" : "BRAVO");
-
     const usedSeats = new Set(room.players.map((p) => p.seat));
-    let seat = 0;
-    while (usedSeats.has(seat)) seat++;
+    const freeSeats: number[] = [];
+    for (let seat = 0; seat < room.maxPlayers; seat++) {
+      if (!usedSeats.has(seat)) freeSeats.push(seat);
+    }
+    if (freeSeats.length === 0) return { error: "This room is already full." };
+
+    const teamForSeat = (seat: number): "ALPHA" | "BRAVO" => (seat % 2 === 0 ? "ALPHA" : "BRAVO");
+    let seat = freeSeats[0]!;
+    if (preferredTeam) {
+      const preferredSeat = freeSeats.find((s) => teamForSeat(s) === preferredTeam);
+      if (preferredSeat !== undefined) seat = preferredSeat;
+    }
+    const assignedTeam = teamForSeat(seat);
 
     room.players.push({
       ...player,
@@ -610,6 +629,7 @@ export class GamesService implements OnModuleInit {
       if (
         room.isPublic &&
         room.gameId === gameId &&
+        room.mode === mode &&
         room.status === "WAITING" &&
         room.players.length > 0 &&
         room.players.length < room.maxPlayers &&
@@ -622,14 +642,45 @@ export class GamesService implements OnModuleInit {
     return this.createRoom({ gameId, mode, isPublic: true, host: player });
   }
 
+  rejoinRoom(
+    code: string,
+    player: Omit<RoomPlayer, "seat" | "score" | "ready" | "isHost" | "team">,
+    sessionKey?: string,
+  ): { room?: GameRoom; error?: string } {
+    const room = this.getRoom(code);
+    if (!room) return { error: `Room "${code.trim().toUpperCase()}" was not found or has ended.` };
+    const found = room.players.find(
+      (p) => p.userId === player.userId || (sessionKey && p.sessionKey === sessionKey),
+    );
+    if (!found) return { error: "You are not seated in this room." };
+    found.socketId = player.socketId;
+    found.userId = player.userId;
+    found.username = player.username;
+    found.displayName = player.displayName;
+    found.avatarUrl = player.avatarUrl;
+    found.sessionKey = sessionKey ?? found.sessionKey;
+    room.updatedAt = Date.now();
+    return { room };
+  }
+
   switchTeam(code: string, userId: string, team: "ALPHA" | "BRAVO"): GameRoom | null {
     const room = this.getRoom(code);
     if (!room) return null;
+    const meta = CATALOG_SEED.find((g) => g.id === room.gameId);
+    if (!meta?.supportsTeams || room.status !== "WAITING") return null;
     const p = room.players.find((pl) => pl.userId === userId);
-    if (p) {
-      p.team = team;
-      room.updatedAt = Date.now();
-    }
+    if (!p || p.team === team) return room;
+
+    // Keep seat parity aligned with team: ALPHA = even seats, BRAVO = odd seats.
+    const usedSeats = new Set(room.players.filter((pl) => pl.userId !== userId).map((pl) => pl.seat));
+    const targetSeat = Array.from({ length: room.maxPlayers }, (_, seat) => seat).find(
+      (seat) => !usedSeats.has(seat) && (seat % 2 === 0 ? "ALPHA" : "BRAVO") === team,
+    );
+    if (targetSeat === undefined) return null;
+
+    p.seat = targetSeat;
+    p.team = team;
+    room.updatedAt = Date.now();
     return room;
   }
 
@@ -654,9 +705,40 @@ export class GamesService implements OnModuleInit {
     return { room, msg };
   }
 
-  startMatch(code: string, initialState?: Record<string, unknown>): GameRoom | null {
+  startMatch(
+    code: string,
+    requesterUserId: string,
+    initialState?: Record<string, unknown>,
+  ): { room?: GameRoom; error?: string } {
     const room = this.getRoom(code);
-    if (!room) return null;
+    if (!room) return { error: "Room was not found or has ended." };
+    const host = room.players.find((p) => p.isHost);
+    if (!host || host.userId !== requesterUserId) {
+      return { error: "Only the room host can start the match." };
+    }
+    if (room.status !== "WAITING") return { error: "This match has already started." };
+    if (room.players.length < room.minPlayers) {
+      return { error: `Need at least ${room.minPlayers} players to start this match.` };
+    }
+    if (room.gameId === "ludo" && room.mode === "2v2" && room.players.length !== 4) {
+      return { error: "Ludo 2v2 requires exactly 4 players." };
+    }
+    if (room.gameId === "ludo") {
+      // Turns follow seat order, so seats must be contiguous from 0.
+      const seats = room.players.map((p) => p.seat).sort((a, b) => a - b);
+      if (seats.some((seat, index) => seat !== index)) {
+        return { error: "Seat order is invalid. Please rejoin the room." };
+      }
+    }
+    if (
+      (room.gameId === "tictactoe" ||
+        room.gameId === "connect4" ||
+        room.gameId === "checkers" ||
+        room.gameId === "pong") &&
+      room.players.length !== 2
+    ) {
+      return { error: "This game requires exactly 2 players." };
+    }
     room.status = "PLAYING";
     room.turnSeat = 0;
     room.winnerText = null;
@@ -664,7 +746,7 @@ export class GamesService implements OnModuleInit {
     room.state = initialState ?? {};
     room.updatedAt = Date.now();
     void this.incrementPlayCount(room.gameId);
-    return room;
+    return { room };
   }
 
   updateRoomState(
@@ -676,17 +758,51 @@ export class GamesService implements OnModuleInit {
       winnerText?: string | null;
       scoresByUserId?: Record<string, number>;
     },
+    senderUserId?: string,
   ): GameRoom | null {
     const room = this.getRoom(code);
     if (!room) return null;
+    const sender = senderUserId ? room.players.find((p) => p.userId === senderUserId) : undefined;
+    if (!sender) return null;
+    if (patch.status && patch.status !== "PLAYING" && patch.status !== "FINISHED") return null;
+
+    // Gameplay only happens after the host has started the match.
+    if (room.status === "WAITING") return null;
+
+    if (room.status === "FINISHED") {
+      // Only the host may reset a finished match back to PLAYING.
+      if (!sender.isHost || patch.status !== "PLAYING") return null;
+    } else if (!sender.isHost) {
+      if (room.gameId === "pong") {
+        // Non-host Pong clients may only move their own paddle.
+        const p1x = patch.state?.p1x;
+        if (typeof p1x !== "number" || !Number.isFinite(p1x)) return null;
+        room.state = { ...room.state, p1x: Math.max(0, Math.min(400, Math.round(p1x))) };
+        room.updatedAt = Date.now();
+        return room;
+      }
+      const turnBased =
+        room.gameId === "ludo" ||
+        room.gameId === "tictactoe" ||
+        room.gameId === "connect4" ||
+        room.gameId === "checkers";
+      // Minimum authority: only the player whose turn it is (or the host) may push state.
+      if (!turnBased || sender.seat !== room.turnSeat) return null;
+    }
+
     if (patch.state !== undefined) room.state = patch.state;
-    if (typeof patch.turnSeat === "number") room.turnSeat = patch.turnSeat;
+    if (typeof patch.turnSeat === "number") {
+      room.turnSeat = Math.max(0, Math.min(3, Math.floor(patch.turnSeat)));
+    }
     if (patch.status) room.status = patch.status;
-    if (patch.winnerText !== undefined) room.winnerText = patch.winnerText;
-    if (patch.scoresByUserId) {
+    if (patch.winnerText !== undefined) {
+      room.winnerText = patch.winnerText === null ? null : String(patch.winnerText).slice(0, 120);
+    }
+    if (patch.scoresByUserId && sender.isHost) {
       for (const p of room.players) {
-        if (typeof patch.scoresByUserId[p.userId] === "number") {
-          p.score = patch.scoresByUserId[p.userId]!;
+        const value = patch.scoresByUserId[p.userId];
+        if (typeof value === "number" && Number.isFinite(value)) {
+          p.score = Math.max(0, Math.min(9_999_999, Math.round(value)));
         }
       }
     }
@@ -699,7 +815,7 @@ export class GamesService implements OnModuleInit {
     if (!room) return null;
     const p = room.players.find((pl) => pl.userId === userId);
     if (p) {
-      p.score = Math.max(0, Math.round(score));
+      p.score = Math.max(0, Math.min(9_999_999, Math.round(Number(score) || 0)));
       room.updatedAt = Date.now();
     }
     return room;

@@ -13,6 +13,8 @@ export interface ArcadeGameProps {
   turnSeat: number;
   roomSeats?: number[];
   playerNames: string[];
+  isHost: boolean;
+  started: boolean;
   onSyncState: (patch: {
     state: Record<string, unknown>;
     turnSeat?: number;
@@ -152,6 +154,8 @@ export function LudoGame({
   roomState,
   roomSeats,
   playerNames,
+  isHost,
+  started,
   onSyncState,
   onScoreUpdate,
   onGameEnd,
@@ -179,6 +183,7 @@ export function LudoGame({
   const [sixStreak, setSixStreak] = useState(0);
   const [winner, setWinner] = useState<string | null>(null);
   const [status, setStatus] = useState('Your turn (Red)! Roll a 6 to unlock a piece.');
+  const endedRef = useRef(false);
 
   // Sync from remote multiplayer room state
   useEffect(() => {
@@ -190,8 +195,9 @@ export function LudoGame({
       setDice(typeof roomState.dice === 'number' ? roomState.dice : null);
       if (typeof roomState.lastRoll === 'number') setLastRoll(roomState.lastRoll);
       if (typeof roomState.status === 'string') setStatus(roomState.status);
-      if (typeof roomState.winner === 'string') setWinner(roomState.winner);
+      setWinner(typeof roomState.winner === 'string' ? roomState.winner : null);
     }
+    if (typeof roomState.winnerSeat !== 'number') endedRef.current = false;
   }, [multiplayer, roomState]);
 
   const isTeammate = useCallback(
@@ -232,8 +238,22 @@ export function LudoGame({
   const scoreOf = (seat: number, board: number[][]) =>
     board[seat]!.reduce((acc, s) => acc + (s >= LUDO_HOME_STEP ? 150 : s >= 0 ? (s + 1) * 2 : 0), 0);
 
+  // Every client records the final score/win once, not only the player who moved.
+  useEffect(() => {
+    if (!multiplayer) return;
+    const rt = roomState.tokens as number[][] | undefined;
+    const winnerSeat = typeof roomState.winnerSeat === 'number' ? roomState.winnerSeat : null;
+    if (winnerSeat === null || endedRef.current || !Array.isArray(rt) || rt.length !== 4) return;
+    endedRef.current = true;
+    const myCtrl = mySeat % 4;
+    const iWon = effectiveTeamMode ? myCtrl % 2 === winnerSeat % 2 : myCtrl === winnerSeat;
+    const finalScore = scoreOf(myCtrl, rt) + (iWon ? 450 : 60);
+    onScoreUpdate(finalScore);
+    onGameEnd(finalScore, iWon, typeof roomState.winner === 'string' ? roomState.winner : 'Ludo Royale finished');
+  }, [effectiveTeamMode, multiplayer, mySeat, onGameEnd, onScoreUpdate, roomState]);
+
   const pushState = useCallback(
-    (nextBoard: number[][], nextTurn: number, nextDice: number | null, nextLast: number, nextMsg: string, nextWin: string | null) => {
+    (nextBoard: number[][], nextTurn: number, nextDice: number | null, nextLast: number, nextMsg: string, nextWin: string | null, nextWinnerSeat: number | null) => {
       if (!multiplayer) return;
       onSyncState({
         state: {
@@ -243,6 +263,7 @@ export function LudoGame({
           lastRoll: nextLast,
           status: nextMsg,
           winner: nextWin,
+          winnerSeat: nextWinnerSeat,
         },
         turnSeat: nextTurn,
         status: nextWin ? 'FINISHED' : 'PLAYING',
@@ -254,6 +275,7 @@ export function LudoGame({
 
   const executeMove = useCallback(
     (movingSeat: number, tokenIdx: number, rollVal: number, currentTurnSeat: number, curBoard: number[][], curSixStreak: number) => {
+      if (!started) return;
       const nextBoard = curBoard.map((r) => [...r]);
       const curPos = nextBoard[movingSeat]![tokenIdx]!;
       const nextPos = curPos === -1 ? 0 : curPos + rollVal;
@@ -280,6 +302,7 @@ export function LudoGame({
       const seatDone = nextBoard[movingSeat]!.every((s) => s >= LUDO_HOME_STEP);
       const partnerDone = !effectiveTeamMode || nextBoard[(movingSeat + 2) % 4]!.every((s) => s >= LUDO_HOME_STEP);
       if (seatDone && partnerDone) {
+        endedRef.current = true;
         const winLabel = effectiveTeamMode
           ? movingSeat % 2 === 0
             ? 'Team Alpha (Red + Yellow) Wins Ludo Royale!'
@@ -289,7 +312,7 @@ export function LudoGame({
         setDice(null);
         setWinner(winLabel);
         setStatus(`🏆 ${winLabel}`);
-        pushState(nextBoard, currentTurnSeat, null, rollVal, `🏆 ${winLabel}`, winLabel);
+        pushState(nextBoard, currentTurnSeat, null, rollVal, `🏆 ${winLabel}`, winLabel, movingSeat);
         const iWon = isTeammate(myCtrl, movingSeat);
         onGameEnd(scoreOf(myCtrl, nextBoard) + (iWon ? 450 : 60), iWon, winLabel);
         return;
@@ -312,9 +335,9 @@ export function LudoGame({
       setTurn(nextTurn);
       setSixStreak(nextStreak);
       setStatus(msg);
-      pushState(nextBoard, nextTurn, null, rollVal, msg, null);
+      pushState(nextBoard, nextTurn, null, rollVal, msg, null, null);
     },
-    [effectiveTeamMode, isTeammate, multiplayer, mySeat, nextSeatOf, onGameEnd, onScoreUpdate, pushState],
+    [effectiveTeamMode, isTeammate, multiplayer, mySeat, nextSeatOf, onGameEnd, onScoreUpdate, pushState, started],
   );
 
   const pickBestBotToken = useCallback(
@@ -359,7 +382,7 @@ export function LudoGame({
   );
 
   const handleRoll = useCallback(() => {
-    if (rolling || winner || dice !== null) return;
+    if (!started || rolling || winner || dice !== null) return;
     const myCtrl = multiplayer ? mySeat % 4 : 0;
     if (multiplayer && turn !== myCtrl) return;
     if (!multiplayer && turn !== 0) return;
@@ -378,7 +401,7 @@ export function LudoGame({
         setDice(null);
         setTurn(nt);
         setStatus(msg);
-        pushState(tokens, nt, null, val, msg, null);
+        pushState(tokens, nt, null, val, msg, null, null);
         return;
       }
 
@@ -391,7 +414,7 @@ export function LudoGame({
         setDice(null);
         setTurn(nt);
         setStatus(msg);
-        pushState(tokens, nt, null, val, msg, null);
+        pushState(tokens, nt, null, val, msg, null, null);
         return;
       }
 
@@ -411,9 +434,9 @@ export function LudoGame({
       setDice(val);
       setSixStreak(newStreak);
       setStatus(msg);
-      pushState(tokens, turn, val, val, msg, null);
+      pushState(tokens, turn, val, val, msg, null, null);
     }, 260);
-  }, [controlledSeatFor, dice, executeMove, movableFor, multiplayer, mySeat, nextSeatOf, pushState, rolling, sixStreak, tokens, turn, winner]);
+  }, [controlledSeatFor, dice, executeMove, movableFor, multiplayer, mySeat, nextSeatOf, pushState, rolling, sixStreak, started, tokens, turn, winner]);
 
   // Bot turn driver for Solo mode
   useEffect(() => {
@@ -448,6 +471,8 @@ export function LudoGame({
   }, [controlledSeatFor, dice, executeMove, movableFor, multiplayer, nextSeatOf, pickBestBotToken, rolling, sixStreak, tokens, turn, winner]);
 
   const resetBoard = (preset?: '4p' | '2p' | '2v2') => {
+    if (multiplayer && !isHost) return;
+    endedRef.current = false;
     if (preset) setSoloPreset(preset);
     const fresh = [[-1, -1, -1, -1], [-1, -1, -1, -1], [-1, -1, -1, -1], [-1, -1, -1, -1]];
     setTokens(fresh);
@@ -458,7 +483,7 @@ export function LudoGame({
     setWinner(null);
     const msg = 'Fresh match! Red rolls first — roll a 6 to leave base.';
     setStatus(msg);
-    pushState(fresh, 0, null, 6, msg, null);
+    pushState(fresh, 0, null, 6, msg, null, null);
   };
 
   const myCtrlSeat = multiplayer ? mySeat % 4 : 0;
@@ -694,7 +719,7 @@ export function LudoGame({
 
           {/* Interactive Sliding Tokens Layer */}
           {tokenRenderList.map(({ p, t, topPct, leftPct, scale, step }) => {
-            const canTap = p === activeMoveSeat && myMovable.has(t);
+            const canTap = started && p === activeMoveSeat && myMovable.has(t);
             const pl = LUDO_PLAYERS[p]!;
             return (
               <button
@@ -775,7 +800,7 @@ export function LudoGame({
           <PipDice
             value={dice ?? lastRoll}
             rolling={rolling}
-            disabled={rolling || Boolean(winner) || dice !== null || turn !== myCtrlSeat}
+            disabled={!started || rolling || Boolean(winner) || dice !== null || turn !== myCtrlSeat}
             color={LUDO_PLAYERS[turn]!.hex}
             onRoll={handleRoll}
           />
@@ -784,7 +809,7 @@ export function LudoGame({
               ? 'Alpha (Red + Yellow) vs Bravo (Blue + Green)'
               : 'Roll 6 to unlock · Captures & Home grant bonus rolls'}
           </p>
-          <Button size="sm" variant="secondary" className="w-full rounded-full" onClick={() => resetBoard()}>
+          <Button size="sm" variant="secondary" className="w-full rounded-full" disabled={multiplayer && !isHost} onClick={() => resetBoard()}>
             Reset Match
           </Button>
         </div>
@@ -931,6 +956,8 @@ export function CheckersGame({
   multiplayer,
   mySeat,
   roomState,
+  isHost,
+  started,
   onSyncState,
   onScoreUpdate,
   onGameEnd,
@@ -944,6 +971,7 @@ export function CheckersGame({
   const [oppCaps, setOppCaps] = useState(0);
   const [winner, setWinner] = useState<number>(0);
   const [banner, setBanner] = useState('Your Turn (Pink) · Chain-cut multiple pieces in one turn!');
+  const endedRef = useRef(false);
 
   useEffect(() => {
     if (!multiplayer) return;
@@ -952,12 +980,34 @@ export function CheckersGame({
       setBoard(rb);
       if (typeof roomState.turn === 'number') setTurn(roomState.turn);
       setChainPiece(typeof roomState.chainPiece === 'number' ? roomState.chainPiece : null);
-      if (typeof roomState.winner === 'number') setWinner(roomState.winner);
+      const remoteWinner = typeof roomState.winner === 'number' ? roomState.winner : 0;
+      setWinner(remoteWinner);
       setSelected(typeof roomState.chainPiece === 'number' ? roomState.chainPiece : null);
+      if (remoteWinner === 0) {
+        setBanner(
+          roomState.turn === -1
+            ? 'Cyan Turn \u00b7 Chain-cut multiple pieces in one turn!'
+            : 'Your Turn (Pink) \u00b7 Chain-cut multiple pieces in one turn!',
+        );
+      }
     }
+    if (typeof roomState.winner !== 'number' || roomState.winner === 0) endedRef.current = false;
   }, [multiplayer, roomState]);
 
   const mySide = multiplayer ? (mySeat % 2 === 0 ? 1 : -1) : 1;
+
+  useEffect(() => {
+    if (!multiplayer) return;
+    const winnerSide = typeof roomState.winner === 'number' ? roomState.winner : 0;
+    if (winnerSide === 0 || endedRef.current) return;
+    endedRef.current = true;
+    const won = winnerSide === mySide;
+    const label = winnerSide === 1 ? 'Pink Wins Checkers Pro!' : 'Cyan Wins Checkers Pro!';
+    const finalScore = myCaps * 50 + (won ? 300 : 40);
+    onScoreUpdate(finalScore);
+    onGameEnd(finalScore, won, label);
+  }, [multiplayer, myCaps, mySide, onGameEnd, onScoreUpdate, roomState]);
+
   const legalMoves = useMemo(() => (winner !== 0 ? [] : allCheckersMoves(board, turn, chainPiece)), [board, turn, chainPiece, winner]);
   const mustCapture = legalMoves.some((m) => m.captured !== undefined);
   const activeMoves = useMemo(
@@ -1025,6 +1075,7 @@ export function CheckersGame({
       if (winSide !== 0) {
         setWinner(winSide);
         const label = winSide === 1 ? 'Pink Wins Checkers Pro!' : 'Cyan Wins Checkers Pro!';
+        endedRef.current = true;
         setBanner(`🏆 ${label}`);
         if (multiplayer) {
           onSyncState({ state: { board: nb, turn: nextTurn, chainPiece: null, winner: winSide }, status: 'FINISHED', winnerText: label });
@@ -1060,7 +1111,7 @@ export function CheckersGame({
   }, [applySingleStep, board, chainCount, chainPiece, multiplayer, myCaps, oppCaps, turn, winner]);
 
   const handleSquareClick = (idx: number) => {
-    if (winner !== 0) return;
+    if (!started || winner !== 0) return;
     if (turn !== mySide) return;
 
     const chosenMove = activeMoves.find((m) => m.to === idx);
@@ -1080,6 +1131,8 @@ export function CheckersGame({
   };
 
   const reset = () => {
+    if (multiplayer && !isHost) return;
+    endedRef.current = false;
     const fresh = makeInitialCheckersBoard();
     setBoard(fresh);
     setTurn(1);
@@ -1169,7 +1222,7 @@ export function CheckersGame({
         })}
       </div>
 
-      <Button size="sm" variant="secondary" className="rounded-full px-5" onClick={reset}>
+      <Button size="sm" variant="secondary" className="rounded-full px-5" disabled={multiplayer && !isHost} onClick={reset}>
         Reset Checkers Pro
       </Button>
     </div>
@@ -1288,6 +1341,8 @@ export function ConnectFourGame({
   multiplayer,
   mySeat,
   roomState,
+  isHost,
+  started,
   onSyncState,
   onScoreUpdate,
   onGameEnd,
@@ -1297,6 +1352,7 @@ export function ConnectFourGame({
   const [hoverCol, setHoverCol] = useState<number | null>(null);
   const [lastCell, setLastCell] = useState<number>(-1);
   const [wins, setWins] = useState({ p1: 0, p2: 0 });
+  const endedRef = useRef(false);
 
   useEffect(() => {
     if (!multiplayer) return;
@@ -1305,15 +1361,29 @@ export function ConnectFourGame({
       setGrid(rg);
       if (typeof roomState.turn === 'number') setTurn(roomState.turn);
       if (typeof roomState.lastCell === 'number') setLastCell(roomState.lastCell);
+      if (c4Winner(rg).winner === 0) endedRef.current = false;
     }
   }, [multiplayer, roomState]);
 
   const mySide = multiplayer ? (mySeat % 2 === 0 ? 1 : 2) : 1;
+
+  useEffect(() => {
+    if (!multiplayer) return;
+    const winnerSide = typeof roomState.winner === 'number' ? roomState.winner : c4Winner(grid).winner;
+    if (winnerSide === 0 || endedRef.current) return;
+    endedRef.current = true;
+    const won = winnerSide === mySide;
+    const pts = won ? 250 : winnerSide === 3 ? 80 : 25;
+    onScoreUpdate(pts);
+    onGameEnd(pts, won, winnerSide === 3 ? 'Connect Four Draw!' : won ? 'You Connected 4!' : 'Opponent Connected 4');
+  }, [grid, multiplayer, mySide, onGameEnd, onScoreUpdate, roomState]);
+
   const result = useMemo(() => c4Winner(grid), [grid]);
   const winSet = useMemo(() => new Set(result.cells), [result.cells]);
 
   const dropInCol = useCallback(
     (col: number, actor: number, curGrid: number[]) => {
+      if (!started) return;
       const row = c4DropRow(curGrid, col);
       if (row < 0) return;
       const ng = [...curGrid];
@@ -1327,7 +1397,7 @@ export function ConnectFourGame({
 
       if (multiplayer) {
         onSyncState({
-          state: { grid: ng, turn: nextTurn, lastCell: cell },
+          state: { grid: ng, turn: nextTurn, lastCell: cell, winner: res.winner },
           turnSeat: nextTurn - 1,
           status: res.winner ? 'FINISHED' : 'PLAYING',
           winnerText: res.winner === 3 ? 'Draw!' : res.winner === 1 ? 'Red Connects 4!' : res.winner === 2 ? 'Yellow Connects 4!' : null,
@@ -1338,15 +1408,16 @@ export function ConnectFourGame({
         if (res.winner === 2) setWins((w) => ({ ...w, p2: w.p2 + 1 }));
         const won = res.winner === mySide;
         const pts = won ? 250 : res.winner === 3 ? 80 : 25;
+        endedRef.current = true;
         onScoreUpdate(pts);
         onGameEnd(pts, won, res.winner === 3 ? 'Connect Four Draw!' : won ? 'You Connected 4!' : 'Opponent Connected 4');
       }
     },
-    [multiplayer, mySide, onGameEnd, onScoreUpdate, onSyncState],
+    [multiplayer, mySide, onGameEnd, onScoreUpdate, onSyncState, started],
   );
 
   useEffect(() => {
-    if (multiplayer || result.winner !== 0 || turn !== 2) return;
+    if (!started || multiplayer || result.winner !== 0 || turn !== 2) return;
     const t = window.setTimeout(() => {
       const [, col] = c4Minimax([...grid], 4, -Infinity, Infinity, true);
       if (col >= 0) dropInCol(col, 2, grid);
@@ -1355,12 +1426,14 @@ export function ConnectFourGame({
   }, [dropInCol, grid, multiplayer, result.winner, turn]);
 
   const reset = () => {
+    if (multiplayer && !isHost) return;
+    endedRef.current = false;
     const fresh = Array(42).fill(0);
     setGrid(fresh);
     setTurn(1);
     setLastCell(-1);
     if (multiplayer) {
-      onSyncState({ state: { grid: fresh, turn: 1, lastCell: -1 }, turnSeat: 0, status: 'PLAYING', winnerText: null });
+      onSyncState({ state: { grid: fresh, turn: 1, lastCell: -1, winner: 0 }, turnSeat: 0, status: 'PLAYING', winnerText: null });
     }
   };
 
@@ -1448,7 +1521,7 @@ export function ConnectFourGame({
         </div>
       </div>
 
-      <Button size="sm" variant="secondary" className="rounded-full px-5" onClick={reset}>
+      <Button size="sm" variant="secondary" className="rounded-full px-5" disabled={multiplayer && !isHost} onClick={reset}>
         New Match
       </Button>
     </div>
@@ -1501,6 +1574,8 @@ export function TicTacToeGame({
   multiplayer,
   mySeat,
   roomState,
+  isHost,
+  started,
   onSyncState,
   onScoreUpdate,
   onGameEnd,
@@ -1510,6 +1585,7 @@ export function TicTacToeGame({
   const [board, setBoard] = useState<string[]>(() => Array(9).fill(''));
   const [turn, setTurn] = useState<'X' | 'O'>('X');
   const [tally, setTally] = useState({ x: 0, d: 0, o: 0 });
+  const endedRef = useRef(false);
 
   useEffect(() => {
     if (!multiplayer) return;
@@ -1518,6 +1594,7 @@ export function TicTacToeGame({
       setSize(rb.length === 25 ? 5 : 3);
       setBoard(rb);
       if (roomState.turn === 'X' || roomState.turn === 'O') setTurn(roomState.turn);
+      if (!checkTtt(rb, rb.length === 25 ? 5 : 3).winner) endedRef.current = false;
     }
   }, [multiplayer, roomState]);
 
@@ -1525,8 +1602,20 @@ export function TicTacToeGame({
   const res = useMemo(() => checkTtt(board, size), [board, size]);
   const winSet = useMemo(() => new Set(res.line), [res.line]);
 
+  useEffect(() => {
+    if (!multiplayer) return;
+    const winnerMark = typeof roomState.winner === 'string' ? roomState.winner : res.winner;
+    if (!winnerMark || endedRef.current) return;
+    endedRef.current = true;
+    const won = winnerMark === myMark;
+    const pts = won ? (size === 5 ? 200 : 140) : winnerMark === 'DRAW' ? 50 : 15;
+    onScoreUpdate(pts);
+    onGameEnd(pts, won, winnerMark === 'DRAW' ? 'Tic-Tac-Toe Draw!' : `${winnerMark} Wins!`);
+  }, [multiplayer, myMark, onGameEnd, onScoreUpdate, res.winner, roomState, size]);
+
   const commitMove = useCallback(
     (idx: number, mark: 'X' | 'O', cur: string[]) => {
+      if (!started) return;
       const nb = [...cur];
       nb[idx] = mark;
       const r = checkTtt(nb, size);
@@ -1535,7 +1624,7 @@ export function TicTacToeGame({
       if (!r.winner) setTurn(nextT);
       if (multiplayer) {
         onSyncState({
-          state: { size, board: nb, turn: nextT },
+          state: { size, board: nb, turn: nextT, winner: r.winner },
           turnSeat: nextT === 'X' ? 0 : 1,
           status: r.winner ? 'FINISHED' : 'PLAYING',
           winnerText: r.winner === 'DRAW' ? 'Draw!' : r.winner ? `${r.winner} Wins!` : null,
@@ -1549,15 +1638,16 @@ export function TicTacToeGame({
         }));
         const won = r.winner === myMark;
         const pts = won ? (size === 5 ? 200 : 140) : r.winner === 'DRAW' ? 50 : 15;
+        endedRef.current = true;
         onScoreUpdate(pts);
         onGameEnd(pts, won, r.winner === 'DRAW' ? 'Tic-Tac-Toe Draw!' : `${r.winner} Wins!`);
       }
     },
-    [multiplayer, myMark, onGameEnd, onScoreUpdate, onSyncState, size],
+    [multiplayer, myMark, onGameEnd, onScoreUpdate, onSyncState, size, started],
   );
 
   useEffect(() => {
-    if (multiplayer || res.winner || turn !== 'O') return;
+    if (!started || multiplayer || res.winner || turn !== 'O') return;
     const t = window.setTimeout(() => {
       const empty = board.map((v, i) => (v ? -1 : i)).filter((i) => i >= 0);
       if (empty.length === 0) return;
@@ -1599,20 +1689,22 @@ export function TicTacToeGame({
   }, [board, commitMove, hardAi, multiplayer, res.winner, size, turn]);
 
   const reset = (ns: 3 | 5 = size) => {
+    if (multiplayer && !isHost) return;
+    endedRef.current = false;
     const fresh = Array(ns * ns).fill('');
     setSize(ns);
     setBoard(fresh);
     setTurn('X');
-    if (multiplayer) onSyncState({ state: { size: ns, board: fresh, turn: 'X' }, turnSeat: 0, status: 'PLAYING', winnerText: null });
+    if (multiplayer) onSyncState({ state: { size: ns, board: fresh, turn: 'X', winner: null }, turnSeat: 0, status: 'PLAYING', winnerText: null });
   };
 
   return (
     <div className="flex w-full max-w-[360px] flex-col items-center gap-3">
       <div className="flex flex-wrap items-center justify-center gap-1.5">
-        <button type="button" onClick={() => reset(3)} className={cn('rounded-full px-3 py-1 text-xs font-extrabold', size === 3 ? 'bg-primary text-white' : 'bg-surface-2 text-muted')}>
+        <button type="button" disabled={multiplayer && !isHost} onClick={() => reset(3)} className={cn('rounded-full px-3 py-1 text-xs font-extrabold disabled:opacity-40', size === 3 ? 'bg-primary text-white' : 'bg-surface-2 text-muted')}>
           3×3 Classic
         </button>
-        <button type="button" onClick={() => reset(5)} className={cn('rounded-full px-3 py-1 text-xs font-extrabold', size === 5 ? 'bg-primary text-white' : 'bg-surface-2 text-muted')}>
+        <button type="button" disabled={multiplayer && !isHost} onClick={() => reset(5)} className={cn('rounded-full px-3 py-1 text-xs font-extrabold disabled:opacity-40', size === 5 ? 'bg-primary text-white' : 'bg-surface-2 text-muted')}>
           5×5 Pro (4-in-row)
         </button>
         {!multiplayer && size === 3 && (
@@ -1640,7 +1732,7 @@ export function TicTacToeGame({
             key={i}
             type="button"
             onClick={() => {
-              if (!res.winner && !v && turn === myMark) commitMove(i, myMark, board);
+              if (started && !res.winner && !v && turn === myMark) commitMove(i, myMark, board);
             }}
             className={cn(
               'flex aspect-square h-full w-full items-center justify-center overflow-hidden rounded-2xl border font-black leading-none transition-all active:scale-95',
@@ -1658,7 +1750,7 @@ export function TicTacToeGame({
         ))}
       </div>
 
-      <Button size="sm" variant="secondary" className="rounded-full px-5" onClick={() => reset(size)}>
+      <Button size="sm" variant="secondary" className="rounded-full px-5" disabled={multiplayer && !isHost} onClick={() => reset(size)}>
         New Round
       </Button>
     </div>
@@ -2080,6 +2172,8 @@ export function PongGame({
   mySeat,
   roomState,
   playerNames,
+  isHost: roomHost,
+  started,
   onSyncState,
   onScoreUpdate,
   onGameEnd,
@@ -2087,8 +2181,10 @@ export function PongGame({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [scores, setScores] = useState({ p: 0, b: 0 });
   const [running, setRunning] = useState(false);
+  const endedRef = useRef(false);
+  const hostHydratedRef = useRef(false);
 
-  const isHost = !multiplayer || (mySeat % 2 === 0);
+  const isHost = !multiplayer || roomHost;
   const st = useRef({
     bx: 200, by: 220, vx: 4.2, vy: 5.0,
     px: 200, botX: 200, pScore: 0, bScore: 0,
@@ -2099,9 +2195,42 @@ export function PongGame({
   });
 
   useEffect(() => {
+    if (!multiplayer || isHost) return;
+    if (roomState.running === true) endedRef.current = false;
+    const s0 = typeof roomState.s0 === 'number' ? roomState.s0 : 0;
+    const s1 = typeof roomState.s1 === 'number' ? roomState.s1 : 0;
+    if (roomState.running !== false || (s0 < 7 && s1 < 7) || endedRef.current) return;
+    endedRef.current = true;
+    const won = s1 >= 7;
+    const finalScore = s1 * 60 + (won ? 180 : 0);
+    onScoreUpdate(finalScore);
+    onGameEnd(
+      finalScore,
+      won,
+      won ? `Ping Pong Victory ${s1}-${s0}!` : `Opponent Won ${s0}-${s1}`,
+    );
+  }, [isHost, multiplayer, onGameEnd, onScoreUpdate, roomState]);
+
+  useEffect(() => {
     if (!multiplayer) return;
     const s = st.current;
     if (isHost) {
+      // Hydrate a rejoin/migrated host once from the last authoritative snapshot.
+      if (!hostHydratedRef.current && (typeof roomState.bx === 'number' || typeof roomState.running === 'boolean')) {
+        hostHydratedRef.current = true;
+        if (typeof roomState.bx === 'number') s.bx = roomState.bx;
+        if (typeof roomState.by === 'number') s.by = roomState.by;
+        if (typeof roomState.p0x === 'number') s.px = roomState.p0x;
+        if (typeof roomState.s0 === 'number' && typeof roomState.s1 === 'number') {
+          s.pScore = roomState.s0;
+          s.bScore = roomState.s1;
+          setScores({ p: s.pScore, b: s.bScore });
+        }
+        if (typeof roomState.running === 'boolean') {
+          s.running = roomState.running;
+          setRunning(roomState.running);
+        }
+      }
       if (typeof roomState.p1x === 'number') {
         s.botX = 400 - roomState.p1x;
       }
@@ -2130,7 +2259,9 @@ export function PongGame({
   };
 
   const start = () => {
-    if (multiplayer && !isHost) return;
+    if (!started || (multiplayer && !isHost)) return;
+    endedRef.current = false;
+    hostHydratedRef.current = true;
     const s = st.current;
     s.pScore = 0; s.bScore = 0; s.px = 200; s.botX = 200; s.sparks = [];
     serve(1);
@@ -2138,7 +2269,12 @@ export function PongGame({
     setScores({ p: 0, b: 0 });
     setRunning(true);
     if (multiplayer) {
-      onSyncState({ state: { bx: s.bx, by: s.by, p0x: s.px, p1x: 400 - s.botX, s0: 0, s1: 0, running: true } });
+      onSyncState({
+        state: { bx: s.bx, by: s.by, p0x: s.px, p1x: 400 - s.botX, s0: 0, s1: 0, running: true },
+        turnSeat: 0,
+        status: 'PLAYING',
+        winnerText: null,
+      });
     }
   };
 
@@ -2203,6 +2339,7 @@ export function PongGame({
               if (s.pScore >= 7) {
                 s.running = false;
                 setRunning(false);
+                endedRef.current = true;
                 onGameEnd(s.pScore * 60 + 180, true, `Ping Pong Victory ${s.pScore}-${s.bScore}!`);
               } else serve(1);
             } else if (s.by > H) {
@@ -2211,6 +2348,7 @@ export function PongGame({
               if (s.bScore >= 7) {
                 s.running = false;
                 setRunning(false);
+                endedRef.current = true;
                 onGameEnd(s.pScore * 60, false, `${multiplayer ? 'Opponent' : 'Bot'} Won ${s.bScore}-${s.pScore}`);
               } else serve(-1);
             }
@@ -2219,6 +2357,8 @@ export function PongGame({
               s.lastSync = now;
               onSyncState({
                 state: { bx: s.bx, by: s.by, p0x: s.px, p1x: 400 - s.botX, s0: s.pScore, s1: s.bScore, running: s.running },
+                status: s.running ? 'PLAYING' : 'FINISHED',
+                winnerText: s.running ? null : s.pScore >= 7 ? `You Won ${s.pScore}-${s.bScore}` : `Opponent Won ${s.bScore}-${s.pScore}`,
               });
             }
           }
@@ -2271,6 +2411,7 @@ export function PongGame({
   }, [isHost, multiplayer, onGameEnd, onScoreUpdate, onSyncState]);
 
   const movePaddle = (clientX: number) => {
+    if (!started) return;
     const rect = canvasRef.current?.getBoundingClientRect();
     if (!rect) return;
     const x = Math.max(54, Math.min(346, ((clientX - rect.left) / rect.width) * 400));

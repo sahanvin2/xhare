@@ -106,7 +106,7 @@ class XhareBrandLogo extends StatelessWidget {
               fontWeight: FontWeight.w900,
               letterSpacing: 1.1,
               fontSize: height * 0.72,
-              color: isDark ? Colors.white : Colors.black,
+              color: context.palette.text,
             ),
           ),
         ],
@@ -148,15 +148,15 @@ class XhareAvatar extends StatelessWidget {
     Widget fallbackCircle() => Container(
           width: radius * 2,
           height: radius * 2,
-          decoration: const BoxDecoration(
+          decoration: BoxDecoration(
             shape: BoxShape.circle,
-            color: XhareColors.darkSurface3,
+            color: context.palette.surface3,
           ),
           alignment: Alignment.center,
           child: Text(
             initial,
             style: TextStyle(
-              color: Colors.white,
+              color: context.palette.text,
               fontWeight: FontWeight.w800,
               fontSize: radius * 0.78,
             ),
@@ -239,10 +239,10 @@ class XhareAvatar extends StatelessWidget {
               color: Theme.of(context).scaffoldBackgroundColor,
               shape: BoxShape.circle,
             ),
-            child: const Icon(
+            child: Icon(
               XhareIcons.badgeCheck,
               size: 13,
-              color: XhareColors.accent,
+              color: context.palette.accentInk,
             ),
           ),
         ),
@@ -271,7 +271,7 @@ class XhareNetworkImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fallbackColor = errorBg ?? XhareColors.darkSurface2;
+    final fallbackColor = errorBg ?? context.palette.surface2;
     if (imageUrl.isEmpty) {
       return Container(width: width, height: height, color: fallbackColor);
     }
@@ -311,11 +311,11 @@ class XhareNetworkImage extends StatelessWidget {
           return Container(
             width: width,
             height: height,
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
               gradient: LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
-                colors: [Color(0xFF14141A), Color(0xFF1E1E28), Color(0xFF14141A)],
+                colors: [context.palette.surface1, context.palette.surface2, context.palette.surface1],
               ),
             ),
           );
@@ -336,11 +336,11 @@ class XhareNetworkImage extends StatelessWidget {
       placeholder: (_, _) => Container(
         width: width,
         height: height,
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [Color(0xFF14141A), Color(0xFF1E1E28), Color(0xFF14141A)],
+            colors: [context.palette.surface1, context.palette.surface2, context.palette.surface1],
           ),
         ),
       ),
@@ -392,18 +392,18 @@ class XharePostOverflowButton extends StatelessWidget {
     return PopupMenuButton<String>(
       padding: EdgeInsets.zero,
       constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
-      color: const Color(0xFF141418),
+      color: context.palette.menuBg,
       elevation: 14,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: XhareColors.darkBorder),
+        side: BorderSide(color: context.palette.border),
       ),
       icon: Container(
         width: 32,
         height: 32,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          border: Border.all(color: XhareColors.darkBorder),
+          border: Border.all(color: context.palette.border),
         ),
         child: const Icon(XhareIcons.moreDots, size: 17),
       ),
@@ -497,11 +497,11 @@ class XharePostOverflowButton extends StatelessWidget {
             ],
           ),
         ),
-        const PopupMenuItem<String>(
+        PopupMenuItem<String>(
           value: 'why',
           child: Row(
             children: [
-              Icon(XhareIcons.info, size: 16, color: XhareColors.accent),
+              Icon(XhareIcons.info, size: 16, color: context.palette.accentInk),
               SizedBox(width: 11),
               Text('Why am I seeing this?', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
             ],
@@ -509,11 +509,11 @@ class XharePostOverflowButton extends StatelessWidget {
         ),
         const PopupMenuDivider(height: 8),
         if (!isOwner) ...[
-          const PopupMenuItem<String>(
+          PopupMenuItem<String>(
             value: 'not_interested',
             child: Row(
               children: [
-                Icon(XhareIcons.cross, size: 15, color: XhareColors.darkTextMuted),
+                Icon(XhareIcons.cross, size: 15, color: context.palette.textMuted),
                 SizedBox(width: 11),
                 Text('Not interested', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
               ],
@@ -523,7 +523,7 @@ class XharePostOverflowButton extends StatelessWidget {
             value: 'hide',
             child: Row(
               children: [
-                const Icon(XhareIcons.eyeCrossed, size: 15, color: XhareColors.darkTextMuted),
+                Icon(XhareIcons.eyeCrossed, size: 15, color: context.palette.textMuted),
                 const SizedBox(width: 11),
                 Text(
                   targetType == 'video' ? 'Hide video' : 'Hide post',
@@ -537,7 +537,7 @@ class XharePostOverflowButton extends StatelessWidget {
               value: 'mute',
               child: Row(
                 children: [
-                  const Icon(XhareIcons.volumeMute, size: 15, color: XhareColors.darkTextMuted),
+                  Icon(XhareIcons.volumeMute, size: 15, color: context.palette.textMuted),
                   const SizedBox(width: 11),
                   Text('Mute $handle', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
                 ],
@@ -600,9 +600,9 @@ class XharePostOverflowButton extends StatelessWidget {
       builder: (ctx) => Container(
         padding: const EdgeInsets.fromLTRB(20, 14, 20, 28),
         decoration: BoxDecoration(
-          color: Theme.of(context).colorScheme.surface,
+          color: context.palette.surface1,
           borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-          border: Border.all(color: XhareColors.darkBorder),
+          border: Border.all(color: context.palette.border),
         ),
         child: SafeArea(
           top: false,
@@ -612,7 +612,7 @@ class XharePostOverflowButton extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  const Icon(XhareIcons.info, size: 20, color: XhareColors.accent),
+                  Icon(XhareIcons.info, size: 20, color: context.palette.accentInk),
                   const SizedBox(width: 10),
                   const Expanded(
                     child: Text('Why am I seeing this?',
@@ -625,7 +625,7 @@ class XharePostOverflowButton extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 8),
-              Text(detail, style: const TextStyle(fontSize: 14, height: 1.5, color: Colors.white70)),
+              Text(detail, style: TextStyle(fontSize: 14, height: 1.5, color: context.palette.textMuted)),
             ],
           ),
         ),
@@ -704,9 +704,9 @@ class _ReportSheetBodyState extends State<_ReportSheetBody> {
     return Container(
       padding: EdgeInsets.fromLTRB(18, 12, 18, 22 + inset),
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
+        color: context.palette.surface1,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-        border: Border.all(color: XhareColors.darkBorder),
+        border: Border.all(color: context.palette.border),
       ),
       child: SafeArea(
         top: false,
@@ -738,7 +738,7 @@ class _ReportSheetBodyState extends State<_ReportSheetBody> {
                     leading: Icon(
                       active ? XhareIcons.checkCircle : Icons.radio_button_unchecked,
                       size: 19,
-                      color: active ? XhareColors.primary : XhareColors.darkTextMuted,
+                      color: active ? XhareColors.primary : context.palette.textMuted,
                     ),
                     title: Text(r, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
                     onTap: () => setState(() => _selected = r),
@@ -927,9 +927,9 @@ class _XhareShareSheetBodyState extends State<_XhareShareSheetBody> {
         height: MediaQuery.of(ctx).size.height * 0.65,
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
         decoration: BoxDecoration(
-          color: Theme.of(context).colorScheme.surface,
+          color: context.palette.surface1,
           borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-          border: Border.all(color: XhareColors.darkBorder),
+          border: Border.all(color: context.palette.border),
         ),
         child: Column(
           children: [
@@ -959,7 +959,7 @@ class _XhareShareSheetBodyState extends State<_XhareShareSheetBody> {
                     ),
                     title: Text(u.displayName, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
                     subtitle: Text('@${u.username}',
-                        style: const TextStyle(color: XhareColors.darkTextMuted, fontSize: 12)),
+                        style: TextStyle(color: context.palette.textMuted, fontSize: 12)),
                     trailing: FilledButton(
                       onPressed: () {
                         Navigator.of(ctx).pop();
@@ -988,10 +988,10 @@ class _XhareShareSheetBodyState extends State<_XhareShareSheetBody> {
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF141418),
+        backgroundColor: context.palette.surface1,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(22),
-          side: const BorderSide(color: XhareColors.darkBorder),
+          side: BorderSide(color: context.palette.border),
         ),
         title: const Text('Scan to open on XHARE',
             textAlign: TextAlign.center, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
@@ -1021,7 +1021,7 @@ class _XhareShareSheetBodyState extends State<_XhareShareSheetBody> {
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted),
+              style: TextStyle(fontSize: 11.5, color: context.palette.textMuted),
             ),
           ],
         ),
@@ -1082,9 +1082,9 @@ class _XhareShareSheetBodyState extends State<_XhareShareSheetBody> {
         builder: (ctx, setSheet) => Container(
           padding: EdgeInsets.fromLTRB(18, 14, 18, MediaQuery.of(ctx).viewInsets.bottom + 24),
           decoration: BoxDecoration(
-            color: const Color(0xFF101015),
+            color: context.palette.surface1,
             borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-            border: Border.all(color: XhareColors.darkBorder),
+            border: Border.all(color: context.palette.border),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1184,9 +1184,9 @@ class _XhareShareSheetBodyState extends State<_XhareShareSheetBody> {
     return Container(
       padding: const EdgeInsets.fromLTRB(18, 10, 18, 22),
       decoration: BoxDecoration(
-        color: const Color(0xFF0E0E11),
+        color: context.palette.surface1,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-        border: Border.all(color: XhareColors.darkBorder),
+        border: Border.all(color: context.palette.border),
       ),
       child: SafeArea(
         top: false,
@@ -1200,7 +1200,7 @@ class _XhareShareSheetBodyState extends State<_XhareShareSheetBody> {
                 height: 4,
                 margin: const EdgeInsets.only(bottom: 12),
                 decoration: BoxDecoration(
-                  color: Colors.white24,
+                  color: context.palette.border,
                   borderRadius: BorderRadius.circular(99),
                 ),
               ),
@@ -1220,21 +1220,21 @@ class _XhareShareSheetBodyState extends State<_XhareShareSheetBody> {
             const Divider(height: 12),
             Row(
               children: [
-                const Text(
+                Text(
                   'SEND TO PEOPLE YOU KNOW',
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w800,
                     letterSpacing: 0.6,
-                    color: XhareColors.darkTextMuted,
+                    color: context.palette.textMuted,
                   ),
                 ),
                 const Spacer(),
                 InkWell(
                   onTap: _openFullSelector,
-                  child: const Text(
+                  child: Text(
                     'Open full selector',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: XhareColors.accent),
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: context.palette.accentInk),
                   ),
                 ),
               ],
@@ -1288,13 +1288,13 @@ class _XhareShareSheetBodyState extends State<_XhareShareSheetBody> {
                         ),
             ),
             const SizedBox(height: 12),
-            const Text(
+            Text(
               'SHARE & EXPORT',
               style: TextStyle(
                 fontSize: 11,
                 fontWeight: FontWeight.w800,
                 letterSpacing: 0.6,
-                color: XhareColors.darkTextMuted,
+                color: context.palette.textMuted,
               ),
             ),
             const SizedBox(height: 14),
@@ -1461,7 +1461,7 @@ class _ShareActionTile extends StatelessWidget {
             label,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.white70),
+            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: context.palette.textMuted),
           ),
         ],
       ),
@@ -1569,9 +1569,9 @@ class _XhareGiftSheetBodyState extends State<_XhareGiftSheetBody> {
     return Container(
       padding: const EdgeInsets.fromLTRB(18, 12, 18, 22),
       decoration: BoxDecoration(
-        color: const Color(0xFF0E0E12),
+        color: context.palette.surface1,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-        border: Border.all(color: XhareColors.darkBorder),
+        border: Border.all(color: context.palette.border),
       ),
       child: SafeArea(
         top: false,
@@ -1598,7 +1598,7 @@ class _XhareGiftSheetBodyState extends State<_XhareGiftSheetBody> {
                         _wallet != null
                             ? 'Balance: ${_wallet!.balanceCoins} Coins · 60% goes to creator'
                             : '60% creator share · Support directly on XHARE',
-                        style: const TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted),
+                        style: TextStyle(fontSize: 11.5, color: context.palette.textMuted),
                       ),
                     ],
                   ),
@@ -1616,11 +1616,11 @@ class _XhareGiftSheetBodyState extends State<_XhareGiftSheetBody> {
                 child: Center(child: CircularProgressIndicator()),
               )
             else if (_gifts.isEmpty)
-              const Padding(
+              Padding(
                 padding: EdgeInsets.symmetric(vertical: 28),
                 child: Center(
                   child: Text('No virtual gifts available right now.',
-                      style: TextStyle(color: XhareColors.darkTextMuted)),
+                      style: TextStyle(color: context.palette.textMuted)),
                 ),
               )
             else
@@ -1643,10 +1643,10 @@ class _XhareGiftSheetBodyState extends State<_XhareGiftSheetBody> {
                     child: Container(
                       padding: const EdgeInsets.all(6),
                       decoration: BoxDecoration(
-                        color: active ? XhareColors.primary.withValues(alpha: 0.18) : XhareColors.darkSurface1,
+                        color: active ? XhareColors.primary.withValues(alpha: 0.18) : context.palette.surface1,
                         borderRadius: BorderRadius.circular(14),
                         border: Border.all(
-                          color: active ? XhareColors.primary : XhareColors.darkBorder,
+                          color: active ? XhareColors.primary : context.palette.border,
                           width: active ? 1.5 : 1,
                         ),
                       ),
@@ -2312,9 +2312,9 @@ class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox> {
           return Container(
             padding: const EdgeInsets.fromLTRB(18, 10, 18, 22),
             decoration: BoxDecoration(
-              color: const Color(0xFF0E0E12),
+              color: context.palette.surface1,
               borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-              border: Border.all(color: XhareColors.darkBorder),
+              border: Border.all(color: context.palette.border),
             ),
             child: SafeArea(
               top: false,
@@ -2329,7 +2329,7 @@ class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox> {
                         height: 4,
                         margin: const EdgeInsets.only(bottom: 12),
                         decoration: BoxDecoration(
-                          color: Colors.white24,
+                          color: context.palette.border,
                           borderRadius: BorderRadius.circular(99),
                         ),
                       ),
@@ -2347,13 +2347,13 @@ class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox> {
                       ],
                     ),
                     const Divider(height: 14),
-                    const Text(
+                    Text(
                       'VIDEO QUALITY',
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w800,
                         letterSpacing: 0.7,
-                        color: XhareColors.darkTextMuted,
+                        color: context.palette.textMuted,
                       ),
                     ),
                     const SizedBox(height: 10),
@@ -2372,10 +2372,10 @@ class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox> {
                           child: Container(
                             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                             decoration: BoxDecoration(
-                              color: active ? XhareColors.primary : XhareColors.darkSurface2,
-                              borderRadius: BorderRadius.circular(20),
+                              color: active ? XhareColors.primary : context.palette.surface1,
+                              borderRadius: BorderRadius.circular(999),
                               border: Border.all(
-                                color: active ? XhareColors.primary : XhareColors.darkBorder,
+                                color: active ? XhareColors.primary : context.palette.border,
                               ),
                             ),
                             child: Text(
@@ -2383,7 +2383,7 @@ class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox> {
                               style: TextStyle(
                                 fontSize: 12.5,
                                 fontWeight: FontWeight.w800,
-                                color: active ? Colors.white : Colors.white70,
+                                color: active ? XhareColors.onMedia : context.palette.textMuted,
                               ),
                             ),
                           ),
@@ -2391,13 +2391,13 @@ class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox> {
                       }).toList(),
                     ),
                     const SizedBox(height: 18),
-                    const Text(
+                    Text(
                       'PLAYBACK SPEED',
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w800,
                         letterSpacing: 0.7,
-                        color: XhareColors.darkTextMuted,
+                        color: context.palette.textMuted,
                       ),
                     ),
                     const SizedBox(height: 10),
@@ -2416,10 +2416,10 @@ class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox> {
                           child: Container(
                             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                             decoration: BoxDecoration(
-                              color: active ? XhareColors.primary : XhareColors.darkSurface2,
-                              borderRadius: BorderRadius.circular(20),
+                              color: active ? XhareColors.primary : context.palette.surface1,
+                              borderRadius: BorderRadius.circular(999),
                               border: Border.all(
-                                color: active ? XhareColors.primary : XhareColors.darkBorder,
+                                color: active ? XhareColors.primary : context.palette.border,
                               ),
                             ),
                             child: Text(
@@ -2427,7 +2427,7 @@ class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox> {
                               style: TextStyle(
                                 fontSize: 12.5,
                                 fontWeight: FontWeight.w800,
-                                color: active ? Colors.white : Colors.white70,
+                                color: active ? XhareColors.onMedia : context.palette.textMuted,
                               ),
                             ),
                           ),
@@ -2435,22 +2435,22 @@ class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox> {
                       }).toList(),
                     ),
                     const SizedBox(height: 18),
-                    const Text(
+                    Text(
                       'SUBTITLES (CC)',
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w800,
                         letterSpacing: 0.7,
-                        color: XhareColors.darkTextMuted,
+                        color: context.palette.textMuted,
                       ),
                     ),
                     const SizedBox(height: 10),
                     Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: XhareColors.darkSurface1,
+                        color: context.palette.surface2,
                         borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: XhareColors.darkBorder),
+                        border: Border.all(color: context.palette.border),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2543,18 +2543,18 @@ class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox> {
                             },
                             style: OutlinedButton.styleFrom(
                               padding: const EdgeInsets.symmetric(vertical: 12),
-                              side: const BorderSide(color: XhareColors.darkBorder),
-                              backgroundColor: XhareColors.darkSurface1,
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                              side: BorderSide(color: context.palette.border),
+                              backgroundColor: context.palette.surface2,
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                             ),
                             icon: Icon(
                               _localCleanMode ? XhareIcons.eye : XhareIcons.eyeCrossed,
                               size: 16,
-                              color: Colors.white,
+                              color: context.palette.text,
                             ),
                             label: Text(
                               _localCleanMode ? 'Exit Clean' : 'Clean Mode',
-                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+                              style: TextStyle(color: context.palette.text, fontWeight: FontWeight.w700),
                             ),
                           ),
                         ),
@@ -2567,14 +2567,14 @@ class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox> {
                             },
                             style: OutlinedButton.styleFrom(
                               padding: const EdgeInsets.symmetric(vertical: 12),
-                              side: const BorderSide(color: XhareColors.darkBorder),
-                              backgroundColor: XhareColors.darkSurface1,
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                              side: BorderSide(color: context.palette.border),
+                              backgroundColor: context.palette.surface2,
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                             ),
-                            icon: const Icon(XhareIcons.rotateRight, size: 16, color: Colors.white),
-                            label: const Text(
+                            icon: Icon(XhareIcons.rotateRight, size: 16, color: context.palette.text),
+                            label: Text(
                               'Rotate Full',
-                              style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+                              style: TextStyle(color: context.palette.text, fontWeight: FontWeight.w700),
                             ),
                           ),
                         ),
@@ -2599,10 +2599,10 @@ class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlg) => AlertDialog(
-          backgroundColor: const Color(0xFF141418),
+          backgroundColor: context.palette.surface1,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-            side: const BorderSide(color: XhareColors.darkBorder),
+            borderRadius: BorderRadius.circular(22),
+            side: BorderSide(color: context.palette.border),
           ),
           title: const Text('Upload & Share Subtitles', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
           content: SingleChildScrollView(
@@ -2612,6 +2612,10 @@ class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox> {
               children: [
                 DropdownButtonFormField<String>(
                   initialValue: lang,
+                  borderRadius: BorderRadius.circular(16),
+                  dropdownColor: context.palette.menuBg,
+                  style: TextStyle(color: context.palette.menuText, fontSize: 13.5, fontWeight: FontWeight.w600),
+                  iconEnabledColor: context.palette.textMuted,
                   items: const [
                     DropdownMenuItem(value: 'si', child: Text('Sinhala (si)')),
                     DropdownMenuItem(value: 'en', child: Text('English (en)')),
@@ -3250,19 +3254,22 @@ class _SubtitleChip extends StatelessWidget {
   Widget build(BuildContext context) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: BorderRadius.circular(999),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 6),
         decoration: BoxDecoration(
-          color: active ? XhareColors.primary : XhareColors.darkSurface2,
-          borderRadius: BorderRadius.circular(18),
+          color: active ? XhareColors.primary : context.palette.surface1,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(
+            color: active ? XhareColors.primary : context.palette.border,
+          ),
         ),
         child: Text(
           label,
           style: TextStyle(
             fontSize: 12,
             fontWeight: FontWeight.w700,
-            color: active ? Colors.white : Colors.white70,
+            color: active ? XhareColors.onMedia : context.palette.textMuted,
           ),
         ),
       ),
@@ -3481,11 +3488,11 @@ class _XhareAuthDialogState extends State<_XhareAuthDialog> {
   @override
   Widget build(BuildContext context) {
     return Dialog(
-      backgroundColor: const Color(0xFF101014),
+      backgroundColor: context.palette.surface1,
       insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(24),
-        side: const BorderSide(color: XhareColors.darkBorder),
+        side: BorderSide(color: context.palette.border),
       ),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 400),
@@ -3515,19 +3522,19 @@ class _XhareAuthDialogState extends State<_XhareAuthDialog> {
                 _signupMode
                     ? 'Create your creator account to upload videos, chat, gift & follow.'
                     : 'Sign in with your XHARE email or @username.',
-                style: const TextStyle(fontSize: 12.5, color: XhareColors.darkTextMuted),
+                style: TextStyle(fontSize: 12.5, color: context.palette.textMuted),
               ),
               const SizedBox(height: 14),
               XhareGoogleSignInButton(
                 label: _signupMode ? 'Sign up with Google' : 'Continue with Google',
               ),
               const SizedBox(height: 12),
-              const Row(
+              Row(
                 children: [
                   Expanded(child: Divider()),
                   Padding(
                     padding: EdgeInsets.symmetric(horizontal: 10),
-                    child: Text('or', style: TextStyle(color: XhareColors.darkTextMuted, fontSize: 12)),
+                    child: Text('or', style: TextStyle(color: context.palette.textMuted, fontSize: 12)),
                   ),
                   Expanded(child: Divider()),
                 ],
@@ -3615,16 +3622,16 @@ class _XhareAuthDialogState extends State<_XhareAuthDialog> {
                     child: Text.rich(
                       TextSpan(
                         text: _signupMode ? 'Already have an account? ' : 'New to XHARE? ',
-                        style: const TextStyle(
-                          color: XhareColors.darkTextMuted,
+                        style: TextStyle(
+                          color: context.palette.textMuted,
                           fontWeight: FontWeight.w600,
                           fontSize: 13,
                         ),
                         children: [
                           TextSpan(
                             text: _signupMode ? 'Log in' : 'Create an account',
-                            style: const TextStyle(
-                              color: Colors.white,
+                            style: TextStyle(
+                              color: context.palette.primary,
                               fontWeight: FontWeight.w800,
                             ),
                           ),
@@ -3673,9 +3680,9 @@ class XhareGoogleSignInButton extends StatelessWidget {
       child: OutlinedButton(
         onPressed: () => _launchGoogleAuth(context),
         style: OutlinedButton.styleFrom(
-          backgroundColor: const Color(0xFF16161C),
-          foregroundColor: Colors.white,
-          side: const BorderSide(color: Color(0xFF2D2D38), width: 1.2),
+          backgroundColor: context.palette.surface2,
+          foregroundColor: context.palette.text,
+          side: BorderSide(color: context.palette.border, width: 1.2),
           padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 16),
           shape: const StadiumBorder(),
         ),
@@ -3686,10 +3693,10 @@ class XhareGoogleSignInButton extends StatelessWidget {
             const SizedBox(width: 10),
             Text(
               label,
-              style: const TextStyle(
+              style: TextStyle(
                 fontWeight: FontWeight.w800,
                 fontSize: 14,
-                color: Colors.white,
+                color: context.palette.text,
               ),
             ),
           ],
@@ -3721,14 +3728,15 @@ class XhareVideoGridCard extends StatelessWidget {
     final durLabel = video.durationMs > 0 ? formatDurationMs(video.durationMs) : '';
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(16),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(16),
         child: Container(
           decoration: BoxDecoration(
-            color: const Color(0xFF101014),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0xFF23232C)),
+            color: context.palette.surface1,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: context.palette.border),
+            boxShadow: [BoxShadow(color: context.palette.shadow, blurRadius: 10, offset: const Offset(0, 4))],
           ),
           child: Stack(
             fit: StackFit.expand,
@@ -3873,10 +3881,10 @@ class XhareGenderSelectorField extends StatelessWidget {
         margin: const EdgeInsets.fromLTRB(12, 0, 12, 16),
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
         decoration: BoxDecoration(
-          color: const Color(0xFF121218),
+          color: context.palette.surface1,
           borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: const Color(0xFF282834)),
-          boxShadow: const [BoxShadow(color: Colors.black87, blurRadius: 24)],
+          border: Border.all(color: context.palette.border),
+          boxShadow: [BoxShadow(color: context.palette.shadow, blurRadius: 24)],
         ),
         child: SafeArea(
           top: false,
@@ -3890,7 +3898,7 @@ class XhareGenderSelectorField extends StatelessWidget {
                   height: 4,
                   margin: const EdgeInsets.only(bottom: 12),
                   decoration: BoxDecoration(
-                    color: Colors.white24,
+                    color: context.palette.border,
                     borderRadius: BorderRadius.circular(99),
                   ),
                 ),
@@ -3911,11 +3919,11 @@ class XhareGenderSelectorField extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                       decoration: BoxDecoration(
                         color: selected
-                            ? XhareColors.primary.withValues(alpha: 0.14)
-                            : const Color(0xFF1A1A22),
+                            ? context.palette.primary.withValues(alpha: 0.14)
+                            : context.palette.surface2,
                         borderRadius: BorderRadius.circular(16),
                         border: Border.all(
-                          color: selected ? XhareColors.primary : const Color(0xFF292935),
+                          color: selected ? context.palette.primary : context.palette.border,
                         ),
                       ),
                       child: Row(
@@ -3925,14 +3933,14 @@ class XhareGenderSelectorField extends StatelessWidget {
                             height: 34,
                             decoration: BoxDecoration(
                               color: selected
-                                  ? XhareColors.primary.withValues(alpha: 0.22)
-                                  : Colors.white.withValues(alpha: 0.06),
+                                  ? context.palette.primary.withValues(alpha: 0.22)
+                                  : context.palette.surface3,
                               borderRadius: BorderRadius.circular(11),
                             ),
                             child: Icon(
                               opt.$4,
                               size: 16,
-                              color: selected ? XhareColors.primary : Colors.white70,
+                              color: selected ? context.palette.primary : context.palette.textMuted,
                             ),
                           ),
                           const SizedBox(width: 12),
@@ -3945,12 +3953,12 @@ class XhareGenderSelectorField extends StatelessWidget {
                                   style: TextStyle(
                                     fontWeight: FontWeight.w800,
                                     fontSize: 14,
-                                    color: selected ? Colors.white : Colors.white.withValues(alpha: 0.9),
+                                    color: context.palette.text,
                                   ),
                                 ),
                                 Text(
                                   opt.$3,
-                                  style: const TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted),
+                                  style: TextStyle(fontSize: 11.5, color: context.palette.textMuted),
                                 ),
                               ],
                             ),
@@ -4012,11 +4020,11 @@ Future<void> showXhareCompleteProfileDialog(BuildContext context) async {
     barrierDismissible: true,
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, setDlg) => Dialog(
-        backgroundColor: const Color(0xFF101016),
+        backgroundColor: context.palette.surface1,
         insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(24),
-          side: const BorderSide(color: XhareColors.darkBorder),
+          side: BorderSide(color: context.palette.border),
         ),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 400),
@@ -4043,9 +4051,9 @@ Future<void> showXhareCompleteProfileDialog(BuildContext context) async {
                   ],
                 ),
                 const SizedBox(height: 4),
-                const Text(
+                Text(
                   'Add your date of birth and gender to personalize recommendations and keep XHARE age-appropriate.',
-                  style: TextStyle(fontSize: 12.5, color: XhareColors.darkTextMuted, height: 1.4),
+                  style: TextStyle(fontSize: 12.5, color: context.palette.textMuted, height: 1.4),
                 ),
                 const SizedBox(height: 16),
                 if (error != null)
@@ -4093,7 +4101,7 @@ Future<void> showXhareCompleteProfileDialog(BuildContext context) async {
                   children: [
                     TextButton(
                       onPressed: saving ? null : () => Navigator.of(ctx).pop(),
-                      child: const Text('Skip for now', style: TextStyle(color: XhareColors.darkTextMuted)),
+                      child: Text('Skip for now', style: TextStyle(color: context.palette.textMuted)),
                     ),
                     const Spacer(),
                     FilledButton(
@@ -4183,9 +4191,10 @@ class XhareProfilePostCard extends StatelessWidget {
       borderRadius: BorderRadius.circular(18),
       child: Container(
         decoration: BoxDecoration(
-          color: const Color(0xFF111116),
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: const Color(0xFF23232D)),
+          color: context.palette.surface1,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: context.palette.border),
+          boxShadow: [BoxShadow(color: context.palette.shadow, blurRadius: 10, offset: const Offset(0, 4))],
         ),
         clipBehavior: Clip.antiAlias,
         child: Column(
@@ -4279,7 +4288,7 @@ class XhareProfilePostCard extends StatelessWidget {
                       excerpt,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 12.5, color: XhareColors.darkTextMuted, height: 1.35),
+                      style: TextStyle(fontSize: 12.5, color: context.palette.textMuted, height: 1.35),
                     ),
                   ],
                   const SizedBox(height: 10),
@@ -4294,14 +4303,14 @@ class XhareProfilePostCard extends StatelessWidget {
                       const Spacer(),
                       Text(
                         '${formatCompactCount(post.viewCount)} views \u00b7 ${formatRelativeTime(post.createdAt)}',
-                        style: const TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted),
+                        style: TextStyle(fontSize: 11.5, color: context.palette.textMuted),
                       ),
                     ],
                   ),
                 ],
               ),
             ),
-            const Divider(height: 1, color: Color(0xFF23232D)),
+            Divider(height: 1, color: context.palette.border),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               child: Row(
@@ -4316,7 +4325,7 @@ class XhareProfilePostCard extends StatelessWidget {
                           Icon(
                             post.liked ? XhareIcons.heartSolid : XhareIcons.heart,
                             size: 15,
-                            color: post.liked ? XhareColors.primary : XhareColors.darkTextMuted,
+                            color: post.liked ? XhareColors.primary : context.palette.textMuted,
                           ),
                           const SizedBox(width: 5),
                           Text(
@@ -4324,7 +4333,7 @@ class XhareProfilePostCard extends StatelessWidget {
                             style: TextStyle(
                               fontSize: 12.5,
                               fontWeight: FontWeight.w700,
-                              color: post.liked ? XhareColors.primary : Colors.white70,
+                              color: post.liked ? XhareColors.primary : context.palette.textMuted,
                             ),
                           ),
                         ],
@@ -4339,14 +4348,14 @@ class XhareProfilePostCard extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
                       child: Row(
                         children: [
-                          const Icon(XhareIcons.comment, size: 15, color: XhareColors.darkTextMuted),
+                          Icon(XhareIcons.comment, size: 15, color: context.palette.textMuted),
                           const SizedBox(width: 5),
                           Text(
                             formatCompactCount(post.commentCount),
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12.5,
                               fontWeight: FontWeight.w700,
-                              color: Colors.white70,
+                              color: context.palette.textMuted,
                             ),
                           ),
                         ],
@@ -4360,13 +4369,13 @@ class XhareProfilePostCard extends StatelessWidget {
                     icon: Icon(
                       post.saved ? XhareIcons.bookmarkSolid : XhareIcons.bookmark,
                       size: 16,
-                      color: post.saved ? XhareColors.accent : XhareColors.darkTextMuted,
+                      color: post.saved ? context.palette.accentInk : context.palette.textMuted,
                     ),
                   ),
                   IconButton(
                     visualDensity: VisualDensity.compact,
                     onPressed: onShare,
-                    icon: const Icon(XhareIcons.share, size: 16, color: XhareColors.darkTextMuted),
+                    icon: Icon(XhareIcons.share, size: 16, color: context.palette.textMuted),
                   ),
                 ],
               ),

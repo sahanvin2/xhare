@@ -28,6 +28,7 @@ interface CatalogGame {
   supportsBots: boolean;
   supportsMultiplayer: boolean;
   supportsTeams: boolean;
+  minPlayers?: number;
   maxPlayers: number;
   playTime: string;
   accentColor: string;
@@ -64,6 +65,7 @@ interface GameRoom {
   mode: '1v1' | '2v2' | 'party';
   status: 'WAITING' | 'PLAYING' | 'FINISHED';
   maxPlayers: number;
+  minPlayers: number;
   players: RoomPlayer[];
   chat: RoomChatMessage[];
   state: Record<string, unknown>;
@@ -98,11 +100,30 @@ function gameLogoFor(id: string): string {
   return GAME_LOGOS[id] || '/logos/hub_games.webp';
 }
 
+function getGuestSessionId(): string {
+  if (typeof window === 'undefined') return '';
+  const key = 'xhare_guest_session';
+  try {
+    const existing = window.localStorage.getItem(key);
+    if (existing) return existing;
+    const created = (
+      globalThis.crypto?.randomUUID?.() ||
+      `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`
+    )
+      .replace(/[^a-zA-Z0-9]/g, '')
+      .slice(0, 24);
+    window.localStorage.setItem(key, created);
+    return created;
+  } catch {
+    return '';
+  }
+}
+
 const CATALOG_FALLBACK: CatalogGame[] = [
   {
     id: 'ludo',
     name: 'Ludo Royale',
-    tagline: 'Classic 2–4P board + 2v2 Team Alliance with bots & room chat',
+    tagline: 'Classic 2–4P board + 2v2 Team Alliance (needs 4 players) with bots & room chat',
     category: 'Board & Team',
     supportsSolo: true,
     supportsBots: true,
@@ -119,13 +140,13 @@ const CATALOG_FALLBACK: CatalogGame[] = [
   {
     id: 'connect4',
     name: 'Connect Four',
-    tagline: 'Drop discs, build 4-in-a-row traps vs friends or smart AI',
+    tagline: 'Drop discs, build 4-in-a-row traps in 1v1 duels vs friends or smart AI',
     category: 'Strategy',
     supportsSolo: true,
     supportsBots: true,
     supportsMultiplayer: true,
-    supportsTeams: true,
-    maxPlayers: 4,
+    supportsTeams: false,
+    maxPlayers: 2,
     playTime: '2–5 min',
     accentColor: '#F59E0B',
     iconKey: 'grid',
@@ -136,13 +157,13 @@ const CATALOG_FALLBACK: CatalogGame[] = [
   {
     id: 'tictactoe',
     name: 'Tic-Tac-Toe Blitz',
-    tagline: 'Instant 3×3 Classic & 5×5 Pro duels with smart AI & rematches',
+    tagline: 'Instant 3×3 Classic & 5×5 Pro 1v1 duels with smart AI & rematches',
     category: 'Quick Duel',
     supportsSolo: true,
     supportsBots: true,
     supportsMultiplayer: true,
-    supportsTeams: true,
-    maxPlayers: 4,
+    supportsTeams: false,
+    maxPlayers: 2,
     playTime: '1–2 min',
     accentColor: '#25F4EE',
     iconKey: 'gamepad',
@@ -153,12 +174,12 @@ const CATALOG_FALLBACK: CatalogGame[] = [
   {
     id: 'snake',
     name: 'Neon Snake Arena',
-    tagline: 'Silky 60fps neon snake solo or live multiplayer score race',
+    tagline: 'Silky 60fps neon snake solo or live multiplayer score race (no teams)',
     category: 'Arcade',
     supportsSolo: true,
     supportsBots: false,
     supportsMultiplayer: true,
-    supportsTeams: true,
+    supportsTeams: false,
     maxPlayers: 4,
     playTime: '1–5 min',
     accentColor: '#10B981',
@@ -170,12 +191,12 @@ const CATALOG_FALLBACK: CatalogGame[] = [
   {
     id: '2048',
     name: '2048 Arena',
-    tagline: 'Merge tiles to 2048 solo or compete live in team score battles',
+    tagline: 'Merge tiles to 2048 solo or compete live in a multiplayer score race',
     category: 'Puzzle',
     supportsSolo: true,
     supportsBots: false,
     supportsMultiplayer: true,
-    supportsTeams: true,
+    supportsTeams: false,
     maxPlayers: 4,
     playTime: '2–10 min',
     accentColor: '#A855F7',
@@ -192,8 +213,8 @@ const CATALOG_FALLBACK: CatalogGame[] = [
     supportsSolo: true,
     supportsBots: true,
     supportsMultiplayer: true,
-    supportsTeams: true,
-    maxPlayers: 4,
+    supportsTeams: false,
+    maxPlayers: 2,
     playTime: '2–5 min',
     accentColor: '#38BDF8',
     iconKey: 'trophy',
@@ -204,12 +225,12 @@ const CATALOG_FALLBACK: CatalogGame[] = [
   {
     id: 'memory',
     name: 'Memory Match',
-    tagline: 'Flip matching pairs solo, 1v1, or 2v2 team turn battles',
+    tagline: 'Flip matching pairs solo or in a live multiplayer score race (no teams)',
     category: 'Brain',
     supportsSolo: true,
     supportsBots: true,
     supportsMultiplayer: true,
-    supportsTeams: true,
+    supportsTeams: false,
     maxPlayers: 4,
     playTime: '1–5 min',
     accentColor: '#EC4899',
@@ -221,13 +242,13 @@ const CATALOG_FALLBACK: CatalogGame[] = [
   {
     id: 'checkers',
     name: 'Checkers Pro',
-    tagline: '8×8 diagonal captures, multi-jumps & King crowns vs friends or AI',
+    tagline: '8×8 diagonal captures, multi-jumps & King crowns in 1v1 vs friends or AI',
     category: 'Board',
     supportsSolo: true,
     supportsBots: true,
     supportsMultiplayer: true,
-    supportsTeams: true,
-    maxPlayers: 4,
+    supportsTeams: false,
+    maxPlayers: 2,
     playTime: '5–15 min',
     accentColor: '#F97316',
     iconKey: 'chess',
@@ -238,12 +259,12 @@ const CATALOG_FALLBACK: CatalogGame[] = [
   {
     id: 'racing',
     name: 'Mini Car Racing',
-    tagline: '3-lane turbo dodge with nitro boosts & 2–4P live distance race',
+    tagline: '3-lane turbo dodge with nitro boosts & a live multiplayer distance race',
     category: 'Racing',
     supportsSolo: true,
     supportsBots: false,
     supportsMultiplayer: true,
-    supportsTeams: true,
+    supportsTeams: false,
     maxPlayers: 4,
     playTime: '1–5 min',
     accentColor: '#EF4444',
@@ -259,7 +280,10 @@ export default function GamesArcadePage() {
   const me = useAuth((s) => s.me);
   const accessToken = useAuth((s) => s.accessToken);
   const socketRef = useRef<Socket | null>(null);
+  const roomCodeRef = useRef<string>('');
+  const authKeyRef = useRef<string>('');
 
+  const [guestSessionId, setGuestSessionId] = useState('');
   const [catalog, setCatalog] = useState<CatalogGame[]>([]);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [openRooms, setOpenRooms] = useState<Array<{ code: string; gameId: string; mode: string; playerCount: number; maxPlayers: number; hostName: string }>>([]);
@@ -296,6 +320,28 @@ export default function GamesArcadePage() {
   }, [activeGameId, loadMeta]);
 
   useEffect(() => {
+    setGuestSessionId(getGuestSessionId());
+  }, []);
+
+  useEffect(() => {
+    roomCodeRef.current = room?.code ?? '';
+  }, [room?.code]);
+
+  useEffect(() => {
+    const key = `${accessToken || ''}|${me?.id || ''}|${guestSessionId}`;
+    if (!authKeyRef.current) {
+      authKeyRef.current = key;
+      return;
+    }
+    if (authKeyRef.current === key) return;
+    authKeyRef.current = key;
+    // Reconnect with the newly hydrated/live identity; the connect handler
+    // automatically rejoins the active room with the updated auth.
+    socketRef.current?.disconnect();
+    socketRef.current = null;
+  }, [accessToken, guestSessionId, me?.id]);
+
+  useEffect(() => {
     if (typeof window === 'undefined') return;
     const code = new URLSearchParams(window.location.search).get('room')?.trim().toUpperCase();
     if (code && code.length >= 4) {
@@ -307,13 +353,21 @@ export default function GamesArcadePage() {
 
   const ensureSocket = useCallback((): Socket => {
     if (socketRef.current?.connected) return socketRef.current;
+    socketRef.current?.disconnect();
     const origin = getApiBase().replace(/\/api\/v1\/?$/, '');
+    const sid = guestSessionId || getGuestSessionId();
+    const guestName = sid ? `Guest ${sid.slice(0, 4).toUpperCase()}` : 'Guest Player';
     const sock = io(`${origin}/games`, {
       transports: ['websocket', 'polling'],
       auth: {
         token: accessToken || undefined,
-        displayName: me?.displayName || 'Guest Player',
+        displayName: me?.displayName || guestName,
+        sessionId: sid || undefined,
       },
+    });
+    sock.on('connect', () => {
+      const code = roomCodeRef.current;
+      if (code) sock.emit('room:rejoin', { code, sessionId: sid || undefined });
     });
     sock.on('room:joined', (r: GameRoom) => {
       setRoom(r);
@@ -321,6 +375,7 @@ export default function GamesArcadePage() {
       setPlayMode(r.mode === '2v2' ? '2v2' : '1v1');
     });
     sock.on('room:update', (r: GameRoom) => setRoom(r));
+    sock.on('room:started', (r: GameRoom) => setRoom(r));
     sock.on('room:chat', (msg: RoomChatMessage) => {
       setRoom((prev) => (prev ? { ...prev, chat: [...prev.chat.slice(-80), msg] } : prev));
     });
@@ -329,7 +384,7 @@ export default function GamesArcadePage() {
     });
     socketRef.current = sock;
     return sock;
-  }, [accessToken, me?.displayName, toast]);
+  }, [accessToken, guestSessionId, me?.displayName, toast]);
 
   useEffect(() => {
     return () => {
@@ -338,15 +393,24 @@ export default function GamesArcadePage() {
     };
   }, []);
 
-  const createMultiplayerRoom = (gameId: string, mode: '1v1' | '2v2') => {
+  const createMultiplayerRoom = (gameId: string, mode: '1v1' | '2v2' | 'party') => {
     const sock = ensureSocket();
-    sock.emit('room:create', { gameId, mode, isPublic: true, displayName: me?.displayName });
+    sock.emit('room:create', {
+      gameId,
+      mode,
+      isPublic: true,
+      displayName: me?.displayName || (guestSessionId ? `Guest ${guestSessionId.slice(0, 4).toUpperCase()}` : undefined),
+    });
     toast.success(`Opening ${mode.toUpperCase()} room — share code with friends!`);
   };
 
-  const quickMatchRoom = (gameId: string, mode: '1v1' | '2v2') => {
+  const quickMatchRoom = (gameId: string, mode: '1v1' | '2v2' | 'party') => {
     const sock = ensureSocket();
-    sock.emit('room:quickmatch', { gameId, mode, displayName: me?.displayName });
+    sock.emit('room:quickmatch', {
+      gameId,
+      mode,
+      displayName: me?.displayName || (guestSessionId ? `Guest ${guestSessionId.slice(0, 4).toUpperCase()}` : undefined),
+    });
   };
 
   const joinRoomByCode = async (codeRaw: string) => {
@@ -371,11 +435,15 @@ export default function GamesArcadePage() {
       // Fall through to socket join attempt
     }
     const sock = ensureSocket();
-    sock.emit('room:join', { code: clean, displayName: me?.displayName });
+    sock.emit('room:join', {
+      code: clean,
+      displayName: me?.displayName || (guestSessionId ? `Guest ${guestSessionId.slice(0, 4).toUpperCase()}` : undefined),
+    });
   };
 
   const leaveRoom = () => {
     socketRef.current?.emit('room:leave');
+    roomCodeRef.current = '';
     setRoom(null);
     setActiveGameId(null);
     void loadMeta(null);
@@ -386,6 +454,11 @@ export default function GamesArcadePage() {
     ensureSocket().emit('room:chat', { code: room.code, text: text.trim() });
     setChatDraft('');
   };
+
+  const guestDisplayName = guestSessionId ? `Guest ${guestSessionId.slice(0, 4).toUpperCase()}` : 'Guest Player';
+  const guestUsername = guestSessionId ? `guest_${guestSessionId.slice(0, 12)}` : 'guest';
+  const myDisplayName = me?.displayName || guestDisplayName;
+  const myUsername = me?.username || guestUsername;
 
   const handleGameEnd = (score: number, won: boolean, summary: string) => {
     if (!activeGameId) return;
@@ -402,21 +475,59 @@ export default function GamesArcadePage() {
         score,
         won,
         mode: room ? room.mode : 'solo',
-        username: me?.username || 'guest',
-        displayName: me?.displayName || 'Guest Player',
+        username: myUsername,
+        displayName: myDisplayName,
       }),
     })
       .then(() => loadMeta(activeGameId))
       .catch(() => {});
   };
 
-  const myPlayer = room?.players.find((p) => p.socketId === socketRef.current?.id || (me?.id && p.userId === me.id));
+  const guestUserId = guestSessionId ? `guest_${guestSessionId}` : '';
+  const myPlayer = room?.players.find(
+    (p) =>
+      p.socketId === socketRef.current?.id ||
+      (me?.id && p.userId === me.id) ||
+      (guestUserId && p.userId === guestUserId),
+  );
   const activeGameMeta = catalog.find((g) => g.id === activeGameId);
+  const canStartRoom = Boolean(
+    room && myPlayer?.isHost && room.players.length >= (room.minPlayers ?? 2),
+  );
 
   const renderActiveGame = () => {
     if (!activeGameId) return null;
+    if (room && room.status === 'WAITING') {
+      const minimum = room.minPlayers ?? 2;
+      return (
+        <div className="flex w-full max-w-[520px] flex-col items-center gap-3 rounded-2xl border border-line bg-surface-2/60 px-6 py-10 text-center">
+          <p className="text-lg font-black text-fg">Waiting for players</p>
+          <p className="text-xs text-muted">
+            Share code <span className="font-mono font-black text-accent">{room.code}</span> ·{' '}
+            {room.players.length}/{minimum} seated
+            {room.mode === '2v2' ? ' · Ludo 2v2 needs exactly 4 players' : ''}
+          </p>
+          {myPlayer?.isHost ? (
+            <Button
+              variant="primary"
+              className="rounded-full px-7 py-2.5 text-sm font-black"
+              disabled={!canStartRoom}
+              onClick={() => ensureSocket().emit('room:start', { code: room.code })}
+            >
+              Start Match
+            </Button>
+          ) : (
+            <span className="rounded-full bg-white/10 px-4 py-2 text-xs font-bold text-white/80">
+              Waiting for host to start...
+            </span>
+          )}
+        </div>
+      );
+    }
     const commonProps = {
       multiplayer: Boolean(room),
+      isHost: Boolean(myPlayer?.isHost),
+      started: room ? room.status !== 'WAITING' : true,
       mySeat: myPlayer?.seat ?? 0,
       myTeam: myPlayer?.team ?? ('ALPHA' as const),
       is2v2: playMode === '2v2' || room?.mode === '2v2',
@@ -562,12 +673,26 @@ export default function GamesArcadePage() {
                       Join
                     </Button>
                   </div>
-                  <Button size="sm" variant="secondary" leftIcon="friends" className="rounded-full" onClick={() => createMultiplayerRoom(activeGameId, '1v1')}>
-                    1v1 Room
-                  </Button>
-                  <Button size="sm" variant="primary" leftIcon="communities" className="rounded-full" onClick={() => createMultiplayerRoom(activeGameId, '2v2')}>
-                    Team Room
-                  </Button>
+                  {activeGameMeta.supportsTeams ? (
+                    <>
+                      <Button size="sm" variant="secondary" leftIcon="friends" className="rounded-full" onClick={() => createMultiplayerRoom(activeGameId, '1v1')}>
+                        1v1 Room
+                      </Button>
+                      <Button size="sm" variant="primary" leftIcon="communities" className="rounded-full" onClick={() => createMultiplayerRoom(activeGameId, '2v2')}>
+                        Team Room
+                      </Button>
+                    </>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      leftIcon={activeGameMeta.maxPlayers > 2 ? 'communities' : 'friends'}
+                      className="rounded-full"
+                      onClick={() => createMultiplayerRoom(activeGameId, activeGameMeta.maxPlayers > 2 ? 'party' : '1v1')}
+                    >
+                      {activeGameMeta.maxPlayers > 2 ? 'Score Race Room' : '1v1 Room'}
+                    </Button>
+                  )}
                 </div>
               )}
             </div>
@@ -591,18 +716,22 @@ export default function GamesArcadePage() {
                       Players ({room.players.length}/{room.maxPlayers})
                     </h3>
                     <div className="flex gap-1">
-                      <button
-                        onClick={() => ensureSocket().emit('room:team', { code: room.code, team: 'ALPHA' })}
-                        className="rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-bold text-primary"
-                      >
-                        Join Alpha
-                      </button>
-                      <button
-                        onClick={() => ensureSocket().emit('room:team', { code: room.code, team: 'BRAVO' })}
-                        className="rounded-full bg-accent/15 px-2 py-0.5 text-[10px] font-bold text-accent"
-                      >
-                        Join Bravo
-                      </button>
+                      {activeGameMeta.supportsTeams && room.mode === '2v2' && (
+                        <>
+                          <button
+                            onClick={() => ensureSocket().emit('room:team', { code: room.code, team: 'ALPHA' })}
+                            className="rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-bold text-primary"
+                          >
+                            Join Alpha
+                          </button>
+                          <button
+                            onClick={() => ensureSocket().emit('room:team', { code: room.code, team: 'BRAVO' })}
+                            className="rounded-full bg-accent/15 px-2 py-0.5 text-[10px] font-bold text-accent"
+                          >
+                            Join Bravo
+                          </button>
+                        </>
+                      )}
                     </div>
                   </div>
                   <div className="space-y-1.5">
@@ -754,9 +883,9 @@ export default function GamesArcadePage() {
                     size="sm"
                     variant="secondary"
                     className="h-8 flex-1 rounded-full text-xs"
-                    onClick={() => createMultiplayerRoom(g.id, '2v2')}
+                    onClick={() => createMultiplayerRoom(g.id, g.supportsTeams ? '2v2' : g.maxPlayers > 2 ? 'party' : '1v1')}
                   >
-                    Team Code
+                    {g.supportsTeams ? 'Team Code' : g.maxPlayers > 2 ? 'Race Room' : '1v1 Room'}
                   </Button>
                 </div>
               </div>

@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:math';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:socket_io_client/socket_io_client.dart' as io;
 import '../../core/config/app_config.dart';
 import '../../core/network/token_store.dart';
@@ -195,7 +197,7 @@ class _GamesHubScreenState extends State<GamesHubScreen> {
                       Icon(XhareIcons.trophy, size: 16, color: XhareColors.warning),
                       SizedBox(width: 6),
                       Text(
-                        'PLAY SOLO, 1V1 OR 2V2 TEAMS · TEXT CHAT ONLY',
+                        'PLAY SOLO · 1V1 · LIVE SCORE RACES · TEXT CHAT ONLY',
                         style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w900, color: XhareColors.accent),
                       ),
                     ],
@@ -404,10 +406,41 @@ class _GameArenaScreenState extends State<GameArenaScreen> {
   String? _overrideGameId;
   String? _overrideGameTitle;
   VoidCallback? _pendingSocketAction;
+  String _sessionId = '';
 
   String get _gameId => _overrideGameId ?? (widget.game['id'] ?? 'ludo').toString();
   String get _gameTitle => _overrideGameTitle ?? (widget.game['name'] ?? widget.game['title'] ?? 'XHARE Game').toString();
-  bool get _teamSupported => true;
+  bool get _teamSupported => _gameId == 'ludo';
+  bool get _scoreRace => const {'snake', '2048', 'memory', 'racing'}.contains(_gameId);
+  bool get _roomWaiting => _room != null && (_room!['status'] ?? 'WAITING').toString() == 'WAITING';
+  bool get _roomStarted => !_roomWaiting;
+  int get _roomMinPlayers {
+    final minPlayers = (_room?['minPlayers'] as num?)?.toInt();
+    return minPlayers ?? (_teamMode ? 4 : 2);
+  }
+
+  bool get _isHost {
+    final room = _room;
+    if (room == null) return false;
+    final players = room['players'] is List ? room['players'] as List : const [];
+    final meId = mounted ? XhareStateScope.of(context).me?.id : null;
+    for (final p in players) {
+      if (p is! Map) continue;
+      if (p['socketId'] == _mySocketId || (meId != null && p['userId'] == meId)) {
+        return p['isHost'] == true;
+      }
+    }
+    return false;
+  }
+
+  String get _guestDisplayName => _sessionId.isEmpty
+      ? 'Guest Player'
+      : 'Guest ${_sessionId.substring(0, min(4, _sessionId.length)).toUpperCase()}';
+
+  String _preferredMode({bool? asTeam}) {
+    if ((asTeam ?? _teamMode) && _teamSupported) return '2v2';
+    return _scoreRace ? 'party' : '1v1';
+  }
 
   void _runWithSocket(VoidCallback action) {
     if (_socket != null && _socket!.connected) {
@@ -425,7 +458,7 @@ class _GameArenaScreenState extends State<GameArenaScreen> {
 
   void _createRoom({bool? asTeam}) {
     final me = XhareStateScope.of(context).me;
-    final useTeam = asTeam ?? _teamMode;
+    final useTeam = (asTeam ?? _teamMode) && _teamSupported;
     setState(() {
       _teamMode = useTeam;
       _multiplayerMode = true;
@@ -433,9 +466,9 @@ class _GameArenaScreenState extends State<GameArenaScreen> {
     _runWithSocket(() {
       _socket!.emit('room:create', {
         'gameId': _gameId,
-        'mode': useTeam ? '2v2' : '1v1',
+        'mode': _preferredMode(asTeam: asTeam),
         'isPublic': true,
-        'displayName': me?.displayName ?? 'Player',
+        'displayName': me?.displayName ?? _guestDisplayName,
       });
     });
   }
@@ -447,8 +480,30 @@ class _GameArenaScreenState extends State<GameArenaScreen> {
     if (widget.initialRoomCode != null) {
       _joinCodeCtrl.text = widget.initialRoomCode!;
     }
-    _loadLeaderboard();
-    _connectSocket();
+    _bootstrap();
+  }
+
+  Future<void> _bootstrap() async {
+    await _loadSession();
+    await _loadLeaderboard();
+    await _connectSocket();
+  }
+
+  Future<void> _loadSession() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      var sid = prefs.getString('xhare_guest_session') ?? '';
+      if (sid.isEmpty) {
+        sid = '${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}'
+            '${Random().nextInt(0xFFFFFF).toRadixString(36)}';
+        await prefs.setString('xhare_guest_session', sid);
+      }
+      if (mounted) setState(() => _sessionId = sid);
+    } catch (_) {
+      if (mounted) {
+        setState(() => _sessionId = DateTime.now().millisecondsSinceEpoch.toRadixString(36));
+      }
+    }
   }
 
   @override
@@ -480,7 +535,9 @@ class _GameArenaScreenState extends State<GameArenaScreen> {
           .setAuth({
             if (token != null && token.isNotEmpty) 'token': token,
             if (me != null) 'displayName': me.displayName,
+            if (me == null && _sessionId.isNotEmpty) 'displayName': _guestDisplayName,
             if (me != null) 'username': me.username,
+            if (_sessionId.isNotEmpty) 'sessionId': _sessionId,
           })
           .build(),
     );
@@ -495,6 +552,11 @@ class _GameArenaScreenState extends State<GameArenaScreen> {
       _pendingSocketAction = null;
       if (pending != null) {
         pending();
+      } else if (_room != null) {
+        final code = (_room!['code'] ?? '').toString();
+        if (code.isNotEmpty) {
+          sock.emit('room:rejoin', {'code': code, 'sessionId': _sessionId});
+        }
       } else if (widget.initialRoomCode != null && widget.initialRoomCode!.isNotEmpty) {
         _joinRoom(widget.initialRoomCode!);
       }
@@ -508,6 +570,7 @@ class _GameArenaScreenState extends State<GameArenaScreen> {
       if (!mounted || data is! Map) return;
       final rm = Map<String, dynamic>.from(data);
       final rGameId = (rm['gameId'] ?? '').toString();
+      final previousOverride = _overrideGameId;
       setState(() {
         _room = rm;
         _multiplayerMode = true;
@@ -534,15 +597,15 @@ class _GameArenaScreenState extends State<GameArenaScreen> {
           _chat = (rm['chat'] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
         }
       });
+      if (_overrideGameId != previousOverride) {
+        unawaited(_loadLeaderboard());
+      }
     }
 
     sock.on('room:joined', applyRoomPayload);
     sock.on('room:update', applyRoomPayload);
 
-    sock.on('room:state', (data) {
-      if (!mounted || data is! Map) return;
-      setState(() => _remoteState = Map<String, dynamic>.from(data));
-    });
+    sock.on('room:started', applyRoomPayload);
 
     sock.on('room:chat', (msg) {
       if (!mounted || msg is! Map) return;
@@ -567,8 +630,8 @@ class _GameArenaScreenState extends State<GameArenaScreen> {
     _runWithSocket(() {
       _socket!.emit('room:quickmatch', {
         'gameId': _gameId,
-        'mode': _teamMode ? '2v2' : '1v1',
-        'displayName': me?.displayName ?? 'Player',
+        'mode': _preferredMode(),
+        'displayName': me?.displayName ?? _guestDisplayName,
       });
     });
   }
@@ -584,8 +647,8 @@ class _GameArenaScreenState extends State<GameArenaScreen> {
     _runWithSocket(() {
       _socket!.emit('room:join', {
         'code': clean,
-        'displayName': me?.displayName ?? 'Player',
-        'username': me?.username ?? 'player',
+        'displayName': me?.displayName ?? _guestDisplayName,
+        'username': me?.username ?? 'guest',
       });
     });
   }
@@ -599,7 +662,16 @@ class _GameArenaScreenState extends State<GameArenaScreen> {
       _remoteState = null;
       _chat.clear();
       _multiplayerMode = false;
+      _teamMode = false;
+      _overrideGameId = null;
+      _overrideGameTitle = null;
     });
+    unawaited(_loadLeaderboard());
+  }
+
+  void _startRoom() {
+    if (_room == null || !_isHost) return;
+    _socket?.emit('room:start', {'code': _room!['code']});
   }
 
   void _sendChat(String text) {
@@ -814,26 +886,42 @@ class _GameArenaScreenState extends State<GameArenaScreen> {
                         const SizedBox(height: 6),
                         Row(
                           children: [
-                            Expanded(
-                              child: FilledButton.icon(
-                                style: FilledButton.styleFrom(
-                                  backgroundColor: XhareColors.primary,
-                                  padding: const EdgeInsets.symmetric(vertical: 10),
+                            if (_teamSupported) ...[
+                              Expanded(
+                                child: FilledButton.icon(
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: XhareColors.primary,
+                                    padding: const EdgeInsets.symmetric(vertical: 10),
+                                  ),
+                                  onPressed: () => _createRoom(asTeam: true),
+                                  icon: const Icon(XhareIcons.users, size: 15),
+                                  label: const Text('Create Team', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5)),
                                 ),
-                                onPressed: () => _createRoom(asTeam: true),
-                                icon: const Icon(XhareIcons.users, size: 15),
-                                label: const Text('Create Team', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5)),
                               ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: OutlinedButton.icon(
-                                style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 10)),
-                                onPressed: () => _createRoom(asTeam: false),
-                                icon: const Icon(XhareIcons.gamepad, size: 15),
-                                label: const Text('Create 1v1', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5)),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 10)),
+                                  onPressed: () => _createRoom(asTeam: false),
+                                  icon: const Icon(XhareIcons.gamepad, size: 15),
+                                  label: const Text('Create 1v1', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5)),
+                                ),
                               ),
-                            ),
+                            ] else
+                              Expanded(
+                                child: FilledButton.icon(
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: XhareColors.primary,
+                                    padding: const EdgeInsets.symmetric(vertical: 10),
+                                  ),
+                                  onPressed: () => _createRoom(asTeam: false),
+                                  icon: Icon(_scoreRace ? XhareIcons.bolt : XhareIcons.gamepad, size: 15),
+                                  label: Text(
+                                    _scoreRace ? 'Create Score Race' : 'Create 1v1',
+                                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5),
+                                  ),
+                                ),
+                              ),
                             const SizedBox(width: 8),
                             IconButton.outlined(
                               tooltip: 'Quick Match',
@@ -951,7 +1039,28 @@ class _GameArenaScreenState extends State<GameArenaScreen> {
                             );
                           }).toList(),
                         ),
-                        if (_teamSupported) ...[
+                        if (_roomWaiting) ...[
+                          const SizedBox(height: 10),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  'Seated: ${players.length}/$_roomMinPlayers'
+                                  '${_room?['mode'] == '2v2' ? ' · 2v2 needs 4' : ''}',
+                                  style: const TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted),
+                                ),
+                              ),
+                              if (_isHost)
+                                FilledButton(
+                                  onPressed: players.length >= _roomMinPlayers ? _startRoom : null,
+                                  child: const Text('Start Match', style: TextStyle(fontWeight: FontWeight.w800)),
+                                )
+                              else
+                                const Text('Waiting for host...', style: TextStyle(fontSize: 11.5, color: XhareColors.warning)),
+                            ],
+                          ),
+                        ],
+                        if (_teamSupported && _room?['mode'] == '2v2') ...[
                           const SizedBox(height: 8),
                           Row(
                             children: [
@@ -1052,10 +1161,35 @@ class _GameArenaScreenState extends State<GameArenaScreen> {
             ),
 
           // Main Native 60fps Game Canvas
-          XhareGameCanvas(
+          if (_roomWaiting)
+            Container(
+              padding: const EdgeInsets.symmetric(vertical: 38, horizontal: 18),
+              decoration: BoxDecoration(
+                color: const Color(0xFF101018),
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: XhareColors.darkBorder),
+              ),
+              child: Column(
+                children: [
+                  const Icon(XhareIcons.trophy, size: 34, color: XhareColors.warning),
+                  const SizedBox(height: 10),
+                  const Text('Waiting for the match to start', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900)),
+                  const SizedBox(height: 6),
+                  Text(
+                    _isHost ? 'Press Start Match when enough players are seated.' : 'The host will start the match shortly.',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontSize: 12, color: XhareColors.darkTextMuted),
+                  ),
+                ],
+              ),
+            )
+          else
+            XhareGameCanvas(
             gameId: _gameId,
             isMultiplayer: _room != null,
             teamMode: _teamMode,
+            isHost: _isHost,
+            started: _roomStarted,
             myPlayerIndex: _myPlayerIndex(),
             roomSeats: players.map((p) => (p['seat'] as num?)?.toInt() ?? 0).toList(),
             playerNames: players.map((p) => (p['displayName'] ?? 'Player').toString()).toList(),
@@ -1065,9 +1199,9 @@ class _GameArenaScreenState extends State<GameArenaScreen> {
                 _socket?.emit('room:score', {'code': _room!['code'], 'score': score});
               }
             },
-            onPushState: (state) {
+            onPushState: (payload) {
               if (_room != null) {
-                _socket?.emit('room:state', {'code': _room!['code'], 'state': state});
+                _socket?.emit('room:state', {'code': _room!['code'], ...payload});
               }
             },
             onFinish: (score, won) {
@@ -1078,7 +1212,7 @@ class _GameArenaScreenState extends State<GameArenaScreen> {
                   score: score,
                   won: won,
                   mode: _room != null ? (_teamMode ? 'team' : 'multiplayer') : 'solo',
-                  playerName: me?.displayName,
+                  playerName: me?.displayName ?? _guestDisplayName,
                 ),
               );
               _loadLeaderboard();

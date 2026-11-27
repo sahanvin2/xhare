@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/network/api_client.dart';
 import '../../core/theme/xhare_icons.dart';
 import '../../core/theme/xhare_theme.dart';
+import '../../l10n/app_strings.dart';
 import '../../models/xhare_models.dart';
 import '../../services/xhare_repository.dart';
 import '../../state/app_state.dart';
@@ -12,8 +13,10 @@ import '../admin/admin_console_screen.dart';
 import '../posts/post_detail_screen.dart';
 import '../studio/studio_screen.dart';
 import '../videos/video_watch_screen.dart';
+import 'content_preferences_screen.dart';
 import 'help_wallet_screens.dart';
 import 'notifications_screen.dart';
+import 'public_profile_screen.dart';
 import 'settings_activity_screen.dart';
 
 /// User Profile screen matching Web Image 11 & 12:
@@ -97,12 +100,12 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlg) => AlertDialog(
-          backgroundColor: const Color(0xFF141418),
+          backgroundColor: context.palette.surface1,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-            side: const BorderSide(color: XhareColors.darkBorder),
+            borderRadius: BorderRadius.circular(22),
+            side: BorderSide(color: context.palette.border),
           ),
-          title: const Text('Create Playlist', style: TextStyle(fontWeight: FontWeight.w800)),
+          title: Text(context.l10n.t('profile.createPlaylist'), style: const TextStyle(fontWeight: FontWeight.w800)),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -112,7 +115,7 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
             ],
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancel')),
+            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: Text(context.l10n.t('common.cancel'))),
             FilledButton(
               onPressed: busy
                   ? null
@@ -133,7 +136,7 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                       }
                     },
               style: FilledButton.styleFrom(backgroundColor: XhareColors.primary),
-              child: const Text('Create'),
+              child: Text(context.l10n.t('common.create')),
             ),
           ],
         ),
@@ -152,15 +155,15 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
         constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.85),
         padding: const EdgeInsets.fromLTRB(18, 12, 18, 22),
         decoration: BoxDecoration(
-          color: const Color(0xFF111116),
+          color: context.palette.surface1,
           borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-          border: Border.all(color: XhareColors.darkBorder),
+          border: Border.all(color: context.palette.border),
         ),
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Container(width: 40, height: 4, margin: const EdgeInsets.only(bottom: 12), decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(99))),
+              Container(width: 40, height: 4, margin: const EdgeInsets.only(bottom: 12), decoration: BoxDecoration(color: context.palette.border, borderRadius: BorderRadius.circular(99))),
               Row(
                 children: [
                   XhareAvatar(imageUrl: me.avatarUrl, name: me.displayName, radius: 18),
@@ -170,17 +173,41 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(me.displayName, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
-                        Text('@${me.username}', style: const TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted)),
+                        Text('@${me.username}', style: TextStyle(fontSize: 11.5, color: context.palette.textMuted)),
                       ],
                     ),
                   ),
                   IconButton(icon: const Icon(XhareIcons.cross, size: 16), onPressed: () => Navigator.of(ctx).pop()),
                 ],
               ),
-              const Divider(height: 20, color: Color(0xFF1F1F28)),
+              Divider(height: 20, color: context.palette.border),
+              _MenuRow(
+                icon: XhareIcons.user,
+                title: context.l10n.t('menu.viewProfile'),
+                subtitle: 'See how your profile looks to everyone else',
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => PublicProfileScreen(
+                        usernameOrId: me.username,
+                        initialAuthor: XhareAuthor(
+                          id: me.id,
+                          username: me.username,
+                          displayName: me.displayName,
+                          avatarUrl: me.avatarUrl,
+                          verified: me.verified,
+                          followerCount: me.followerCount,
+                          following: me.isFollowing,
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
               _MenuRow(
                 icon: XhareIcons.chart,
-                title: 'Creator Studio',
+                title: context.l10n.t('menu.creatorStudio'),
                 subtitle: 'Analytics, Content & Schedule Planner',
                 onTap: () {
                   Navigator.of(ctx).pop();
@@ -189,7 +216,7 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
               ),
               _MenuRow(
                 icon: XhareIcons.wallet,
-                title: 'Wallet & Coins',
+                title: context.l10n.t('menu.wallet'),
                 subtitle: 'Creator tips, coin balance & payouts',
                 onTap: () {
                   Navigator.of(ctx).pop();
@@ -200,17 +227,17 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                 _MenuRow(
                   icon: XhareIcons.shieldCheck,
                   iconColor: XhareColors.warning,
-                  title: 'Admin Console',
+                  title: context.l10n.t('menu.adminConsole'),
                   subtitle: 'Platform Trust & Safety operations',
                   onTap: () {
                     Navigator.of(ctx).pop();
                     Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AdminConsoleScreen()));
                   },
                 ),
-              const Divider(height: 16, color: Color(0xFF1F1F28)),
+              Divider(height: 16, color: context.palette.border),
               _MenuRow(
                 icon: XhareIcons.settings,
-                title: 'Settings & Privacy',
+                title: context.l10n.t('menu.settingsPrivacy'),
                 subtitle: 'Account details, 2FA, security & activity',
                 onTap: () {
                   Navigator.of(ctx).pop();
@@ -218,8 +245,19 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                 },
               ),
               _MenuRow(
+                icon: XhareIcons.globe,
+                title: context.l10n.t('menu.language'),
+                subtitle: "${state.strings.t('settings.appLanguage')} · ${appLanguages.firstWhere((language) => language.code == state.languageCode).nativeLabel}",
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ContentPreferencesScreen()));
+                },
+              ),
+              _MenuRow(
                 icon: XhareIcons.bell,
-                title: state.unreadNotifications > 0 ? 'Notifications (${state.unreadNotifications})' : 'Notifications Inbox',
+                title: state.unreadNotifications > 0
+                    ? context.l10n.t('menu.notificationsWithCount', args: {'count': state.unreadNotifications})
+                    : context.l10n.t('menu.notificationsInbox'),
                 subtitle: 'Likes, comments, follows & alerts',
                 onTap: () {
                   Navigator.of(ctx).pop();
@@ -228,7 +266,7 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
               ),
               _MenuRow(
                 icon: state.isDark ? XhareIcons.sun : XhareIcons.moon,
-                title: state.isDark ? 'Light mode' : 'Dark mode',
+                title: context.l10n.t(state.isDark ? 'menu.lightMode' : 'menu.darkMode'),
                 subtitle: 'Switch appearance',
                 onTap: () {
                   Navigator.of(ctx).pop();
@@ -237,20 +275,20 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
               ),
               _MenuRow(
                 icon: XhareIcons.interrogation,
-                title: 'Help & Support',
+                title: context.l10n.t('menu.helpSupport'),
                 subtitle: 'Community Guidelines & FAQs',
                 onTap: () {
                   Navigator.of(ctx).pop();
                   Navigator.of(context).push(MaterialPageRoute(builder: (_) => const HelpCenterScreen()));
                 },
               ),
-              const Divider(height: 16, color: Color(0xFF1F1F28)),
+              Divider(height: 16, color: context.palette.border),
               _MenuRow(
                 icon: XhareIcons.logout,
                 iconColor: XhareColors.danger,
                 titleColor: XhareColors.danger,
-                title: 'Log out',
-                subtitle: 'Sign out of @${me.username}',
+                title: context.l10n.t('menu.logout'),
+                subtitle: context.l10n.t('menu.logoutSub', args: {'username': me.username}),
                 onTap: () {
                   Navigator.of(ctx).pop();
                   state.logout();
@@ -309,24 +347,24 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
             constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.90),
             padding: EdgeInsets.fromLTRB(18, 12, 18, 20 + inset),
             decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.surface,
+              color: context.palette.surface1,
               borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-              border: Border.all(color: XhareColors.darkBorder),
+              border: Border.all(color: context.palette.border),
             ),
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Center(child: Container(width: 40, height: 4, margin: const EdgeInsets.only(bottom: 10), decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(99)))),
+                  Center(child: Container(width: 40, height: 4, margin: const EdgeInsets.only(bottom: 10), decoration: BoxDecoration(color: context.palette.border, borderRadius: BorderRadius.circular(99)))),
                   Row(
                     children: [
-                      const Expanded(
+                      Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('Edit profile', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
-                            Text('Update your banner, photo, bio, links and demographics.', style: TextStyle(fontSize: 12, color: XhareColors.darkTextMuted)),
+                            Text(context.l10n.t('profile.editProfile'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+                            Text('Update your banner, photo, bio, links and demographics.', style: TextStyle(fontSize: 12, color: context.palette.textMuted)),
                           ],
                         ),
                       ),
@@ -336,10 +374,10 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                       ),
                     ],
                   ),
-                  const Divider(height: 18, color: Color(0xFF1F1F28)),
+                  Divider(height: 18, color: context.palette.border),
 
                   // PROFILE BANNER
-                  const Text('PROFILE BANNER', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: XhareColors.darkTextMuted, letterSpacing: 0.5)),
+                  Text('PROFILE BANNER', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: context.palette.textMuted, letterSpacing: 0.5)),
                   const SizedBox(height: 8),
                   InkWell(
                     onTap: () async {
@@ -355,9 +393,9 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                       height: 86,
                       width: double.infinity,
                       decoration: BoxDecoration(
-                        color: const Color(0xFF0E0E14),
+                        color: context.palette.surface2,
                         borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: XhareColors.darkBorder),
+                        border: Border.all(color: context.palette.border),
                       ),
                       clipBehavior: Clip.antiAlias,
                       child: newBannerDataUri != null || (selectedBannerPreset.isNotEmpty && !selectedBannerPreset.startsWith('assets/'))
@@ -397,8 +435,8 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                           newBannerDataUri = '';
                           selectedBannerPreset = '';
                         }),
-                        icon: const Icon(XhareIcons.refresh, size: 13, color: XhareColors.darkTextMuted),
-                        label: const Text('Reset banner', style: TextStyle(fontSize: 11, color: XhareColors.darkTextMuted)),
+                        icon: Icon(XhareIcons.refresh, size: 13, color: context.palette.textMuted),
+                        label: Text('Reset banner', style: TextStyle(fontSize: 11, color: context.palette.textMuted)),
                       ),
                     ],
                   ),
@@ -431,12 +469,12 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                             newAvatarDataUri = '';
                             selectedAvatarPreset = '';
                           }),
-                          child: const Text('Reset photo', style: TextStyle(color: XhareColors.darkTextMuted, fontWeight: FontWeight.w700, fontSize: 12)),
+                          child: Text('Reset photo', style: TextStyle(color: context.palette.textMuted, fontWeight: FontWeight.w700, fontSize: 12)),
                         ),
                         Row(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            const Text('Or pick preset: ', style: TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted)),
+                            Text('Or pick preset: ', style: TextStyle(fontSize: 11.5, color: context.palette.textMuted)),
                             for (final url in avatarPresets)
                               Padding(
                                 padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -450,10 +488,10 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                                     width: 28,
                                     height: 28,
                                     decoration: BoxDecoration(
-                                      color: url.contains('logo-dark') ? const Color(0xFF14141C) : Colors.white,
+                                      color: url.contains('logo-dark') ? context.palette.surface3 : Colors.white,
                                       shape: BoxShape.circle,
                                       border: Border.all(
-                                        color: selectedAvatarPreset == url ? XhareColors.primary : XhareColors.darkBorder,
+                                        color: selectedAvatarPreset == url ? context.palette.primary : context.palette.border,
                                         width: 2,
                                       ),
                                     ),
@@ -509,7 +547,7 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                       decoration: const InputDecoration(labelText: 'Date of birth', isDense: true),
                       child: Row(
                         children: [
-                          const Icon(XhareIcons.cake, size: 15, color: XhareColors.accent),
+                          Icon(XhareIcons.cake, size: 15, color: context.palette.accentInk),
                           const SizedBox(width: 8),
                           Text(fmtDob()),
                         ],
@@ -517,13 +555,17 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                     ),
                   ),
                   const SizedBox(height: 6),
-                  const Text(
+                  Text(
                     'Used for age safety & anonymous creator audience insights',
-                    style: TextStyle(fontSize: 10.5, color: XhareColors.darkTextMuted),
+                    style: TextStyle(fontSize: 10.5, color: context.palette.textMuted),
                   ),
                   const SizedBox(height: 10),
                   DropdownButtonFormField<String>(
                     initialValue: gender,
+                    borderRadius: BorderRadius.circular(16),
+                    dropdownColor: context.palette.menuBg,
+                    style: TextStyle(color: context.palette.menuText, fontSize: 13.5, fontWeight: FontWeight.w600),
+                    iconEnabledColor: context.palette.textMuted,
                     decoration: const InputDecoration(labelText: 'Gender', isDense: true),
                     items: const [
                       DropdownMenuItem(value: 'MALE', child: Text('Male')),
@@ -549,11 +591,11 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                           Navigator.of(ctx).pop();
                           Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SettingsActivityScreen(initialTab: 1)));
                         },
-                        icon: const Icon(XhareIcons.settings, size: 13, color: XhareColors.darkTextMuted),
-                        label: const Text('Advanced settings', style: TextStyle(fontSize: 12, color: XhareColors.darkTextMuted, decoration: TextDecoration.underline)),
+                        icon: Icon(XhareIcons.settings, size: 13, color: context.palette.textMuted),
+                        label: Text('Advanced settings', style: TextStyle(fontSize: 12, color: context.palette.textMuted, decoration: TextDecoration.underline)),
                       ),
                       const Spacer(),
-                      TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancel')),
+                      TextButton(onPressed: () => Navigator.of(ctx).pop(), child: Text(context.l10n.t('common.cancel'))),
                       const SizedBox(width: 6),
                       FilledButton(
                         onPressed: saving
@@ -586,7 +628,7 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                         style: FilledButton.styleFrom(backgroundColor: XhareColors.primary, shape: const StadiumBorder(), padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11)),
                         child: saving
                             ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                            : const Text('Save changes', style: TextStyle(fontWeight: FontWeight.w800)),
+                            : Text(context.l10n.t('common.saveChanges'), style: const TextStyle(fontWeight: FontWeight.w800)),
                       ),
                     ],
                   ),
@@ -619,14 +661,14 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
       builder: (ctx) => Container(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
         decoration: BoxDecoration(
-          color: const Color(0xFF111116),
+          color: context.palette.surface1,
           borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-          border: Border.all(color: XhareColors.darkBorder),
+          border: Border.all(color: context.palette.border),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Container(width: 40, height: 4, margin: const EdgeInsets.only(bottom: 12), decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(99))),
+            Container(width: 40, height: 4, margin: const EdgeInsets.only(bottom: 12), decoration: BoxDecoration(color: context.palette.border, borderRadius: BorderRadius.circular(99))),
             _MenuRow(
               icon: XhareIcons.thumbtack,
               title: _isPinned(video) ? 'Unpin from profile' : 'Pin to profile',
@@ -691,7 +733,7 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
-          child: Text(emptyMsg, style: const TextStyle(color: XhareColors.darkTextMuted)),
+          child: Text(emptyMsg, style: TextStyle(color: context.palette.textMuted)),
         ),
       );
     }
@@ -747,11 +789,11 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(icon, size: 15, color: XhareColors.accent),
+            Icon(icon, size: 15, color: context.palette.accentInk),
             const SizedBox(width: 10),
             SizedBox(
               width: 92,
-              child: Text(label, style: const TextStyle(fontSize: 12, color: XhareColors.darkTextMuted, fontWeight: FontWeight.w700)),
+              child: Text(label, style: TextStyle(fontSize: 12, color: context.palette.textMuted, fontWeight: FontWeight.w700)),
             ),
             Expanded(
               child: Text(value, style: const TextStyle(fontSize: 12.5, height: 1.35)),
@@ -767,72 +809,74 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
         Container(
           padding: const EdgeInsets.symmetric(vertical: 6),
           decoration: BoxDecoration(
-            color: const Color(0xFF111116),
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: const Color(0xFF23232D)),
+            color: context.palette.surface1,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: context.palette.border),
+            boxShadow: [BoxShadow(color: context.palette.shadow, blurRadius: 10, offset: const Offset(0, 4))],
           ),
           child: Column(
             children: [
               if (me.createdAt.isNotEmpty) ...[
                 infoRow(XhareIcons.cake, 'Joined', _formatJoined(me.createdAt)),
-                const Divider(height: 1, color: Color(0xFF1F1F28)),
+                Divider(height: 1, color: context.palette.border),
               ],
               if (me.bio.isNotEmpty) ...[
                 infoRow(XhareIcons.info, 'Bio', me.bio),
-                const Divider(height: 1, color: Color(0xFF1F1F28)),
+                Divider(height: 1, color: context.palette.border),
               ],
               if (me.location.isNotEmpty) ...[
                 infoRow(XhareIcons.globe, 'Location', me.location),
-                const Divider(height: 1, color: Color(0xFF1F1F28)),
+                Divider(height: 1, color: context.palette.border),
               ],
               if (me.websiteUrl.isNotEmpty) ...[
                 infoRow(XhareIcons.link, 'Website', me.websiteUrl),
-                const Divider(height: 1, color: Color(0xFF1F1F28)),
+                Divider(height: 1, color: context.palette.border),
               ],
               if (me.occupation.isNotEmpty) ...[
                 infoRow(XhareIcons.user, 'Occupation', me.occupation),
-                const Divider(height: 1, color: Color(0xFF1F1F28)),
+                Divider(height: 1, color: context.palette.border),
               ],
               infoRow(XhareIcons.badgeCheck, 'Account', me.verified ? 'Verified creator' : 'Standard account'),
             ],
           ),
         ),
         const SizedBox(height: 16),
-        const Text('TOTALS', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: XhareColors.darkTextMuted, letterSpacing: 0.6)),
+        Text('TOTALS', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: context.palette.textMuted, letterSpacing: 0.6)),
         const SizedBox(height: 8),
         Wrap(
           spacing: 8,
           runSpacing: 8,
           children: [
-            _MiniPill(count: formatCompactCount(me.followerCount), label: 'Followers'),
-            _MiniPill(count: formatCompactCount(me.followingCount), label: 'Following'),
-            _MiniPill(count: formatCompactCount(_totalViews), label: 'Views'),
-            _MiniPill(count: formatCompactCount(me.likeCount > 0 ? me.likeCount : _totalLikes), label: 'Likes'),
-            _MiniPill(count: formatCompactCount(me.videoCount > 0 ? me.videoCount : _videos.length), label: 'Videos'),
+            _MiniPill(count: formatCompactCount(me.followerCount), label: context.l10n.t('profile.followers')),
+            _MiniPill(count: formatCompactCount(me.followingCount), label: context.l10n.t('profile.following')),
+            _MiniPill(count: formatCompactCount(_totalViews), label: context.l10n.t('profile.views')),
+            _MiniPill(count: formatCompactCount(me.likeCount > 0 ? me.likeCount : _totalLikes), label: context.l10n.t('profile.likes')),
+            _MiniPill(count: formatCompactCount(me.videoCount > 0 ? me.videoCount : _videos.length), label: context.l10n.t('tab.videos')),
           ],
         ),
         const SizedBox(height: 16),
-        const Text('CONTENT', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: XhareColors.darkTextMuted, letterSpacing: 0.6)),
+        Text('CONTENT', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: context.palette.textMuted, letterSpacing: 0.6)),
         const SizedBox(height: 8),
         Container(
           padding: const EdgeInsets.symmetric(vertical: 6),
           decoration: BoxDecoration(
-            color: const Color(0xFF111116),
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: const Color(0xFF23232D)),
+            color: context.palette.surface1,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: context.palette.border),
+            boxShadow: [BoxShadow(color: context.palette.shadow, blurRadius: 10, offset: const Offset(0, 4))],
           ),
           child: Column(
             children: [
               infoRow(XhareIcons.videoCamera, 'Videos', '${_videos.length} published videos'),
-              const Divider(height: 1, color: Color(0xFF1F1F28)),
+              Divider(height: 1, color: context.palette.border),
               infoRow(XhareIcons.timePast, 'Long videos', '${_videos.where((v) => v.kind.toUpperCase() == 'LONG' || v.durationMs >= 60000).length} long-form videos'),
-              const Divider(height: 1, color: Color(0xFF1F1F28)),
+              Divider(height: 1, color: context.palette.border),
               infoRow(XhareIcons.article, 'Posts', '${_posts.length} articles and posts'),
-              const Divider(height: 1, color: Color(0xFF1F1F28)),
+              Divider(height: 1, color: context.palette.border),
               infoRow(XhareIcons.folder, 'Playlists', '${_playlists.length} playlists'),
-              const Divider(height: 1, color: Color(0xFF1F1F28)),
+              Divider(height: 1, color: context.palette.border),
               infoRow(XhareIcons.bookmark, 'Saved', '${_saved.length} saved videos'),
-              const Divider(height: 1, color: Color(0xFF1F1F28)),
+              Divider(height: 1, color: context.palette.border),
               infoRow(XhareIcons.heart, 'Liked', '${_liked.length} liked videos'),
             ],
           ),
@@ -866,9 +910,10 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                 Container(
                   margin: const EdgeInsets.fromLTRB(14, 6, 14, 10),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF0E0E12),
+                    color: context.palette.surface1,
                     borderRadius: BorderRadius.circular(22),
-                    border: Border.all(color: const Color(0xFF23232A)),
+                    border: Border.all(color: context.palette.border),
+                    boxShadow: [BoxShadow(color: context.palette.shadow, blurRadius: 10, offset: const Offset(0, 4))],
                   ),
                   clipBehavior: Clip.antiAlias,
                   child: Stack(
@@ -879,9 +924,9 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                         child: me.bannerUrl.isNotEmpty
                             ? XhareNetworkImage(imageUrl: me.bannerUrl, fit: BoxFit.cover)
                             : Container(
-                                decoration: const BoxDecoration(
+                                decoration: BoxDecoration(
                                   gradient: LinearGradient(
-                                    colors: [Color(0xFF24101B), Color(0xFF0F2122), Color(0xFF0E0E12)],
+                                    colors: [Color(0xFF24101B), Color(0xFF0F2122), context.palette.surface1],
                                     begin: Alignment.topLeft,
                                     end: Alignment.bottomRight,
                                   ),
@@ -895,11 +940,11 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                       ),
                       Container(
                         height: 122,
-                        decoration: const BoxDecoration(
+                        decoration: BoxDecoration(
                           gradient: LinearGradient(
                             begin: Alignment.topCenter,
                             end: Alignment.bottomCenter,
-                            colors: [Colors.transparent, Color(0xCC0E0E12), Color(0xFF0E0E12)],
+                            colors: [Colors.transparent, context.palette.surface1.withValues(alpha: 0.82), context.palette.surface1],
                           ),
                         ),
                       ),
@@ -1018,8 +1063,8 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                                         ),
                                         Text(
                                           '@${me.username}',
-                                          style: const TextStyle(
-                                            color: XhareColors.accent,
+                                          style: TextStyle(
+                                            color: context.palette.accentInk,
                                             fontWeight: FontWeight.w800,
                                             fontSize: 12.5,
                                           ),
@@ -1039,11 +1084,11 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                               spacing: 8,
                               runSpacing: 8,
                               children: [
-                                _MiniPill(count: formatCompactCount(me.followerCount), label: 'Followers'),
-                                _MiniPill(count: formatCompactCount(me.followingCount), label: 'Following'),
-                                _MiniPill(count: formatCompactCount(_totalViews), label: 'Views'),
-                                _MiniPill(count: formatCompactCount(me.likeCount > 0 ? me.likeCount : _totalLikes), label: 'Likes'),
-                                _MiniPill(count: formatCompactCount(me.videoCount > 0 ? me.videoCount : _videos.length), label: 'Videos'),
+                                _MiniPill(count: formatCompactCount(me.followerCount), label: context.l10n.t('profile.followers')),
+                                _MiniPill(count: formatCompactCount(me.followingCount), label: context.l10n.t('profile.following')),
+                                _MiniPill(count: formatCompactCount(_totalViews), label: context.l10n.t('profile.views')),
+                                _MiniPill(count: formatCompactCount(me.likeCount > 0 ? me.likeCount : _totalLikes), label: context.l10n.t('profile.likes')),
+                                _MiniPill(count: formatCompactCount(me.videoCount > 0 ? me.videoCount : _videos.length), label: context.l10n.t('tab.videos')),
                               ],
                             ),
                             const SizedBox(height: 12),
@@ -1057,7 +1102,7 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                                     padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
                                   ),
                                   icon: const Icon(XhareIcons.edit, size: 14),
-                                  label: const Text('Edit profile', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+                                  label: Text(context.l10n.t('profile.editProfile'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
                                 ),
                                 const SizedBox(width: 10),
                                 InkWell(
@@ -1065,18 +1110,18 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                                     context,
                                     title: '${me.displayName} (@${me.username}) on XHARE',
                                     url: xhareWebLink('/@${me.username}'),
-                                    heading: 'Share profile',
+                                    heading: context.l10n.t('profile.shareProfile'),
                                   ),
                                   borderRadius: BorderRadius.circular(24),
                                   child: Container(
                                     width: 40,
                                     height: 40,
                                     decoration: BoxDecoration(
-                                      color: const Color(0xFF1A1A22),
+                                      color: context.palette.surface2,
                                       shape: BoxShape.circle,
-                                      border: Border.all(color: const Color(0xFF2E2E36)),
+                                      border: Border.all(color: context.palette.border),
                                     ),
-                                    child: const Icon(XhareIcons.share, size: 16, color: Colors.white),
+                                    child: Icon(XhareIcons.share, size: 16, color: context.palette.text),
                                   ),
                                 ),
                               ],
@@ -1092,18 +1137,18 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                   isScrollable: true,
                   tabAlignment: TabAlignment.start,
                   indicatorColor: XhareColors.primary,
-                  labelColor: Colors.white,
-                  unselectedLabelColor: XhareColors.darkTextMuted,
+                  labelColor: context.palette.text,
+                  unselectedLabelColor: context.palette.textMuted,
                   labelStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5),
                   tabs: [
-                    Tab(text: 'Videos (${_videos.length})'),
-                    Tab(text: 'Long videos (${longVideos.length})'),
-                    Tab(text: 'Posts (${_posts.length})'),
-                    Tab(text: 'Playlists (${_playlists.length})'),
-                    Tab(text: 'Pinned (${pinnedVideos.length})'),
-                    Tab(text: 'About'),
-                    Tab(text: 'Saved (${_saved.length})'),
-                    Tab(text: 'Liked (${_liked.length})'),
+                    Tab(text: "${context.l10n.t('tab.videos')} (${_videos.length})"),
+                    Tab(text: "${context.l10n.t('tab.longVideos')} (${longVideos.length})"),
+                    Tab(text: "${context.l10n.t('tab.posts')} (${_posts.length})"),
+                    Tab(text: "${context.l10n.t('tab.playlists')} (${_playlists.length})"),
+                    Tab(text: "${context.l10n.t('tab.pinned')} (${pinnedVideos.length})"),
+                    Tab(text: context.l10n.t('tab.about')),
+                    Tab(text: "${context.l10n.t('tab.saved')} (${_saved.length})"),
+                    Tab(text: "${context.l10n.t('tab.liked')} (${_liked.length})"),
                   ],
                 ),
               ],
@@ -1122,16 +1167,17 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                   padding: const EdgeInsets.all(14),
                   margin: const EdgeInsets.only(bottom: 14),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF111116),
+                    color: context.palette.surface1,
                     borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: const Color(0xFF23232D)),
+                    border: Border.all(color: context.palette.border),
+                    boxShadow: [BoxShadow(color: context.palette.shadow, blurRadius: 10, offset: const Offset(0, 4))],
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
                         'Articles, video stories, and downloadable resources published by @${me.username}.',
-                        style: const TextStyle(fontSize: 12.5, color: XhareColors.darkTextMuted, height: 1.4),
+                        style: TextStyle(fontSize: 12.5, color: context.palette.textMuted, height: 1.4),
                       ),
                       const SizedBox(height: 10),
                       FilledButton.icon(
@@ -1154,11 +1200,11 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                   ),
                 ),
                 if (_posts.isEmpty)
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.symmetric(vertical: 36),
                     child: Center(
                       child: Text('No posts published yet.',
-                          style: TextStyle(color: XhareColors.darkTextMuted)),
+                          style: TextStyle(color: context.palette.textMuted)),
                     ),
                   )
                 else
@@ -1223,7 +1269,7 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                 FilledButton.icon(
                   onPressed: _showCreatePlaylistDialog,
                   style: FilledButton.styleFrom(
-                    backgroundColor: XhareColors.darkSurface2,
+                    backgroundColor: context.palette.surface2,
                     foregroundColor: Colors.white,
                     shape: const StadiumBorder(),
                   ),
@@ -1232,11 +1278,11 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                 ),
                 const SizedBox(height: 12),
                 if (_playlists.isEmpty)
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.symmetric(vertical: 32),
                     child: Center(
                       child: Text('No playlists yet. Create one to organize your videos!',
-                          style: TextStyle(color: XhareColors.darkTextMuted)),
+                          style: TextStyle(color: context.palette.textMuted)),
                     ),
                   )
                 else
@@ -1245,9 +1291,9 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                       margin: const EdgeInsets.only(bottom: 10),
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: XhareColors.darkSurface1,
+                        color: context.palette.surface1,
                         borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: XhareColors.darkBorder),
+                        border: Border.all(color: context.palette.border),
                       ),
                       child: Row(
                         children: [
@@ -1258,8 +1304,8 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                                 : Container(
                                     width: 72,
                                     height: 54,
-                                    color: XhareColors.darkSurface2,
-                                    child: const Icon(XhareIcons.folder, color: XhareColors.accent),
+                                    color: context.palette.surface2,
+                                    child: Icon(XhareIcons.folder, color: context.palette.accentInk),
                                   ),
                           ),
                           const SizedBox(width: 12),
@@ -1269,7 +1315,7 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                               children: [
                                 Text(pl.title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
                                 Text('${pl.itemCount} videos \u00b7 ${pl.visibility}',
-                                    style: const TextStyle(fontSize: 12, color: XhareColors.darkTextMuted)),
+                                    style: TextStyle(fontSize: 12, color: context.palette.textMuted)),
                               ],
                             ),
                           ),
@@ -1300,16 +1346,16 @@ class _MiniPill extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       decoration: BoxDecoration(
-        color: const Color(0xFF14141A),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0xFF26262F)),
+        color: context.palette.surface1,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: context.palette.border),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(count, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13)),
           const SizedBox(width: 5),
-          Text(label, style: const TextStyle(color: XhareColors.darkTextMuted, fontSize: 12)),
+          Text(label, style: TextStyle(color: context.palette.textMuted, fontSize: 12)),
         ],
       ),
     );
@@ -1363,7 +1409,7 @@ class _AuthFormViewState extends State<_AuthFormView> {
     final id = _identifierCtrl.text.trim();
     final pass = _passwordCtrl.text;
     if (id.isEmpty || pass.isEmpty) {
-      showXhareToast(context, 'Enter your credentials.', isError: true);
+      showXhareToast(context, context.l10n.t('auth.enterCredentials'), isError: true);
       return;
     }
     setState(() => _busy = true);
@@ -1380,7 +1426,7 @@ class _AuthFormViewState extends State<_AuthFormView> {
       } else {
         await state.login(id, pass);
       }
-      if (mounted) showXhareToast(context, 'Welcome to XHARE!');
+      if (mounted) showXhareToast(context, context.l10n.t('auth.welcome'));
     } catch (e) {
       if (mounted) showXhareToast(context, e.toString(), isError: true);
     } finally {
@@ -1398,27 +1444,31 @@ class _AuthFormViewState extends State<_AuthFormView> {
         const SizedBox(height: 14),
         Center(
           child: Text(
-            _isSignup ? 'Create your XHARE account' : 'Log in to XHARE',
+            _isSignup ? context.l10n.t('auth.createYourAccount') : context.l10n.t('auth.loginToXhare'),
             style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900),
           ),
         ),
         const SizedBox(height: 6),
-        const Center(
+        Center(
           child: Text(
-            'Stream HD videos, schedule uploads, access Creator Studio, and chat live.',
+            context.l10n.t('auth.subtitle'),
             textAlign: TextAlign.center,
-            style: TextStyle(color: XhareColors.darkTextMuted, fontSize: 13),
+            style: TextStyle(color: context.palette.textMuted, fontSize: 13),
           ),
         ),
         const SizedBox(height: 20),
-        XhareGoogleSignInButton(label: _isSignup ? 'Sign up with Google' : 'Continue with Google'),
+        XhareGoogleSignInButton(
+          label: _isSignup
+              ? context.l10n.t('auth.signupGoogle')
+              : context.l10n.t('auth.continueGoogle'),
+        ),
         const SizedBox(height: 14),
-        const Row(
+        Row(
           children: [
             Expanded(child: Divider()),
             Padding(
               padding: EdgeInsets.symmetric(horizontal: 12),
-              child: Text('or', style: TextStyle(color: XhareColors.darkTextMuted, fontSize: 12)),
+              child: Text(context.l10n.t('auth.or'), style: TextStyle(color: context.palette.textMuted, fontSize: 12)),
             ),
             Expanded(child: Divider()),
           ],
@@ -1428,7 +1478,9 @@ class _AuthFormViewState extends State<_AuthFormView> {
           controller: _identifierCtrl,
           keyboardType: TextInputType.emailAddress,
           decoration: InputDecoration(
-            hintText: _isSignup ? 'Email address' : 'Email or username',
+            hintText: _isSignup
+                ? context.l10n.t('auth.emailAddress')
+                : context.l10n.t('auth.emailOrUsername'),
             prefixIcon: const Icon(XhareIcons.user, size: 17),
           ),
         ),
@@ -1436,9 +1488,9 @@ class _AuthFormViewState extends State<_AuthFormView> {
           const SizedBox(height: 12),
           TextField(
             controller: _usernameCtrl,
-            decoration: const InputDecoration(
-              hintText: 'Username (lowercase)',
-              prefixIcon: Icon(XhareIcons.atSign, size: 17),
+            decoration: InputDecoration(
+              hintText: context.l10n.t('auth.usernameLowercase'),
+              prefixIcon: const Icon(XhareIcons.atSign, size: 17),
             ),
           ),
           const SizedBox(height: 12),
@@ -1446,10 +1498,10 @@ class _AuthFormViewState extends State<_AuthFormView> {
             onTap: _pickDob,
             borderRadius: BorderRadius.circular(24),
             child: InputDecorator(
-              decoration: const InputDecoration(
-                labelText: 'Date of Birth (13+)',
-                prefixIcon: Icon(XhareIcons.cake, size: 17),
-                suffixIcon: Icon(XhareIcons.angleDown, size: 15),
+              decoration: InputDecoration(
+                labelText: context.l10n.t('auth.dateOfBirth'),
+                prefixIcon: const Icon(XhareIcons.cake, size: 17),
+                suffixIcon: const Icon(XhareIcons.angleDown, size: 15),
               ),
               child: Text(_formattedDob, style: const TextStyle(fontWeight: FontWeight.w700)),
             ),
@@ -1457,7 +1509,7 @@ class _AuthFormViewState extends State<_AuthFormView> {
           const SizedBox(height: 12),
           XhareGenderSelectorField(
             value: _gender,
-            label: 'Gender (Optional)',
+            label: context.l10n.t('auth.genderOptional'),
             onChanged: (v) => setState(() => _gender = v),
           ),
         ],
@@ -1467,7 +1519,7 @@ class _AuthFormViewState extends State<_AuthFormView> {
           obscureText: _obscure,
           onSubmitted: (_) => _submit(),
           decoration: InputDecoration(
-            hintText: 'Password',
+            hintText: context.l10n.t('auth.password'),
             prefixIcon: const Icon(XhareIcons.lock, size: 17),
             suffixIcon: IconButton(
               icon: Icon(_obscure ? XhareIcons.eye : XhareIcons.eyeCrossed, size: 17),
@@ -1490,7 +1542,7 @@ class _AuthFormViewState extends State<_AuthFormView> {
                   child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                 )
               : Text(
-                  _isSignup ? 'Sign up' : 'Log in',
+                  _isSignup ? context.l10n.t('auth.signup') : context.l10n.t('auth.login'),
                   style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
                 ),
         ),
@@ -1503,11 +1555,15 @@ class _AuthFormViewState extends State<_AuthFormView> {
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               child: Text.rich(
                 TextSpan(
-                  text: _isSignup ? 'Already have an account? ' : 'New to XHARE? ',
-                  style: const TextStyle(color: XhareColors.darkTextMuted, fontSize: 13.5, fontWeight: FontWeight.w600),
+                  text: _isSignup
+                      ? '${context.l10n.t('auth.alreadyHaveAccount')} '
+                      : '${context.l10n.t('auth.newToXhare')} ',
+                  style: TextStyle(color: context.palette.textMuted, fontSize: 13.5, fontWeight: FontWeight.w600),
                   children: [
                     TextSpan(
-                      text: _isSignup ? 'Log in' : 'Create an account',
+                      text: _isSignup
+                          ? context.l10n.t('auth.login')
+                          : context.l10n.t('auth.createAccount'),
                       style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
                     ),
                   ],
@@ -1522,9 +1578,9 @@ class _AuthFormViewState extends State<_AuthFormView> {
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute(builder: (_) => const HelpCenterScreen()),
             ),
-            icon: const Icon(XhareIcons.interrogation, size: 15, color: XhareColors.darkTextMuted),
-            label: const Text('Help Center, Terms & Privacy',
-                style: TextStyle(color: XhareColors.darkTextMuted, fontSize: 12.5)),
+            icon: Icon(XhareIcons.interrogation, size: 15, color: context.palette.textMuted),
+            label: Text(context.l10n.t('auth.helpCenterTerms'),
+                style: TextStyle(color: context.palette.textMuted, fontSize: 12.5)),
           ),
         ),
       ],
@@ -1555,12 +1611,12 @@ class _MenuRow extends StatelessWidget {
       contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       leading: CircleAvatar(
         radius: 18,
-        backgroundColor: const Color(0xFF1A1A22),
-        child: Icon(icon, size: 16, color: iconColor ?? Colors.white),
+        backgroundColor: context.palette.surface2,
+        child: Icon(icon, size: 16, color: iconColor ?? context.palette.text),
       ),
-      title: Text(title, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: titleColor ?? Colors.white)),
-      subtitle: Text(subtitle, style: const TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted)),
-      trailing: const Icon(XhareIcons.angleRight, size: 14, color: XhareColors.darkTextMuted),
+      title: Text(title, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: titleColor ?? context.palette.text)),
+      subtitle: Text(subtitle, style: TextStyle(fontSize: 11.5, color: context.palette.textMuted)),
+      trailing: Icon(XhareIcons.angleRight, size: 14, color: context.palette.textMuted),
       onTap: onTap,
     );
   }

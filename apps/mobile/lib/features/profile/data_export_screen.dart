@@ -236,15 +236,15 @@ class _DataExportScreenState extends State<DataExportScreen> {
                   ),
                   subtitle: Text(
                     _categoryRows[i].$3,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 11.5,
-                      color: XhareColors.darkTextMuted,
+                      color: context.palette.textMuted,
                     ),
                   ),
                   controlAffinity: ListTileControlAffinity.trailing,
                 ),
                 if (i < _categoryRows.length - 1)
-                  const Divider(height: 1, color: Color(0xFF1F1F28)),
+                  Divider(height: 1, color: context.palette.border),
               ],
             ],
           ),
@@ -279,8 +279,8 @@ class _DataExportScreenState extends State<DataExportScreen> {
                 leading: Icon(
                   _archive == null ? XhareIcons.info : XhareIcons.download,
                   color: _archive == null
-                      ? XhareColors.darkTextMuted
-                      : XhareColors.success,
+                      ? context.palette.textMuted
+                      : context.palette.success,
                   size: 19,
                 ),
                 title: Text(
@@ -296,14 +296,14 @@ class _DataExportScreenState extends State<DataExportScreen> {
                   lastStamp.isNotEmpty
                       ? 'Last export ${formatRelativeTime(lastStamp)} Â· ${_format.toUpperCase()} Â· ${_selected.join(', ')}'
                       : 'Choose a format and categories above, then generate your archive.',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11.5,
-                    color: XhareColors.darkTextMuted,
+                    color: context.palette.textMuted,
                   ),
                 ),
               ),
               if (_archive != null) ...[
-                const Divider(height: 1, color: Color(0xFF1F1F28)),
+                Divider(height: 1, color: context.palette.border),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
                   child: Row(
@@ -326,8 +326,8 @@ class _DataExportScreenState extends State<DataExportScreen> {
                         child: FilledButton.icon(
                           onPressed: () => _copyExport('share'),
                           style: FilledButton.styleFrom(
-                            backgroundColor: XhareColors.darkSurface2,
-                            foregroundColor: Colors.white,
+                            backgroundColor: context.palette.surface2,
+                            foregroundColor: context.palette.text,
                           ),
                           icon: const Icon(XhareIcons.share, size: 14),
                           label: const Text(
@@ -343,20 +343,20 @@ class _DataExportScreenState extends State<DataExportScreen> {
                   ),
                 ),
                 if (link.isNotEmpty) ...[
-                  const Divider(height: 1, color: Color(0xFF1F1F28)),
+                  Divider(height: 1, color: context.palette.border),
                   ListTile(
-                    leading: const Icon(
+                    leading: Icon(
                       XhareIcons.link,
                       size: 17,
-                      color: XhareColors.accent,
+                      color: context.palette.accentInk,
                     ),
                     title: Text(
                       link,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
-                        color: XhareColors.accent,
+                        color: context.palette.accentInk,
                       ),
                     ),
                     trailing: IconButton(
@@ -370,11 +370,11 @@ class _DataExportScreenState extends State<DataExportScreen> {
             ],
           ),
           const SizedBox(height: 12),
-          const Text(
+          Text(
             'Exports are generated securely on the server. Download or share copies the archive payload to your clipboard so you can save it with any file manager or app.',
             style: TextStyle(
               fontSize: 11.5,
-              color: XhareColors.darkTextMuted,
+              color: context.palette.textMuted,
               height: 1.4,
             ),
           ),
@@ -384,9 +384,7 @@ class _DataExportScreenState extends State<DataExportScreen> {
 
     if (widget.embedded) return body;
     return Scaffold(
-      backgroundColor: Colors.black,
       appBar: AppBar(
-        backgroundColor: Colors.black,
         leading: IconButton(
           icon: const Icon(XhareIcons.angleLeft, size: 19),
           onPressed: () => Navigator.of(context).pop(),
@@ -418,10 +416,10 @@ class _SectionLabel extends StatelessWidget {
       padding: const EdgeInsets.only(left: 4, bottom: 8),
       child: Text(
         text,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 11,
           fontWeight: FontWeight.w900,
-          color: XhareColors.darkTextMuted,
+          color: context.palette.textMuted,
           letterSpacing: 0.6,
         ),
       ),
@@ -437,9 +435,10 @@ class _Card extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: const Color(0xFF111116),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+        color: context.palette.surface1,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: context.palette.border),
+        boxShadow: [BoxShadow(color: context.palette.shadow, blurRadius: 10, offset: const Offset(0, 4))],
       ),
       child: Column(children: children),
     );
@@ -457,7 +456,7 @@ class _ErrorBanner extends StatelessWidget {
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: XhareColors.danger.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: XhareColors.danger.withValues(alpha: 0.35)),
       ),
       child: Row(
@@ -473,7 +472,7 @@ class _ErrorBanner extends StatelessWidget {
               message,
               maxLines: 3,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 12, color: Colors.white70),
+              style: TextStyle(fontSize: 12, color: context.palette.text),
             ),
           ),
           TextButton(
