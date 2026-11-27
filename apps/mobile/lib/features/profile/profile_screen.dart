@@ -1,3 +1,4 @@
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import '../../core/theme/xhare_icons.dart';
 import '../../core/theme/xhare_theme.dart';
@@ -5,9 +6,19 @@ import '../../models/xhare_models.dart';
 import '../../services/xhare_repository.dart';
 import '../../state/app_state.dart';
 import '../../widgets/xhare_widgets.dart';
+import '../admin/admin_console_screen.dart';
+import '../posts/post_detail_screen.dart';
+import '../studio/studio_screen.dart';
+import '../videos/video_watch_screen.dart';
+import 'help_wallet_screens.dart';
 import 'notifications_screen.dart';
+import 'settings_activity_screen.dart';
 
-/// User Profile screen + Auth Sign In / Sign Up view when signed out.
+/// User Profile screen matching Web Image 11 & 12:
+/// - Overlapping top banner card with gradient-ringed avatar
+/// - Full tabs: Videos, Long videos, Posts, Playlists (+ Create Playlist), Saved, Liked
+/// - Pure black duration + view badges on every video card, opening full VideoWatchScreen
+/// - Signed-out Auth view with authentic Google Sign-In/Up + muted gray "New to XHARE?" link
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
 
@@ -15,10 +26,27 @@ class ProfileScreen extends StatefulWidget {
   State<ProfileScreen> createState() => _ProfileScreenState();
 }
 
-class _ProfileScreenState extends State<ProfileScreen> {
+class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProviderStateMixin {
   final _repo = XhareRepository.instance;
+  late final TabController _tabs;
   List<XhareVideo> _videos = [];
+  List<XharePost> _posts = [];
+  List<XharePlaylist> _playlists = [];
+  List<XhareVideo> _saved = [];
+  List<XhareVideo> _liked = [];
   String? _loadedId;
+
+  @override
+  void initState() {
+    super.initState();
+    _tabs = TabController(length: 6, vsync: this);
+  }
+
+  @override
+  void dispose() {
+    _tabs.dispose();
+    super.dispose();
+  }
 
   @override
   void didChangeDependencies() {
@@ -26,62 +54,550 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final me = XhareStateScope.of(context).me;
     if (me != null && me.id != _loadedId) {
       _loadedId = me.id;
-      _loadVideos(me.id);
+      _loadAll(me.id);
     } else if (me == null) {
       _loadedId = null;
       _videos = [];
+      _posts = [];
+      _playlists = [];
+      _saved = [];
+      _liked = [];
     }
   }
 
-  Future<void> _loadVideos(String userId) async {
+  Future<void> _loadAll(String userId) async {
     try {
-      final list = await _repo.fetchUserVideos(userId);
-      if (mounted) setState(() => _videos = list);
+      final results = await Future.wait([
+        _repo.fetchUserVideos(userId).catchError((_) => <XhareVideo>[]),
+        _repo.fetchPosts(authorId: userId).catchError((_) => <XharePost>[]),
+        _repo.fetchMyPlaylists().catchError((_) => <XharePlaylist>[]),
+        _repo.fetchSavedVideos().catchError((_) => <XhareVideo>[]),
+        _repo.fetchLikedVideos().catchError((_) => <XhareVideo>[]),
+      ]);
+      if (mounted) {
+        setState(() {
+          _videos = results[0] as List<XhareVideo>;
+          _posts = results[1] as List<XharePost>;
+          _playlists = results[2] as List<XharePlaylist>;
+          _saved = results[3] as List<XhareVideo>;
+          _liked = results[4] as List<XhareVideo>;
+        });
+      }
     } catch (_) {}
   }
 
-  Future<void> _showEditProfileDialog(XhareUser me) async {
-    final nameCtrl = TextEditingController(text: me.displayName);
-    final bioCtrl = TextEditingController(text: me.bio);
+  Future<void> _showCreatePlaylistDialog() async {
+    final titleCtrl = TextEditingController();
+    final descCtrl = TextEditingController();
+    bool busy = false;
     await showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Edit Profile'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Display name')),
-            const SizedBox(height: 10),
-            TextField(
-              controller: bioCtrl,
-              maxLines: 3,
-              decoration: const InputDecoration(labelText: 'Bio'),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          backgroundColor: const Color(0xFF141418),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+            side: const BorderSide(color: XhareColors.darkBorder),
+          ),
+          title: const Text('Create Playlist', style: TextStyle(fontWeight: FontWeight.w800)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(controller: titleCtrl, decoration: const InputDecoration(hintText: 'Playlist title *')),
+              const SizedBox(height: 10),
+              TextField(controller: descCtrl, maxLines: 2, decoration: const InputDecoration(hintText: 'Description (optional)')),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: busy
+                  ? null
+                  : () async {
+                      final t = titleCtrl.text.trim();
+                      if (t.isEmpty) return;
+                      setDlg(() => busy = true);
+                      try {
+                        final created = await _repo.createPlaylist(title: t, description: descCtrl.text.trim());
+                        if (mounted) {
+                          setState(() => _playlists = [created, ..._playlists]);
+                        }
+                        if (ctx.mounted) Navigator.of(ctx).pop();
+                        if (mounted) showXhareToast(context, 'Playlist "$t" created!');
+                      } catch (e) {
+                        if (mounted) showXhareToast(context, e.toString(), isError: true);
+                        setDlg(() => busy = false);
+                      }
+                    },
+              style: FilledButton.styleFrom(backgroundColor: XhareColors.primary),
+              child: const Text('Create'),
             ),
           ],
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancel')),
-          FilledButton(
-            onPressed: () async {
-              try {
-                await _repo.updateMe(
-                  displayName: nameCtrl.text.trim(),
-                  bio: bioCtrl.text.trim(),
-                );
-                if (mounted) {
-                  await XhareStateScope.of(context).refreshMe();
-                  if (ctx.mounted) Navigator.of(ctx).pop();
-                  if (mounted) showXhareToast(context, 'Profile updated');
-                }
-              } catch (e) {
-                if (mounted) showXhareToast(context, e.toString(), isError: true);
-              }
-            },
-            style: FilledButton.styleFrom(backgroundColor: XhareColors.primary),
-            child: const Text('Save'),
-          ),
-        ],
       ),
+    );
+  }
+
+  Future<void> _showProfileMenuSheet(BuildContext context, XhareUser me, XhareAppState state) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Container(
+        constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.85),
+        padding: const EdgeInsets.fromLTRB(18, 12, 18, 22),
+        decoration: BoxDecoration(
+          color: const Color(0xFF111116),
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+          border: Border.all(color: XhareColors.darkBorder),
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(width: 40, height: 4, margin: const EdgeInsets.only(bottom: 12), decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(99))),
+              Row(
+                children: [
+                  XhareAvatar(imageUrl: me.avatarUrl, name: me.displayName, radius: 18),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(me.displayName, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
+                        Text('@${me.username}', style: const TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted)),
+                      ],
+                    ),
+                  ),
+                  IconButton(icon: const Icon(XhareIcons.cross, size: 16), onPressed: () => Navigator.of(ctx).pop()),
+                ],
+              ),
+              const Divider(height: 20, color: Color(0xFF1F1F28)),
+              _MenuRow(
+                icon: XhareIcons.chart,
+                title: 'Creator Studio',
+                subtitle: 'Analytics, Content & Schedule Planner',
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  Navigator.of(context).push(MaterialPageRoute(builder: (_) => const CreatorStudioScreen()));
+                },
+              ),
+              _MenuRow(
+                icon: XhareIcons.wallet,
+                title: 'Wallet & Coins',
+                subtitle: 'Creator tips, coin balance & payouts',
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  Navigator.of(context).push(MaterialPageRoute(builder: (_) => const WalletScreen()));
+                },
+              ),
+              _MenuRow(
+                icon: XhareIcons.shieldCheck,
+                iconColor: XhareColors.warning,
+                title: 'Admin Console',
+                subtitle: 'Platform Trust & Safety operations',
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AdminConsoleScreen()));
+                },
+              ),
+              const Divider(height: 16, color: Color(0xFF1F1F28)),
+              _MenuRow(
+                icon: XhareIcons.settings,
+                title: 'Settings & Privacy',
+                subtitle: 'Account details, 2FA, security & activity',
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SettingsActivityScreen(initialTab: 1)));
+                },
+              ),
+              _MenuRow(
+                icon: XhareIcons.bell,
+                title: state.unreadNotifications > 0 ? 'Notifications (${state.unreadNotifications})' : 'Notifications Inbox',
+                subtitle: 'Likes, comments, follows & alerts',
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NotificationsScreen()));
+                },
+              ),
+              _MenuRow(
+                icon: state.isDark ? XhareIcons.sun : XhareIcons.moon,
+                title: state.isDark ? 'Light mode' : 'Dark mode',
+                subtitle: 'Switch appearance',
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  state.toggleTheme();
+                },
+              ),
+              _MenuRow(
+                icon: XhareIcons.interrogation,
+                title: 'Help & Support',
+                subtitle: 'Community Guidelines & FAQs',
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  Navigator.of(context).push(MaterialPageRoute(builder: (_) => const HelpCenterScreen()));
+                },
+              ),
+              const Divider(height: 16, color: Color(0xFF1F1F28)),
+              _MenuRow(
+                icon: XhareIcons.logout,
+                iconColor: XhareColors.danger,
+                titleColor: XhareColors.danger,
+                title: 'Log out',
+                subtitle: 'Sign out of @${me.username}',
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  state.logout();
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showEditProfileSheet(XhareUser me) async {
+    final nameCtrl = TextEditingController(text: me.displayName);
+    final bioCtrl = TextEditingController(text: me.bio);
+    final usernameCtrl = TextEditingController(text: me.username);
+    final websiteCtrl = TextEditingController(text: me.websiteUrl);
+    final locationCtrl = TextEditingController(text: me.location);
+    DateTime? dob = DateTime.tryParse(me.birthday);
+    String gender = me.gender.toUpperCase().contains('FEMALE')
+        ? 'FEMALE'
+        : me.gender.toUpperCase().contains('MALE')
+            ? 'MALE'
+            : me.gender.toUpperCase().contains('OTHER')
+                ? 'OTHER'
+                : 'PREFER_NOT_TO_SAY';
+    String fmtDob() => dob == null
+        ? 'Select date of birth'
+        : '${dob!.year.toString().padLeft(4, '0')}-${dob!.month.toString().padLeft(2, '0')}-${dob!.day.toString().padLeft(2, '0')}';
+    String? newAvatarDataUri;
+    String? newBannerDataUri;
+    String selectedBannerPreset = me.bannerUrl;
+    String selectedAvatarPreset = '';
+    bool saving = false;
+
+    const bannerPresets = [
+      ('Xhare Brand', 'assets/images/og_image.jpg'),
+      ('Crimson Pulse', 'https://a.xhare.cc/images/og-image.jpg'),
+      ('Midnight Slate', ''),
+    ];
+    const avatarPresets = [
+      'https://a.xhare.cc/icon.png',
+      'https://a.xhare.cc/images/logo-dark.png',
+      'https://a.xhare.cc/images/logo.png',
+    ];
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) {
+          final inset = MediaQuery.of(ctx).viewInsets.bottom;
+          return Container(
+            constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.90),
+            padding: EdgeInsets.fromLTRB(18, 12, 18, 20 + inset),
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.surface,
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+              border: Border.all(color: XhareColors.darkBorder),
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(child: Container(width: 40, height: 4, margin: const EdgeInsets.only(bottom: 10), decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(99)))),
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('Edit profile', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+                            Text('Update your banner, photo, bio, links and demographics.', style: TextStyle(fontSize: 12, color: XhareColors.darkTextMuted)),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(XhareIcons.cross, size: 17),
+                        onPressed: () => Navigator.of(ctx).pop(),
+                      ),
+                    ],
+                  ),
+                  const Divider(height: 18, color: Color(0xFF1F1F28)),
+
+                  // PROFILE BANNER
+                  const Text('PROFILE BANNER', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: XhareColors.darkTextMuted, letterSpacing: 0.5)),
+                  const SizedBox(height: 8),
+                  InkWell(
+                    onTap: () async {
+                      final picker = ImagePicker();
+                      final file = await picker.pickImage(source: ImageSource.gallery, maxWidth: 1600, imageQuality: 85);
+                      if (file != null) {
+                        final bytes = await file.readAsBytes();
+                        setSheet(() => newBannerDataUri = XhareRepository.encodeImageDataUri(bytes, file.name));
+                      }
+                    },
+                    borderRadius: BorderRadius.circular(14),
+                    child: Container(
+                      height: 86,
+                      width: double.infinity,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF0E0E14),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: XhareColors.darkBorder),
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: newBannerDataUri != null || (selectedBannerPreset.isNotEmpty && !selectedBannerPreset.startsWith('assets/'))
+                          ? XhareNetworkImage(imageUrl: newBannerDataUri ?? selectedBannerPreset, fit: BoxFit.contain)
+                          : Center(child: Image.asset('assets/images/logo_dark.png', height: 52, fit: BoxFit.contain)),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      OutlinedButton(
+                        onPressed: () async {
+                          final picker = ImagePicker();
+                          final file = await picker.pickImage(source: ImageSource.gallery, maxWidth: 1600, imageQuality: 85);
+                          if (file != null) {
+                            final bytes = await file.readAsBytes();
+                            setSheet(() => newBannerDataUri = XhareRepository.encodeImageDataUri(bytes, file.name));
+                          }
+                        },
+                        style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6), visualDensity: VisualDensity.compact),
+                        child: const Text('Upload banner', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
+                      ),
+                      for (final p in bannerPresets)
+                        ChoiceChip(
+                          label: Text(p.$1, style: const TextStyle(fontSize: 11)),
+                          selected: newBannerDataUri == null && selectedBannerPreset == p.$2,
+                          selectedColor: XhareColors.primary.withValues(alpha: 0.25),
+                          onSelected: (_) => setSheet(() {
+                            newBannerDataUri = null;
+                            selectedBannerPreset = p.$2;
+                          }),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+
+                  // AVATAR
+                  Center(
+                    child: Column(
+                      children: [
+                        XhareAvatar(
+                          imageUrl: newAvatarDataUri ?? (selectedAvatarPreset.isNotEmpty ? selectedAvatarPreset : me.avatarUrl),
+                          name: me.displayName,
+                          radius: 38,
+                          ring: true,
+                        ),
+                        const SizedBox(height: 6),
+                        TextButton(
+                          onPressed: () async {
+                            final picker = ImagePicker();
+                            final file = await picker.pickImage(source: ImageSource.gallery, maxWidth: 640, maxHeight: 640, imageQuality: 85);
+                            if (file != null) {
+                              final bytes = await file.readAsBytes();
+                              setSheet(() => newAvatarDataUri = XhareRepository.encodeImageDataUri(bytes, file.name));
+                            }
+                          },
+                          child: const Text('Change profile photo', style: TextStyle(color: XhareColors.primary, fontWeight: FontWeight.w800, fontSize: 12.5)),
+                        ),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const Text('Or pick preset: ', style: TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted)),
+                            for (final url in avatarPresets)
+                              Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 4),
+                                child: InkWell(
+                                  onTap: () => setSheet(() {
+                                    newAvatarDataUri = null;
+                                    selectedAvatarPreset = url;
+                                  }),
+                                  borderRadius: BorderRadius.circular(18),
+                                  child: Container(
+                                    width: 28,
+                                    height: 28,
+                                    decoration: BoxDecoration(
+                                      color: url.contains('logo-dark') ? const Color(0xFF14141C) : Colors.white,
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color: selectedAvatarPreset == url ? XhareColors.primary : XhareColors.darkBorder,
+                                        width: 2,
+                                      ),
+                                    ),
+                                    clipBehavior: Clip.antiAlias,
+                                    child: XhareNetworkImage(imageUrl: url, fit: BoxFit.cover),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Display name')),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: usernameCtrl,
+                    decoration: const InputDecoration(labelText: 'Username', prefixText: '@', hintText: 'sahan_official'),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: websiteCtrl,
+                    keyboardType: TextInputType.url,
+                    decoration: const InputDecoration(labelText: 'Website', hintText: 'https://a.xhare.cc'),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: locationCtrl,
+                    decoration: const InputDecoration(labelText: 'Location', hintText: 'Sri Lanka'),
+                  ),
+                  const SizedBox(height: 10),
+                  InkWell(
+                    onTap: saving
+                        ? null
+                        : () async {
+                            final now = DateTime.now();
+                            final picked = await showDatePicker(
+                              context: ctx,
+                              initialDate: dob ?? DateTime(now.year - 18, 1, 1),
+                              firstDate: DateTime(1900),
+                              lastDate: DateTime(now.year - 13, now.month, now.day),
+                            );
+                            if (picked != null) setSheet(() => dob = picked);
+                          },
+                    borderRadius: BorderRadius.circular(8),
+                    child: InputDecorator(
+                      decoration: const InputDecoration(labelText: 'Date of birth', isDense: true),
+                      child: Row(
+                        children: [
+                          const Icon(XhareIcons.cake, size: 15, color: XhareColors.accent),
+                          const SizedBox(width: 8),
+                          Text(fmtDob()),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Used for age safety & anonymous creator audience insights',
+                    style: TextStyle(fontSize: 10.5, color: XhareColors.darkTextMuted),
+                  ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    initialValue: gender,
+                    decoration: const InputDecoration(labelText: 'Gender', isDense: true),
+                    items: const [
+                      DropdownMenuItem(value: 'MALE', child: Text('Male')),
+                      DropdownMenuItem(value: 'FEMALE', child: Text('Female')),
+                      DropdownMenuItem(value: 'OTHER', child: Text('Other')),
+                      DropdownMenuItem(value: 'PREFER_NOT_TO_SAY', child: Text('Prefer not to say')),
+                    ],
+                    onChanged: saving ? null : (v) => setSheet(() => gender = v ?? gender),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: bioCtrl,
+                    maxLines: 3,
+                    maxLength: 200,
+                    onChanged: (_) => setSheet(() {}),
+                    decoration: const InputDecoration(labelText: 'Bio', hintText: 'Tell viewers about yourself...'),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      TextButton.icon(
+                        onPressed: () {
+                          Navigator.of(ctx).pop();
+                          Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SettingsActivityScreen(initialTab: 1)));
+                        },
+                        icon: const Icon(XhareIcons.settings, size: 13, color: XhareColors.darkTextMuted),
+                        label: const Text('Advanced settings', style: TextStyle(fontSize: 12, color: XhareColors.darkTextMuted, decoration: TextDecoration.underline)),
+                      ),
+                      const Spacer(),
+                      TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancel')),
+                      const SizedBox(width: 6),
+                      FilledButton(
+                        onPressed: saving
+                            ? null
+                            : () async {
+                                setSheet(() => saving = true);
+                                try {
+                                  await _repo.updateMe(
+                                    displayName: nameCtrl.text.trim(),
+                                    username: usernameCtrl.text.trim().replaceFirst('@', ''),
+                                    bio: bioCtrl.text.trim(),
+                                    websiteUrl: websiteCtrl.text.trim(),
+                                    location: locationCtrl.text.trim(),
+                                    birthday: dob == null ? null : fmtDob(),
+                                    gender: gender,
+                                    avatarDataUri: newAvatarDataUri ?? (selectedAvatarPreset.isNotEmpty ? selectedAvatarPreset : null),
+                                    bannerDataUri: newBannerDataUri ?? (selectedBannerPreset.isNotEmpty && !selectedBannerPreset.startsWith('assets/') ? selectedBannerPreset : null),
+                                  );
+                                  if (mounted) {
+                                    await XhareStateScope.of(context).refreshMe();
+                                    if (ctx.mounted) Navigator.of(ctx).pop();
+                                    if (mounted) showXhareToast(context, 'Profile updated successfully!');
+                                  }
+                                } catch (e) {
+                                  if (mounted) showXhareToast(context, e.toString(), isError: true);
+                                  setSheet(() => saving = false);
+                                }
+                              },
+                        style: FilledButton.styleFrom(backgroundColor: XhareColors.primary, shape: const StadiumBorder(), padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11)),
+                        child: saving
+                            ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                            : const Text('Save changes', style: TextStyle(fontWeight: FontWeight.w800)),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildVideoGrid(List<XhareVideo> list, String emptyMsg) {
+    if (list.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text(emptyMsg, style: const TextStyle(color: XhareColors.darkTextMuted)),
+        ),
+      );
+    }
+    return GridView.builder(
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 3,
+        childAspectRatio: 0.72,
+        crossAxisSpacing: 8,
+        mainAxisSpacing: 8,
+      ),
+      itemCount: list.length,
+      itemBuilder: (_, i) {
+        final v = list[i];
+        return XhareVideoGridCard(
+          video: v,
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => VideoWatchScreen(video: v)),
+          ),
+        );
+      },
     );
   }
 
@@ -93,233 +609,459 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
 
     final me = state.me!;
+    final longVideos = _videos.where((v) => v.kind.toUpperCase() == 'LONG' || v.durationMs >= 60000).toList();
+
     return RefreshIndicator(
       onRefresh: () async {
         await state.refreshMe();
-        await _loadVideos(me.id);
+        await _loadAll(me.id);
       },
-      child: ListView(
-        padding: const EdgeInsets.only(bottom: 96),
-        children: [
-          SizedBox(
-            height: 132,
-            child: Stack(
-              fit: StackFit.expand,
+      child: NestedScrollView(
+        headerSliverBuilder: (_, _) => [
+          SliverToBoxAdapter(
+            child: Column(
               children: [
-                if (me.bannerUrl.isNotEmpty)
-                  XhareNetworkImage(imageUrl: me.bannerUrl, fit: BoxFit.cover)
-                else
-                  Image.asset('assets/images/og_image.jpg', fit: BoxFit.cover),
+                // Web Image 11 Overlapping Banner Profile Card
                 Container(
-                  decoration: const BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.bottomCenter,
-                      end: Alignment.topCenter,
-                      colors: [Colors.black87, Colors.black26],
-                    ),
+                  margin: const EdgeInsets.fromLTRB(14, 6, 14, 10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF0E0E12),
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(color: const Color(0xFF23232A)),
                   ),
-                ),
-                Positioned(
-                  left: 16,
-                  right: 16,
-                  bottom: 14,
-                  child: Row(
+                  clipBehavior: Clip.antiAlias,
+                  child: Stack(
                     children: [
-                      XhareAvatar(
-                        imageUrl: me.avatarUrl,
-                        name: me.displayName,
-                        verified: me.verified,
-                        ring: true,
-                        radius: 28,
+                      SizedBox(
+                        height: 122,
+                        width: double.infinity,
+                        child: me.bannerUrl.isNotEmpty
+                            ? XhareNetworkImage(imageUrl: me.bannerUrl, fit: BoxFit.cover)
+                            : Container(
+                                decoration: const BoxDecoration(
+                                  gradient: LinearGradient(
+                                    colors: [Color(0xFF24101B), Color(0xFF0F2122), Color(0xFF0E0E12)],
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                  ),
+                                ),
+                                alignment: Alignment.center,
+                                child: Opacity(
+                                  opacity: 0.78,
+                                  child: Image.asset('assets/images/logo_dark.png', height: 74, fit: BoxFit.contain),
+                                ),
+                              ),
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                      Container(
+                        height: 122,
+                        decoration: const BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [Colors.transparent, Color(0xCC0E0E12), Color(0xFF0E0E12)],
+                          ),
+                        ),
+                      ),
+                      // Top-left Camera button (Banner & Photo Edit) matching Website Mobile View
+                      Positioned(
+                        left: 12,
+                        top: 12,
+                        child: InkWell(
+                          onTap: () => _showEditProfileSheet(me),
+                          borderRadius: BorderRadius.circular(20),
+                          child: Container(
+                            width: 34,
+                            height: 34,
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.65),
+                              shape: BoxShape.circle,
+                              border: Border.all(color: Colors.white24),
+                            ),
+                            child: const Icon(Icons.camera_alt_outlined, size: 16, color: Colors.white),
+                          ),
+                        ),
+                      ),
+                      // Top-right Notifications Inbox & Settings Menu buttons matching Website Mobile View
+                      Positioned(
+                        right: 12,
+                        top: 12,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text(
-                              me.displayName,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 17,
-                                fontWeight: FontWeight.w900,
+                            InkWell(
+                              onTap: () => Navigator.of(context).push(
+                                MaterialPageRoute(builder: (_) => const NotificationsScreen()),
+                              ),
+                              borderRadius: BorderRadius.circular(20),
+                              child: Container(
+                                width: 34,
+                                height: 34,
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withValues(alpha: 0.65),
+                                  shape: BoxShape.circle,
+                                  border: Border.all(color: Colors.white24),
+                                ),
+                                child: Stack(
+                                  alignment: Alignment.center,
+                                  children: [
+                                    const Icon(XhareIcons.bell, size: 15, color: Colors.white),
+                                    if (state.unreadNotifications > 0)
+                                      Positioned(
+                                        right: 7,
+                                        top: 7,
+                                        child: Container(
+                                          width: 8,
+                                          height: 8,
+                                          decoration: const BoxDecoration(color: XhareColors.primary, shape: BoxShape.circle),
+                                        ),
+                                      ),
+                                  ],
+                                ),
                               ),
                             ),
-                            Text(
-                              '@${me.username}',
-                              style: const TextStyle(color: Colors.white70, fontSize: 12.5),
+                            const SizedBox(width: 8),
+                            InkWell(
+                              onTap: () => _showProfileMenuSheet(context, me, state),
+                              borderRadius: BorderRadius.circular(20),
+                              child: Container(
+                                width: 34,
+                                height: 34,
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withValues(alpha: 0.65),
+                                  shape: BoxShape.circle,
+                                  border: Border.all(color: Colors.white24),
+                                ),
+                                child: const Icon(XhareIcons.settings, size: 15, color: Colors.white),
+                              ),
                             ),
                           ],
                         ),
                       ),
-                      OutlinedButton.icon(
-                        onPressed: () => _showEditProfileDialog(me),
-                        icon: const Icon(XhareIcons.edit, size: 14, color: Colors.white),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: Colors.white,
-                          side: const BorderSide(color: Colors.white38),
-                          shape: const StadiumBorder(),
-                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 72, 16, 16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                XhareAvatar(
+                                  imageUrl: me.avatarUrl,
+                                  name: me.displayName,
+                                  verified: me.verified,
+                                  ring: true,
+                                  radius: 34,
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(bottom: 4),
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            Flexible(
+                                              child: Text(
+                                                me.displayName,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(fontSize: 17.5, fontWeight: FontWeight.w900),
+                                              ),
+                                            ),
+                                            if (me.verified) ...[
+                                              const SizedBox(width: 5),
+                                              const Icon(XhareIcons.badgeCheckSolid, size: 15, color: XhareColors.primary),
+                                            ],
+                                          ],
+                                        ),
+                                        Text(
+                                          '@${me.username}',
+                                          style: const TextStyle(
+                                            color: XhareColors.accent,
+                                            fontWeight: FontWeight.w800,
+                                            fontSize: 12.5,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            if (me.bio.isNotEmpty) ...[
+                              const SizedBox(height: 10),
+                              Text(me.bio, style: const TextStyle(fontSize: 13.5, height: 1.4)),
+                            ],
+                            const SizedBox(height: 12),
+                            Row(
+                              children: [
+                                _MiniPill(count: formatCompactCount(me.followerCount), label: 'Followers'),
+                                const SizedBox(width: 8),
+                                _MiniPill(count: formatCompactCount(me.followingCount), label: 'Following'),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                            Row(
+                              children: [
+                                FilledButton.icon(
+                                  onPressed: () => _showEditProfileSheet(me),
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: XhareColors.primary,
+                                    shape: const StadiumBorder(),
+                                    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                                  ),
+                                  icon: const Icon(XhareIcons.edit, size: 14),
+                                  label: const Text('Edit profile', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+                                ),
+                                const SizedBox(width: 10),
+                                InkWell(
+                                  onTap: () => showXhareShareSheet(
+                                    context,
+                                    title: '${me.displayName} (@${me.username}) on XHARE',
+                                    url: xhareWebLink('/@${me.username}'),
+                                    heading: 'Share profile',
+                                  ),
+                                  borderRadius: BorderRadius.circular(24),
+                                  child: Container(
+                                    width: 40,
+                                    height: 40,
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFF1A1A22),
+                                      shape: BoxShape.circle,
+                                      border: Border.all(color: const Color(0xFF2E2E36)),
+                                    ),
+                                    child: const Icon(XhareIcons.share, size: 16, color: Colors.white),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
                         ),
-                        label: const Text('Edit', style: TextStyle(fontSize: 12.5)),
                       ),
                     ],
                   ),
                 ),
-              ],
-            ),
-          ),
-
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    _StatChip(label: 'Following', count: me.followingCount),
-                    const SizedBox(width: 12),
-                    _StatChip(label: 'Followers', count: me.followerCount),
-                    const SizedBox(width: 12),
-                    _StatChip(label: 'Videos', count: me.videoCount),
+                TabBar(
+                  controller: _tabs,
+                  isScrollable: true,
+                  tabAlignment: TabAlignment.start,
+                  indicatorColor: XhareColors.primary,
+                  labelColor: Colors.white,
+                  unselectedLabelColor: XhareColors.darkTextMuted,
+                  labelStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5),
+                  tabs: [
+                    Tab(text: 'Videos (${_videos.length})'),
+                    Tab(text: 'Long videos (${longVideos.length})'),
+                    Tab(text: 'Posts (${_posts.length})'),
+                    Tab(text: 'Playlists (${_playlists.length})'),
+                    Tab(text: 'Saved (${_saved.length})'),
+                    Tab(text: 'Liked (${_liked.length})'),
                   ],
                 ),
-                if (me.bio.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  Text(me.bio, style: const TextStyle(fontSize: 13.5)),
-                ],
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () => Navigator.of(context).push(
-                          MaterialPageRoute(builder: (_) => const NotificationsScreen()),
-                        ),
-                        icon: const Icon(XhareIcons.bell, size: 16),
-                        label: Text(
-                          state.unreadNotifications > 0
-                              ? 'Inbox (${state.unreadNotifications})'
-                              : 'Inbox',
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: state.toggleTheme,
-                        icon: Icon(state.isDark ? XhareIcons.sun : XhareIcons.moon, size: 16),
-                        label: Text(state.isDark ? 'Light Mode' : 'Dark Mode'),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    IconButton.outlined(
-                      tooltip: 'Log out',
-                      onPressed: state.logout,
-                      icon: const Icon(XhareIcons.logout, size: 17, color: XhareColors.danger),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 18),
-                const Text('My Videos', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800)),
-                const SizedBox(height: 10),
-                if (_videos.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 28),
-                    child: Center(
-                      child: Text('No published videos yet.',
-                          style: TextStyle(color: XhareColors.darkTextMuted)),
-                    ),
-                  )
-                else
-                  GridView.builder(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 3,
-                      childAspectRatio: 0.72,
-                      crossAxisSpacing: 8,
-                      mainAxisSpacing: 8,
-                    ),
-                    itemCount: _videos.length,
-                    itemBuilder: (_, i) {
-                      final v = _videos[i];
-                      return GestureDetector(
-                        onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => XhareTheaterPlayerScreen(
-                              videoUrl: v.videoUrl,
-                              thumbUrl: v.thumbUrl,
-                              title: v.title,
-                            ),
-                          ),
-                        ),
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(12),
-                          child: Stack(
-                            fit: StackFit.expand,
-                            children: [
-                              if (v.thumbUrl.isNotEmpty)
-                                XhareNetworkImage(imageUrl: v.thumbUrl, fit: BoxFit.cover)
-                              else
-                                Container(color: XhareColors.darkSurface2),
-                              Positioned(
-                                left: 6,
-                                bottom: 6,
-                                child: Row(
-                                  children: [
-                                    const Icon(XhareIcons.play, color: Colors.white, size: 11),
-                                    const SizedBox(width: 3),
-                                    Text(
-                                      formatCompactCount(v.viewCount),
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 10.5,
-                                        fontWeight: FontWeight.w800,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    },
-                  ),
               ],
             ),
           ),
         ],
+        body: TabBarView(
+          controller: _tabs,
+          children: [
+            _buildVideoGrid(_videos, 'No published videos yet.'),
+            _buildVideoGrid(longVideos, 'No long-form videos yet.'),
+            ListView(
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 96),
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  margin: const EdgeInsets.only(bottom: 14),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF111116),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: const Color(0xFF23232D)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Articles, video stories, and downloadable resources published by @${me.username}.',
+                        style: const TextStyle(fontSize: 12.5, color: XhareColors.darkTextMuted, height: 1.4),
+                      ),
+                      const SizedBox(height: 10),
+                      FilledButton.icon(
+                        onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute(builder: (_) => const CreatorStudioScreen()),
+                        ),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: XhareColors.primary,
+                          foregroundColor: Colors.white,
+                          shape: const StadiumBorder(),
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        icon: const Icon(XhareIcons.article, size: 13),
+                        label: const Text('Open Posts Hub',
+                            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5)),
+                      ),
+                    ],
+                  ),
+                ),
+                if (_posts.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 36),
+                    child: Center(
+                      child: Text('No posts published yet.',
+                          style: TextStyle(color: XhareColors.darkTextMuted)),
+                    ),
+                  )
+                else
+                  ..._posts.asMap().entries.map((entry) {
+                    final idx = entry.key;
+                    final p = entry.value;
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 14),
+                      child: XhareProfilePostCard(
+                        post: p,
+                        onOpen: () async {
+                          final updated = await Navigator.of(context).push<dynamic>(
+                            MaterialPageRoute(builder: (_) => PostDetailScreen(post: p)),
+                          );
+                          if (updated is XharePost && mounted) {
+                            setState(() => _posts[idx] = updated);
+                          }
+                        },
+                        onLike: () async {
+                          final next = !p.liked;
+                          setState(() {
+                            _posts[idx] = p.copyWith(
+                              liked: next,
+                              likeCount: (p.likeCount + (next ? 1 : -1)).clamp(0, 999999),
+                            );
+                          });
+                          try {
+                            await _repo.togglePostLike(p.id);
+                          } catch (_) {
+                            if (mounted) setState(() => _posts[idx] = p);
+                          }
+                        },
+                        onSave: () async {
+                          final next = !p.saved;
+                          setState(() {
+                            _posts[idx] = p.copyWith(
+                              saved: next,
+                              saveCount: (p.saveCount + (next ? 1 : -1)).clamp(0, 999999),
+                            );
+                          });
+                          try {
+                            await _repo.togglePostSave(p.id);
+                          } catch (_) {
+                            if (mounted) setState(() => _posts[idx] = p);
+                          }
+                        },
+                        onShare: () => showXhareShareSheet(
+                          context,
+                          title: p.title,
+                          url: xhareWebLink('/posts/${p.id}'),
+                          heading: 'Share post',
+                          postId: p.id,
+                        ),
+                      ),
+                    );
+                  }),
+              ],
+            ),
+            ListView(
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 96),
+              children: [
+                FilledButton.icon(
+                  onPressed: _showCreatePlaylistDialog,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: XhareColors.darkSurface2,
+                    foregroundColor: Colors.white,
+                    shape: const StadiumBorder(),
+                  ),
+                  icon: const Icon(XhareIcons.plus, size: 14),
+                  label: const Text('Create Playlist', style: TextStyle(fontWeight: FontWeight.w800)),
+                ),
+                const SizedBox(height: 12),
+                if (_playlists.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 32),
+                    child: Center(
+                      child: Text('No playlists yet. Create one to organize your videos!',
+                          style: TextStyle(color: XhareColors.darkTextMuted)),
+                    ),
+                  )
+                else
+                  ..._playlists.map(
+                    (pl) => Container(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: XhareColors.darkSurface1,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: XhareColors.darkBorder),
+                      ),
+                      child: Row(
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(10),
+                            child: pl.coverUrl.isNotEmpty
+                                ? XhareNetworkImage(imageUrl: pl.coverUrl, width: 72, height: 54)
+                                : Container(
+                                    width: 72,
+                                    height: 54,
+                                    color: XhareColors.darkSurface2,
+                                    child: const Icon(XhareIcons.folder, color: XhareColors.accent),
+                                  ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(pl.title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
+                                Text('${pl.itemCount} videos \u00b7 ${pl.visibility}',
+                                    style: const TextStyle(fontSize: 12, color: XhareColors.darkTextMuted)),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            _buildVideoGrid(_saved, 'Videos you bookmark appear here.'),
+            _buildVideoGrid(_liked, 'Videos you like appear here.'),
+          ],
+        ),
       ),
     );
   }
 }
 
-class _StatChip extends StatelessWidget {
+class _MiniPill extends StatelessWidget {
+  final String count;
   final String label;
-  final int count;
-
-  const _StatChip({required this.label, required this.count});
+  const _MiniPill({required this.count, required this.label});
 
   @override
   Widget build(BuildContext context) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 10),
-        decoration: BoxDecoration(
-          color: Theme.of(context).colorScheme.surface,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: XhareColors.darkBorder),
-        ),
-        child: Column(
-          children: [
-            Text(formatCompactCount(count),
-                style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
-            Text(label,
-                style: const TextStyle(color: XhareColors.darkTextMuted, fontSize: 11.5)),
-          ],
-        ),
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: const Color(0xFF14141A),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: const Color(0xFF26262F)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(count, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13)),
+          const SizedBox(width: 5),
+          Text(label, style: const TextStyle(color: XhareColors.darkTextMuted, fontSize: 12)),
+        ],
       ),
     );
   }
@@ -336,7 +1078,8 @@ class _AuthFormViewState extends State<_AuthFormView> {
   final _identifierCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
   final _usernameCtrl = TextEditingController();
-  final _dobCtrl = TextEditingController(text: '2000-01-01');
+  DateTime _selectedDob = DateTime(2002, 1, 1);
+  String _gender = 'PREFER_NOT_TO_SAY';
   bool _isSignup = false;
   bool _busy = false;
   bool _obscure = true;
@@ -346,8 +1089,25 @@ class _AuthFormViewState extends State<_AuthFormView> {
     _identifierCtrl.dispose();
     _passwordCtrl.dispose();
     _usernameCtrl.dispose();
-    _dobCtrl.dispose();
     super.dispose();
+  }
+
+  String get _formattedDob =>
+      '${_selectedDob.year.toString().padLeft(4, '0')}-${_selectedDob.month.toString().padLeft(2, '0')}-${_selectedDob.day.toString().padLeft(2, '0')}';
+
+  Future<void> _pickDob() async {
+    final now = DateTime.now();
+    final maxDate = DateTime(now.year - 13, now.month, now.day);
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _selectedDob.isAfter(maxDate) ? maxDate : _selectedDob,
+      firstDate: DateTime(1925, 1, 1),
+      lastDate: maxDate,
+      helpText: 'Select Date of Birth (13+)',
+    );
+    if (picked != null && mounted) {
+      setState(() => _selectedDob = picked);
+    }
   }
 
   Future<void> _submit() async {
@@ -365,7 +1125,8 @@ class _AuthFormViewState extends State<_AuthFormView> {
           email: id,
           password: pass,
           username: _usernameCtrl.text.trim(),
-          dob: _dobCtrl.text.trim(),
+          dob: _formattedDob,
+          gender: _gender,
         );
       } else {
         await state.login(id, pass);
@@ -383,8 +1144,8 @@ class _AuthFormViewState extends State<_AuthFormView> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(24, 24, 24, 100),
       children: [
-        const SizedBox(height: 12),
-        const Center(child: XhareBrandLogo(height: 36)),
+        const SizedBox(height: 8),
+        const Center(child: XhareBrandLogo(height: 32)),
         const SizedBox(height: 14),
         Center(
           child: Text(
@@ -395,13 +1156,28 @@ class _AuthFormViewState extends State<_AuthFormView> {
         const SizedBox(height: 6),
         const Center(
           child: Text(
-            'Stream videos, join communities, and chat in real time.',
+            'Stream HD videos, schedule uploads, access Creator Studio, and chat live.',
+            textAlign: TextAlign.center,
             style: TextStyle(color: XhareColors.darkTextMuted, fontSize: 13),
           ),
         ),
-        const SizedBox(height: 24),
+        const SizedBox(height: 20),
+        XhareGoogleSignInButton(label: _isSignup ? 'Sign up with Google' : 'Continue with Google'),
+        const SizedBox(height: 14),
+        const Row(
+          children: [
+            Expanded(child: Divider()),
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: 12),
+              child: Text('or', style: TextStyle(color: XhareColors.darkTextMuted, fontSize: 12)),
+            ),
+            Expanded(child: Divider()),
+          ],
+        ),
+        const SizedBox(height: 14),
         TextField(
           controller: _identifierCtrl,
+          keyboardType: TextInputType.emailAddress,
           decoration: InputDecoration(
             hintText: _isSignup ? 'Email address' : 'Email or username',
             prefixIcon: const Icon(XhareIcons.user, size: 17),
@@ -417,12 +1193,23 @@ class _AuthFormViewState extends State<_AuthFormView> {
             ),
           ),
           const SizedBox(height: 12),
-          TextField(
-            controller: _dobCtrl,
-            decoration: const InputDecoration(
-              hintText: 'Date of birth (YYYY-MM-DD)',
-              prefixIcon: Icon(XhareIcons.cake, size: 17),
+          InkWell(
+            onTap: _pickDob,
+            borderRadius: BorderRadius.circular(24),
+            child: InputDecorator(
+              decoration: const InputDecoration(
+                labelText: 'Date of Birth (13+)',
+                prefixIcon: Icon(XhareIcons.cake, size: 17),
+                suffixIcon: Icon(XhareIcons.angleDown, size: 15),
+              ),
+              child: Text(_formattedDob, style: const TextStyle(fontWeight: FontWeight.w700)),
             ),
+          ),
+          const SizedBox(height: 12),
+          XhareGenderSelectorField(
+            value: _gender,
+            label: 'Gender (Optional)',
+            onChanged: (v) => setState(() => _gender = v),
           ),
         ],
         const SizedBox(height: 12),
@@ -458,15 +1245,74 @@ class _AuthFormViewState extends State<_AuthFormView> {
                   style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
                 ),
         ),
+        const SizedBox(height: 14),
+        Center(
+          child: InkWell(
+            onTap: () => setState(() => _isSignup = !_isSignup),
+            borderRadius: BorderRadius.circular(12),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              child: Text.rich(
+                TextSpan(
+                  text: _isSignup ? 'Already have an account? ' : 'New to XHARE? ',
+                  style: const TextStyle(color: XhareColors.darkTextMuted, fontSize: 13.5, fontWeight: FontWeight.w600),
+                  children: [
+                    TextSpan(
+                      text: _isSignup ? 'Log in' : 'Create an account',
+                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
         const SizedBox(height: 12),
-        TextButton(
-          onPressed: () => setState(() => _isSignup = !_isSignup),
-          child: Text(
-            _isSignup ? 'Already have an account? Log in' : 'New to XHARE? Create an account',
-            style: const TextStyle(color: XhareColors.accent, fontWeight: FontWeight.w700),
+        Center(
+          child: TextButton.icon(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const HelpCenterScreen()),
+            ),
+            icon: const Icon(XhareIcons.interrogation, size: 15, color: XhareColors.darkTextMuted),
+            label: const Text('Help Center, Terms & Privacy',
+                style: TextStyle(color: XhareColors.darkTextMuted, fontSize: 12.5)),
           ),
         ),
       ],
+    );
+  }
+}
+
+class _MenuRow extends StatelessWidget {
+  final IconData icon;
+  final Color? iconColor;
+  final String title;
+  final Color? titleColor;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  const _MenuRow({
+    required this.icon,
+    this.iconColor,
+    required this.title,
+    this.titleColor,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      leading: CircleAvatar(
+        radius: 18,
+        backgroundColor: const Color(0xFF1A1A22),
+        child: Icon(icon, size: 16, color: iconColor ?? Colors.white),
+      ),
+      title: Text(title, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: titleColor ?? Colors.white)),
+      subtitle: Text(subtitle, style: const TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted)),
+      trailing: const Icon(XhareIcons.angleRight, size: 14, color: XhareColors.darkTextMuted),
+      onTap: onTap,
     );
   }
 }

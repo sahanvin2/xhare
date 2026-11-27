@@ -716,16 +716,6 @@ export function Feed({ kind }: FeedProps) {
 
             <div className="ml-1 flex shrink-0 items-center gap-1 border-l border-line pl-2">
               <Link
-                href="/live"
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold text-muted transition-colors hover:bg-surface-2 hover:text-fg"
-              >
-                <span className="relative flex h-2 w-2">
-                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-400 opacity-75" />
-                  <span className="relative inline-flex h-2 w-2 rounded-full bg-red-500" />
-                </span>
-                <span>LIVE</span>
-              </Link>
-              <Link
                 href="/communities"
                 className="inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold text-muted transition-colors hover:bg-surface-2 hover:text-fg"
               >
@@ -997,17 +987,6 @@ export function Feed({ kind }: FeedProps) {
           )}
 
           <MobileTopTabs variant="overlay" activeFeedMode={contentMode} className="absolute inset-x-0 top-0 z-20" />
-          <Link
-            href="/live"
-            aria-label="Watch LIVE streams"
-            className="absolute left-3 top-[46px] z-20 inline-flex items-center gap-1.5 rounded-full bg-black/65 px-2.5 py-1 text-[11px] font-bold text-white backdrop-blur-md ring-1 ring-white/15 transition-transform active:scale-95 md:hidden"
-          >
-            <span className="relative flex h-2 w-2">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-400 opacity-75" />
-              <span className="relative inline-flex h-2 w-2 rounded-full bg-red-500" />
-            </span>
-            <span>LIVE</span>
-          </Link>
         </>
       )}
 

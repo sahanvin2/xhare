@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import '../config/app_config.dart';
 import 'token_store.dart';
 
@@ -23,9 +24,12 @@ class ApiClient {
     _dio = Dio(
       BaseOptions(
         baseUrl: AppConfig.apiBaseUrl,
-        connectTimeout: const Duration(seconds: 15),
+        connectTimeout: const Duration(seconds: 20),
         receiveTimeout: const Duration(seconds: 30),
-        headers: const {'Accept': 'application/json'},
+        headers: {
+          'Accept': 'application/json',
+          if (!kIsWeb) 'User-Agent': 'XHARE-Mobile/2.0 (Android)',
+        },
       ),
     );
 
@@ -72,6 +76,7 @@ class ApiClient {
   late final Dio _dio;
   Completer<String?>? _refreshLock;
   VoidCallback? onSessionExpired;
+  void Function(String accessToken)? onTokenRefreshed;
 
   Dio get raw => _dio;
 
@@ -109,6 +114,7 @@ class ApiClient {
             accessToken: access,
             refreshToken: nextRefresh,
           );
+          onTokenRefreshed?.call(access);
           completer.complete(access);
           return access;
         }
@@ -117,9 +123,18 @@ class ApiClient {
       onSessionExpired?.call();
       completer.complete(null);
       return null;
+    } on DioException catch (e) {
+      // Only an explicit auth rejection means the session is truly expired.
+      // Offline / 5xx / timeout failures must NOT log the creator out.
+      final status = e.response?.statusCode ?? 0;
+      if (status == 400 || status == 401 || status == 403 || status == 422) {
+        await TokenStore.instance.clearSession();
+        onSessionExpired?.call();
+      }
+      completer.complete(null);
+      return null;
     } catch (_) {
-      await TokenStore.instance.clearSession();
-      onSessionExpired?.call();
+      // Transient error: keep the stored session so the next request can retry.
       completer.complete(null);
       return null;
     } finally {

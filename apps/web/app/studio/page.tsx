@@ -23,6 +23,7 @@ import { InlineChart } from '@/components/InlineChart';
 import { PageShell } from '@/components/PageShell';
 import { SriLankaDottedMap } from '@/components/SriLankaDottedMap';
 import { StudioDiscoveryPanel } from '@/components/discovery/StudioDiscoveryPanel';
+import { StudioMusicAnalyticsPanel } from '@/components/StudioMusicAnalyticsPanel';
 import { StatCard } from '@/components/StatCard';
 import { getApiBase } from '@/lib/api-base';
 import { useAuth } from '@/lib/store';
@@ -31,6 +32,7 @@ import { cn, formatCount, formatDuration } from '@/lib/utils';
 type StudioSection =
   | 'dashboard'
   | 'analytics'
+  | 'music'
   | 'traffic'
   | 'content'
   | 'posts'
@@ -52,6 +54,7 @@ const NAV_GROUPS: Array<{
     group: 'Insights & Results',
     items: [
       { id: 'analytics', label: 'Video Results', icon: 'analytics' },
+      { id: 'music', label: 'Music Analytics', icon: 'headphones' },
       { id: 'posts', label: 'Post & Article Results', icon: 'posts' },
       { id: 'traffic', label: 'Traffic Heatmap', icon: 'globe' },
     ],
@@ -2436,6 +2439,8 @@ function StudioInner() {
             </section>
           </div>
         )}
+
+        {section === 'music' && <StudioMusicAnalyticsPanel />}
 
         {/* =================================================================
             3. CONTENT LIBRARY (SEARCH, STATUS FILTERS, BULK, ONE-BY-ONE)

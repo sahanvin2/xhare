@@ -279,11 +279,39 @@ export function ExploreClient() {
             <Icon name="explore" size="md" />
           </span>
           <div className="min-w-0">
-            <h1 className="text-2xl font-bold tracking-tight text-fg">Explore Xhare</h1>
+            <h1 className="text-2xl font-bold tracking-tight text-fg">Discover Xhare</h1>
             <p className="text-xs text-muted">
-              Browse category-wise collections, trending topics, articles, movies, short clips &amp; rising creators
+              Play multiplayer games with friends, stream free music, browse communities, movies, articles &amp; rising creators
             </p>
           </div>
+        </div>
+
+        {/* Clean Borderless 6-Hub Discover Launcher Strip (Big Custom Neon Logo + Larger Bold Name) */}
+        <div className="grid grid-cols-3 gap-4 sm:grid-cols-6">
+          {[
+            { label: 'Games', href: '/games', logo: '/logos/hub_games.webp' },
+            { label: 'Music', href: '/music', logo: '/logos/hub_music.webp' },
+            { label: 'Communities', href: '/communities', logo: '/logos/hub_communities.webp' },
+            { label: 'Videos', href: '/?tab=videos', logo: '/logos/hub_videos.webp' },
+            { label: 'Posts', href: '/posts', logo: '/logos/hub_posts.webp' },
+            { label: 'Bazaar', href: '/bazaar', logo: '/logos/hub_bazaar.webp' },
+          ].map((tile) => (
+            <Link
+              key={tile.label}
+              href={tile.href}
+              className="group flex flex-col items-center justify-center gap-2.5 rounded-2xl px-2 py-2.5 text-center transition-transform hover:scale-[1.05]"
+            >
+              <img
+                src={tile.logo}
+                alt={tile.label}
+                width={76}
+                height={76}
+                loading="eager"
+                className="h-[74px] w-[74px] shrink-0 rounded-[20px] object-cover shadow-xl transition-transform group-hover:scale-105"
+              />
+              <p className="text-[14px] font-black leading-tight text-fg">{tile.label}</p>
+            </Link>
+          ))}
         </div>
 
         {/* Prominent, Unobstructed Explore Search Bar */}

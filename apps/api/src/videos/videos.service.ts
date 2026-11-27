@@ -968,6 +968,33 @@ export class VideosService {
       data: { uniqueViewerCount: distinctViewers },
     }).catch(() => {});
 
+    if (viewerId) {
+      const progress = video.durationMs && video.durationMs > 0
+        ? Math.min(1, safeWatch / video.durationMs)
+        : completed
+          ? 1
+          : 0.25;
+      await this.prisma.client.watchHistory
+        .upsert({
+          where: { userId_videoId: { userId: viewerId, videoId } },
+          create: {
+            userId: viewerId,
+            videoId,
+            watchedAt: new Date(),
+            watchDurationMs: safeWatch,
+            progress,
+            completed: Boolean(completed || progress >= 0.85),
+          },
+          update: {
+            watchedAt: new Date(),
+            watchDurationMs: safeWatch > 0 ? safeWatch : undefined,
+            progress: progress > 0 ? progress : undefined,
+            completed: completed ? true : undefined,
+          },
+        })
+        .catch(() => {});
+    }
+
     return { ok: true, viewCount: nextViews, impressionCount: nextImpressions, completionRate: nextCompletion };
   }
 

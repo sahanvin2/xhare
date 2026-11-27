@@ -1,16 +1,22 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import '../core/network/api_client.dart';
 import '../core/network/token_store.dart';
 import '../core/socket/socket_service.dart';
 import '../models/xhare_models.dart';
+import '../services/xhare_native_bridge.dart';
 import '../services/xhare_repository.dart';
+import '../services/xhare_telemetry_service.dart';
 
 /// Root reactive state for Auth session, Dark/Light theme, and Notifications badge.
 class XhareAppState extends ChangeNotifier {
   XhareAppState({this.autoFetch = true}) {
     ApiClient.instance.onSessionExpired = _handleExpiredSession;
+    ApiClient.instance.onTokenRefreshed = (token) {
+      SocketService.instance.updateToken(token);
+    };
     _notifSub = SocketService.instance.notificationEvents.listen((_) {
       _unreadNotifications += 1;
       notifyListeners();
@@ -33,11 +39,67 @@ class XhareAppState extends ChangeNotifier {
   bool get isDark => _themeMode == ThemeMode.dark;
   bool get isReady => _ready;
   int get unreadNotifications => _unreadNotifications;
+  bool get needsProfileOnboarding =>
+      _me != null && (_me!.birthday.trim().isEmpty || _me!.gender.trim().isEmpty);
+
+  Future<void> _consumeAuthDeepLink(String rawLink) async {
+    final uri = Uri.tryParse(rawLink);
+    if (uri == null) return;
+    final accessToken = uri.queryParameters['accessToken'] ?? uri.queryParameters['oauth_token'] ?? '';
+    final refreshToken = uri.queryParameters['refreshToken'] ?? uri.queryParameters['oauth_refresh'] ?? '';
+    if (accessToken.isEmpty) return;
+    await TokenStore.instance.saveSession(
+      accessToken: accessToken,
+      refreshToken: refreshToken.isNotEmpty ? refreshToken : null,
+    );
+    try {
+      final liveUser = await _repo.getMe();
+      _me = liveUser;
+      await TokenStore.instance.saveSession(
+        accessToken: accessToken,
+        refreshToken: refreshToken.isNotEmpty ? refreshToken : null,
+        userJson: jsonEncode(liveUser.toJson()),
+      );
+      SocketService.instance.connect(accessToken);
+      XhareTelemetryService.instance.updateUser(_me);
+      await refreshUnreadCount();
+      notifyListeners();
+    } catch (_) {}
+  }
 
   Future<void> init() async {
     final savedTheme = await TokenStore.instance.getThemeMode();
     if (savedTheme == 'light') {
       _themeMode = ThemeMode.light;
+    }
+
+    // Capture Google OAuth redirect tokens cleanly on Flutter Web (`/mobile/?oauth_token=...`)
+    // AND native Android deep link (`xhare://auth/callback?accessToken=...`)
+    if (kIsWeb) {
+      final oauthToken = Uri.base.queryParameters['oauth_token'] ?? '';
+      final oauthRefresh = Uri.base.queryParameters['oauth_refresh'] ?? '';
+      if (oauthToken.isNotEmpty) {
+        await TokenStore.instance.saveSession(
+          accessToken: oauthToken,
+          refreshToken: oauthRefresh.isNotEmpty ? oauthRefresh : null,
+        );
+      }
+    } else {
+      final initialLink = await XhareNativeBridge.getInitialAuthLink();
+      if (initialLink != null && initialLink.isNotEmpty) {
+        final uri = Uri.tryParse(initialLink);
+        final tok = uri?.queryParameters['accessToken'] ?? '';
+        final ref = uri?.queryParameters['refreshToken'] ?? '';
+        if (tok.isNotEmpty) {
+          await TokenStore.instance.saveSession(
+            accessToken: tok,
+            refreshToken: ref.isNotEmpty ? ref : null,
+          );
+        }
+      }
+      XhareNativeBridge.listenAuthCallbacks((link) {
+        unawaited(_consumeAuthDeepLink(link));
+      });
     }
 
     final token = await TokenStore.instance.getAccessToken();
@@ -65,6 +127,7 @@ class XhareAppState extends ChangeNotifier {
       }
     }
     _ready = true;
+    XhareTelemetryService.instance.start(_me);
     notifyListeners();
   }
 
@@ -112,6 +175,7 @@ class XhareAppState extends ChangeNotifier {
     } catch (_) {}
 
     SocketService.instance.connect(accessToken);
+    XhareTelemetryService.instance.updateUser(_me);
     await refreshUnreadCount();
     notifyListeners();
   }
@@ -121,12 +185,14 @@ class XhareAppState extends ChangeNotifier {
     required String password,
     required String username,
     required String dob,
+    String? gender,
   }) async {
     await _repo.signup(
       email: email,
       password: password,
       username: username,
       dob: dob,
+      gender: gender,
     );
     await login(email, password);
   }
@@ -141,6 +207,7 @@ class XhareAppState extends ChangeNotifier {
         userJson: jsonEncode(_me!.toJson()),
       );
     }
+    XhareTelemetryService.instance.updateUser(_me);
     notifyListeners();
   }
 

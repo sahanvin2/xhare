@@ -1,0 +1,107 @@
+﻿route,source,desktop_first,phone_first,desktop_recheck,phone_recheck,desktop_signed_in,phone_signed_in,notes
+/2fa,apps/web/app/2fa/page.tsx,200,200,—,—,—,—,
+/404,apps/web/app/404/page.tsx,404,404,—,—,—,—,Expected not-found route.
+/about/credits,apps/web/app/about/credits/page.tsx,200,200,—,—,—,—,
+/about,apps/web/app/about/page.tsx,200,200,—,—,—,—,
+/admin/ads,apps/web/app/admin/ads/page.tsx,200,200,—,—,200,200,Guest gate checked; supplied SUPER_ADMIN used for read-only signed-in rendering.
+/admin/analytics,apps/web/app/admin/analytics/page.tsx,200,200,—,—,200,200,Guest gate checked; supplied SUPER_ADMIN used for read-only signed-in rendering.
+/admin/announcements,apps/web/app/admin/announcements/page.tsx,200,200,—,—,200,200,Guest gate checked; supplied SUPER_ADMIN used for read-only signed-in rendering.
+/admin/appeals,apps/web/app/admin/appeals/page.tsx,200,200,—,—,200,200,Guest gate checked; supplied SUPER_ADMIN used for read-only signed-in rendering.
+/admin/audit-logs,apps/web/app/admin/audit-logs/page.tsx,200,200,—,—,200,200,Guest gate checked; supplied SUPER_ADMIN used for read-only signed-in rendering.
+/admin/communities,apps/web/app/admin/communities/page.tsx,200,200,—,—,200,200,Guest gate checked; supplied SUPER_ADMIN used for read-only signed-in rendering.
+/admin/discovery,apps/web/app/admin/discovery/page.tsx,200,200,—,—,200,200,Guest gate checked; supplied SUPER_ADMIN used for read-only signed-in rendering.
+/admin/dmca,apps/web/app/admin/dmca/page.tsx,200,200,—,—,200,200,Guest gate checked; supplied SUPER_ADMIN used for read-only signed-in rendering.
+/admin/finance,apps/web/app/admin/finance/page.tsx,200,200,—,—,200,200,Guest gate checked; supplied SUPER_ADMIN used for read-only signed-in rendering.
+/admin/flags,apps/web/app/admin/flags/page.tsx,200,200,—,—,200,200,Guest gate checked; supplied SUPER_ADMIN used for read-only signed-in rendering.
+/admin/geo,apps/web/app/admin/geo/page.tsx,200,200,—,—,200,200,Guest gate checked; supplied SUPER_ADMIN used for read-only signed-in rendering.
+/admin/hashtags,apps/web/app/admin/hashtags/page.tsx,200,200,—,—,200,200,Guest gate checked; supplied SUPER_ADMIN used for read-only signed-in rendering.
+/admin/health,apps/web/app/admin/health/page.tsx,200,200,—,—,200,200,Guest gate checked; supplied SUPER_ADMIN used for read-only signed-in rendering.
+/admin/live,apps/web/app/admin/live/page.tsx,200,200,—,—,200,200,Guest gate checked; supplied SUPER_ADMIN used for read-only signed-in rendering.
+/admin,apps/web/app/admin/page.tsx,200,200,—,—,200,200,Guest gate checked; supplied SUPER_ADMIN used for read-only signed-in rendering.
+/admin/reports,apps/web/app/admin/reports/page.tsx,200,200,—,—,200,200,Guest gate checked; supplied SUPER_ADMIN used for read-only signed-in rendering.
+/admin/sounds,apps/web/app/admin/sounds/page.tsx,200,200,—,—,200,200,Guest gate checked; supplied SUPER_ADMIN used for read-only signed-in rendering.
+/admin/transparency,apps/web/app/admin/transparency/page.tsx,200,200,—,—,200,200,Guest gate checked; supplied SUPER_ADMIN used for read-only signed-in rendering.
+/admin/users,apps/web/app/admin/users/page.tsx,200,200,—,—,200,200,Guest gate checked; supplied SUPER_ADMIN used for read-only signed-in rendering.
+/admin/videos,apps/web/app/admin/videos/page.tsx,200,200,—,—,200,200,Guest gate checked; supplied SUPER_ADMIN used for read-only signed-in rendering.
+/admin/visitors,apps/web/app/admin/visitors/page.tsx,200,200,—,—,200,200,Guest gate checked; supplied SUPER_ADMIN used for read-only signed-in rendering.
+/app,apps/web/app/app/page.tsx,200,200 / JS error,200,200,—,—,Earlier failure recovered on repeat. Deployment cause unverified.
+/auth/callback,apps/web/app/auth/callback/page.tsx,500 / resource 5xx,500 / resource 5xx,200,200,—,—,Earlier failure recovered on repeat. Deployment cause unverified.
+/bazaar,apps/web/app/bazaar/page.tsx,200,200 / JS error,200,200,—,—,Earlier failure recovered on repeat. Deployment cause unverified.
+/careers,apps/web/app/careers/page.tsx,200,200,—,—,—,—,
+/communities,apps/web/app/communities/page.tsx,200,200 / JS error,200,200,—,—,Earlier failure recovered on repeat. Deployment cause unverified.
+/community,apps/web/app/community/page.tsx,500 / resource 5xx,500 / resource 5xx,200,200,—,—,Earlier failure recovered on repeat. Deployment cause unverified.
+/contact,apps/web/app/contact/page.tsx,200,200,—,—,—,—,
+/dmca,apps/web/app/dmca/page.tsx,500 / resource 5xx,500 / resource 5xx,200,200,—,—,Earlier failure recovered on repeat. Deployment cause unverified.
+/download/bvid_09c4ea4a4053852c,apps/web/app/download/[id]/page.tsx,500 / resource 5xx,500 / resource 5xx,200,200,—,—,Earlier failure recovered on repeat. Deployment cause unverified.
+/embed/bvid_8341beb7a2e1ac78,apps/web/app/embed/[id]/page.tsx,500 / resource 5xx,500 / resource 5xx,200,200,—,—,Earlier failure recovered on repeat. Deployment cause unverified.
+/explore,apps/web/app/explore/page.tsx,200,200 / resource 5xx,—,—,—,—,
+/following,apps/web/app/following/page.tsx,200,200 / JS error,200,200,200,200,Earlier failure recovered on repeat. Deployment cause unverified.
+/forgot-password,apps/web/app/forgot-password/page.tsx,200,200,—,—,—,—,
+/friends,apps/web/app/friends/page.tsx,200,200 / resource 5xx,—,—,200,200,
+/games,apps/web/app/games/page.tsx,200,200 / JS error,200,200,—,—,Earlier failure recovered on repeat. Deployment cause unverified.
+/help/getting-started,apps/web/app/help/[article]/page.tsx,200 / JS error,200 / JS error,200,200,—,—,Earlier failure recovered on repeat. Deployment cause unverified.
+/help,apps/web/app/help/page.tsx,500 / resource 5xx,500 / resource 5xx,200,200,—,—,Earlier failure recovered on repeat. Deployment cause unverified.
+/history,apps/web/app/history/page.tsx,500 / resource 5xx,500 / resource 5xx,200,200,200,200,Earlier failure recovered on repeat. Deployment cause unverified.
+/inbox,apps/web/app/inbox/page.tsx,200 / JS error,200,200,200,200,200,Earlier failure recovered on repeat. Deployment cause unverified.
+/legal/accessibility,apps/web/app/legal/accessibility/page.tsx,500 / resource 5xx,500 / resource 5xx,200,200,—,—,Earlier failure recovered on repeat. Deployment cause unverified.
+/legal/advertising-policy,apps/web/app/legal/advertising-policy/page.tsx,500 / resource 5xx,500 / resource 5xx,200,200,—,—,Earlier failure recovered on repeat. Deployment cause unverified.
+/legal/community-guidelines,apps/web/app/legal/community-guidelines/page.tsx,200 / resource 5xx,200 / resource 5xx,—,—,—,—,
+/legal/cookie-policy,apps/web/app/legal/cookie-policy/page.tsx,500 / resource 5xx,500 / resource 5xx,200,200,—,—,Earlier failure recovered on repeat. Deployment cause unverified.
+/legal/copyright,apps/web/app/legal/copyright/page.tsx,500 / resource 5xx,500 / resource 5xx,200,200,—,—,Earlier failure recovered on repeat. Deployment cause unverified.
+/legal/dmca,apps/web/app/legal/dmca/page.tsx,500 / resource 5xx,500 / resource 5xx,200,200,—,—,Earlier failure recovered on repeat. Deployment cause unverified.
+/legal/ip-policy,apps/web/app/legal/ip-policy/page.tsx,500 / resource 5xx,500 / resource 5xx,200,200,—,—,Earlier failure recovered on repeat. Deployment cause unverified.
+/legal/ip-report,apps/web/app/legal/ip-report/page.tsx,500 / resource 5xx,500 / resource 5xx,200,200,—,—,Earlier failure recovered on repeat. Deployment cause unverified.
+/legal/law-enforcement,apps/web/app/legal/law-enforcement/page.tsx,500 / resource 5xx,500 / resource 5xx,200,200,—,—,Earlier failure recovered on repeat. Deployment cause unverified.
+/legal/live-terms,apps/web/app/legal/live-terms/page.tsx,500 / resource 5xx,500 / resource 5xx,200,200,—,—,Earlier failure recovered on repeat. Deployment cause unverified.
+/legal/minor-safety,apps/web/app/legal/minor-safety/page.tsx,500 / resource 5xx,500 / resource 5xx,200,200,—,—,Earlier failure recovered on repeat. Deployment cause unverified.
+/legal/monetization-terms,apps/web/app/legal/monetization-terms/page.tsx,500 / resource 5xx,500 / resource 5xx,200,200,—,—,Earlier failure recovered on repeat. Deployment cause unverified.
+/legal,apps/web/app/legal/page.tsx,500 / resource 5xx,500 / resource 5xx,200,200,—,—,Earlier failure recovered on repeat. Deployment cause unverified.
+/legal/privacy,apps/web/app/legal/privacy/page.tsx,200 / resource 5xx,200,—,—,—,—,
+/legal/refund-policy,apps/web/app/legal/refund-policy/page.tsx,500 / resource 5xx,500 / resource 5xx,200,200,—,—,Earlier failure recovered on repeat. Deployment cause unverified.
+/legal/terms,apps/web/app/legal/terms/page.tsx,200,200 / JS error,200,200,—,—,Earlier failure recovered on repeat. Deployment cause unverified.
+/legal/transparency,apps/web/app/legal/transparency/page.tsx,500 / resource 5xx,500 / resource 5xx,200,200,—,—,Earlier failure recovered on repeat. Deployment cause unverified.
+/legal/virtual-items,apps/web/app/legal/virtual-items/page.tsx,500 / resource 5xx,500 / resource 5xx,200,200,—,—,Earlier failure recovered on repeat. Deployment cause unverified.
+/liked,apps/web/app/liked/page.tsx,500 / resource 5xx,500 / resource 5xx,200,200,200,200,Earlier failure recovered on repeat. Deployment cause unverified.
+/live/[id],apps/web/app/live/[id]/page.tsx,—,—,—,—,—,—,Source inspected; no valid live item available. Live/sounds API and public playlist sample were empty.
+/live,apps/web/app/live/page.tsx,500 / resource 5xx,500 / resource 5xx,200,200,—,—,Earlier failure recovered on repeat. Deployment cause unverified.
+/login/2fa,apps/web/app/login/2fa/page.tsx,500 / resource 5xx,500 / resource 5xx,200,200,—,—,Earlier failure recovered on repeat. Deployment cause unverified.
+/login,apps/web/app/login/page.tsx,200,200,—,—,—,—,
+/maintenance,apps/web/app/maintenance/page.tsx,500 / resource 5xx,500 / resource 5xx,200,200,—,—,Earlier failure recovered on repeat. Deployment cause unverified.
+/messages,apps/web/app/messages/page.tsx,200,200,—,—,200,200,
+/music,apps/web/app/music/page.tsx,200,200 / JS error,200,200,—,—,Earlier failure recovered on repeat. Deployment cause unverified.
+/,apps/web/app/page.tsx,200,200,—,—,—,—,
+/playlists/[id],apps/web/app/playlists/[id]/page.tsx,—,—,—,—,—,—,Source inspected; no valid live item available. Live/sounds API and public playlist sample were empty.
+/posts/legf_f792d64d0d918dd1,apps/web/app/posts/[id]/page.tsx,200 / JS error,200 / JS error,200,200,—,—,Earlier failure recovered on repeat. Deployment cause unverified.
+/posts,apps/web/app/posts/page.tsx,200,200 / JS error,200,200,—,—,Earlier failure recovered on repeat. Deployment cause unverified.
+/privacy,apps/web/app/privacy/page.tsx,500 / resource 5xx,500 / resource 5xx,200,200,—,—,Earlier failure recovered on repeat. Deployment cause unverified.
+/profile/sahan,apps/web/app/profile/[username]/page.tsx,200,200,—,—,—,—,
+/profile,apps/web/app/profile/page.tsx,200 / JS error,200,200,200,200,200,Earlier failure recovered on repeat. Deployment cause unverified.
+/safety,apps/web/app/safety/page.tsx,500 / resource 5xx,500 / resource 5xx,200,200,—,—,Earlier failure recovered on repeat. Deployment cause unverified.
+/saved,apps/web/app/saved/page.tsx,500 / resource 5xx,500 / resource 5xx,200,200,200,200,Earlier failure recovered on repeat. Deployment cause unverified.
+/search,apps/web/app/search/page.tsx,500 / resource 5xx,200 / JS error,200,200,—,—,Earlier failure recovered on repeat. Deployment cause unverified.
+/server-error,apps/web/app/server-error/page.tsx,200 / JS error,200,200,200,—,—,Earlier failure recovered on repeat. Deployment cause unverified.
+/settings/account,apps/web/app/settings/account/page.tsx,200 / JS error,200,200,200,200 / JS error,200 / JS error,Earlier failure recovered on repeat. Deployment cause unverified.
+/settings/activity,apps/web/app/settings/activity/page.tsx,200,200,—,—,200 / JS error,200 / JS error,
+/settings/content,apps/web/app/settings/content/page.tsx,200,200,—,—,200,200,
+/settings/data,apps/web/app/settings/data/page.tsx,200,200,—,—,200,200,
+/settings/delete,apps/web/app/settings/delete/page.tsx,200,200,—,—,200,200,
+/settings/language,apps/web/app/settings/language/page.tsx,200,200,—,—,200,200,
+/settings/linked,apps/web/app/settings/linked/page.tsx,200,200,—,—,200,200,
+/settings/notifications,apps/web/app/settings/notifications/page.tsx,200,200,—,—,200,200,
+/settings,apps/web/app/settings/page.tsx,200 / JS error,200 / JS error,200,200,200 / JS error,200 / JS error,Earlier failure recovered on repeat. Deployment cause unverified.
+/settings/privacy,apps/web/app/settings/privacy/page.tsx,200,200,—,—,200,200,
+/settings/security,apps/web/app/settings/security/page.tsx,200,200,—,—,200,200,
+/signup,apps/web/app/signup/page.tsx,200,200,—,—,—,—,
+/sound/[id],apps/web/app/sound/[id]/page.tsx,—,—,—,—,—,—,Source inspected; no valid live item available. Live/sounds API and public playlist sample were empty.
+/studio,apps/web/app/studio/page.tsx,200,200,—,—,200,200,
+/tag/tech,apps/web/app/tag/[name]/page.tsx,200 / JS error,200 / JS error,200,200,—,—,Earlier failure recovered on repeat. Deployment cause unverified.
+/terms,apps/web/app/terms/page.tsx,200 / JS error,200 / JS error,200,200,—,—,Earlier failure recovered on repeat. Deployment cause unverified.
+/upload,apps/web/app/upload/page.tsx,200,200,—,—,200,200,
+/verify-email,apps/web/app/verify-email/page.tsx,200 / JS error,200 / JS error,200,200,—,—,Earlier failure recovered on repeat. Deployment cause unverified.
+/video/bvid_8341beb7a2e1ac78,apps/web/app/video/[id]/page.tsx,200,200,—,—,—,—,
+/wallet,apps/web/app/wallet/page.tsx,200,200,—,—,200,200,
+/watch/bvid_09c4ea4a4053852c,apps/web/app/watch/[id]/page.tsx,200,200,—,—,—,—,
+/?tab=all,apps/web/components/Feed.tsx,200,200,—,—,—,—,
+/?tab=videos,apps/web/components/Feed.tsx,200,200,—,—,—,—,
+/@sahan,apps/web/next.config.mjs,200,200,—,—,—,—,
+/mobile/,apps/mobile/web/index.html,200,200,—,—,—,—,

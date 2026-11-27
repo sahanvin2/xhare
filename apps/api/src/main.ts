@@ -1,6 +1,7 @@
 import { ValidationPipe } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { NestFactory } from "@nestjs/core";
+import type { NestExpressApplication } from "@nestjs/platform-express";
 import { IoAdapter } from "@nestjs/platform-socket.io";
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
 import cookieParser from "cookie-parser";
@@ -9,7 +10,7 @@ import { AppModule } from "./app.module";
 import { HttpExceptionFilter } from "./common/filters/http-exception.filter";
 
 async function bootstrap(): Promise<void> {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { bodyParser: false });
   const config = app.get(ConfigService);
 
   app.use(
@@ -19,6 +20,8 @@ async function bootstrap(): Promise<void> {
     }),
   );
   app.use(cookieParser(config.get<string>("COOKIE_SECRET", "dev-cookie")));
+  app.useBodyParser("json", { limit: "25mb" });
+  app.useBodyParser("urlencoded", { extended: true, limit: "25mb" });
 
   const configuredOrigins = (config.get<string>("CORS_ORIGINS", "http://localhost:3000") ?? "")
     .split(",")

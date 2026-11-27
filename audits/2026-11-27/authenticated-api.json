@@ -1,0 +1,32 @@
+[
+  {
+    "route": "/users/me",
+    "http": 200,
+    "body": "[profile body omitted]"
+  },
+  {
+    "route": "/admin/health",
+    "http": 200,
+    "body": "{\"success\":true,\"data\":{\"status\":\"ok\",\"database\":\"up\",\"dbLatencyMs\":1,\"redis\":\"up\",\"redisLatencyMs\":1,\"bunnyStatus\":\"up\",\"bunnyLatencyMs\":702,\"bunnyLibraryId\":\"817612\",\"bunnyCdnHostname\":\"vz-06af7a96-1ff.b-cdn.net\",\"bunnyVideoCount\":7,\"bunnyStorageMb\":14546.37,\"apiUptimeSeconds\":20510,\"smtpConfigured\":true,\"emailsSent\":2,\"onlineVisitors\":64,\"totalVideos\":9,\"totalUsers\":166,\"checkedAt\":\"2026-11-27T17:10:50.692Z\"}}"
+  },
+  {
+    "route": "/admin/analytics",
+    "http": 404,
+    "body": "{\"type\":\"about:blank\",\"title\":\"Not Found\",\"status\":404,\"detail\":\"Cannot GET /api/v1/admin/analytics\",\"instance\":\"/api/v1/admin/analytics\"}"
+  },
+  {
+    "route": "/studio/overview",
+    "http": 404,
+    "body": "{\"type\":\"about:blank\",\"title\":\"Not Found\",\"status\":404,\"detail\":\"Cannot GET /api/v1/studio/overview\",\"instance\":\"/api/v1/studio/overview\"}"
+  },
+  {
+    "route": "/wallet",
+    "http": 200,
+    "body": "{\"success\":true,\"data\":{\"id\":\"wal_a24b4b3040e0fdf0\",\"userId\":\"cmv9u40se00d4ijqr2oee3w7i\",\"balanceCoins\":0,\"totalEarnedCoins\":0,\"totalSpentCoins\":0,\"totalCashOutUsd\":0,\"currency\":\"USD\",\"createdAt\":\"2026-10-15T17:50:34.238Z\",\"updatedAt\":\"2026-11-26T21:38:32.411Z\",\"withdrawableEarnedCoins\":0,\"payoutPolicy\":{\"minimumLkr\":3000,\"minimumUsd\":null,\"lkrPerUsd\":null,\"quotedAt\":null,\"available\":false,\"adCreatorPercent\":60,\"adPlatformPercent\":40}}}"
+  },
+  {
+    "route": "/media/upload",
+    "http": 404,
+    "body": "{\"type\":\"about:blank\",\"title\":\"Not Found\",\"status\":404,\"detail\":\"Cannot GET /api/v1/media/upload\",\"instance\":\"/api/v1/media/upload\"}"
+  }
+]

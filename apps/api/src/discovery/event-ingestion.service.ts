@@ -225,11 +225,35 @@ export class EventIngestionService {
       if (
         eventType === "MEANINGFUL_VIDEO_WATCH" ||
         eventType === "VIDEO_COMPLETED" ||
+        eventType === "VIDEO_REPLAYED" ||
         eventType === "MEANINGFUL_ARTICLE_READ"
       ) {
+        // Real-time watch-time / read-time quality boost for BOTH signed-in & guest viewers
+        const cdRow = await db
+          .$queryRawUnsafe<Array<{ duration_ms: number; word_count: number }>>(
+            `SELECT duration_ms, word_count FROM xhare_content_discovery WHERE content_key = $1`,
+            contentKey,
+          )
+          .catch(() => [] as Array<{ duration_ms: number; word_count: number }>);
+        const durMs = Number(cdRow[0]?.duration_ms) || 0;
+        const wc = Number(cdRow[0]?.word_count) || 120;
+        const qualityBoost =
+          eventType === "MEANINGFUL_ARTICLE_READ"
+            ? computeNormalizedArticleReadQuality(params.durationMs || 0, params.progress || 0, wc) * 0.06
+            : eventType === "VIDEO_REPLAYED"
+              ? 0.07
+              : computeNormalizedVideoWatchQuality(params.durationMs || 0, durMs, params.progress) *
+                (eventType === "VIDEO_COMPLETED" ? 0.08 : 0.05);
+
         await db.$executeRawUnsafe(
-          `UPDATE xhare_content_discovery SET meaningful_view_count = meaningful_view_count + 1 WHERE content_key = $1`,
+          `UPDATE xhare_content_discovery
+           SET meaningful_view_count = meaningful_view_count + 1,
+               engagement_score = LEAST(1.0, engagement_score + $2),
+               trend_score = LEAST(1.0, trend_score + $3)
+           WHERE content_key = $1`,
           contentKey,
+          Math.max(0.005, qualityBoost),
+          Math.max(0.004, qualityBoost * 0.8),
         );
         if (userId) {
           await db.$executeRawUnsafe(
@@ -240,6 +264,36 @@ export class EventIngestionService {
             contentKey,
           );
         }
+      } else if (
+        eventType === "VIDEO_SKIPPED" &&
+        params.metadata?.playbackStarted === true &&
+        (params.durationMs || 0) < 3000
+      ) {
+        // Genuine fast-skip bounce (<3s after playback started): gently lower engagement score
+        await db.$executeRawUnsafe(
+          `UPDATE xhare_content_discovery
+           SET engagement_score = GREATEST(0.05, engagement_score - 0.015)
+           WHERE content_key = $1`,
+          contentKey,
+        );
+      } else if (
+        eventType === "VIDEO_LIKED" ||
+        eventType === "ARTICLE_LIKED" ||
+        eventType === "VIDEO_SAVED" ||
+        eventType === "ARTICLE_SAVED" ||
+        eventType === "VIDEO_SHARED" ||
+        eventType === "ARTICLE_SHARED"
+      ) {
+        const boost = eventType.includes("SHARED") ? 0.055 : eventType.includes("SAVED") ? 0.05 : 0.035;
+        await db.$executeRawUnsafe(
+          `UPDATE xhare_content_discovery
+           SET engagement_score = LEAST(1.0, engagement_score + $2),
+               trend_score = LEAST(1.0, trend_score + $3)
+           WHERE content_key = $1`,
+          contentKey,
+          boost,
+          boost * 0.9,
+        );
       }
     }
 

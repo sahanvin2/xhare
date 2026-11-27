@@ -9,13 +9,17 @@ import '../../widgets/xhare_widgets.dart';
 import '../comments/comments_sheet.dart';
 import '../posts/post_detail_screen.dart';
 import '../posts/post_editor_sheet.dart';
+import '../profile/public_profile_screen.dart';
+import '../videos/video_watch_screen.dart';
 
 enum HomeSection { following, all, videos, posts, community }
 
 /// Mirrors MobileTopTabs (`Following | All | Videos | Posts | Community`) with
-/// Bunny Stream HLS playback, editorial post stream, and community workspaces.
+/// dedicated Bunny Stream HD Reels, Web-parity cards, live engagement counts,
+/// inline Follow, direct download pills, and community workspaces.
 class HomeHubScreen extends StatefulWidget {
-  const HomeHubScreen({super.key});
+  final ValueNotifier<HomeSection>? sectionController;
+  const HomeHubScreen({super.key, this.sectionController});
 
   @override
   State<HomeHubScreen> createState() => _HomeHubScreenState();
@@ -27,11 +31,21 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
 
   // All / Videos / Following
   bool _loadingFeed = true;
+  bool _loadingReels = false;
   List<UnifiedFeedEntry> _allItems = [];
+  List<XhareVideo> _videoReels = [];
   List<UnifiedFeedEntry> _followingItems = [];
   List<XhareAuthor> _followedCreators = [];
   String _selectedFollowingCreatorId = '';
   int _activeVideoPage = 0;
+
+  // Reels player controls & clean mode
+  final Map<String, XharePlayerHandle> _reelHandles = {};
+  final Set<String> _followedIds = {};
+  final Set<String> _expandedCaptions = {};
+  bool _reelsMuted = true;
+  bool _reelsCleanMode = false;
+  bool _guestPromptShown = false;
 
   // Posts tab
   bool _loadingPosts = false;
@@ -45,11 +59,24 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
   XhareCommunity? _activeCommunity;
   List<XharePost> _commPosts = [];
   List<Map<String, dynamic>> _commChat = [];
-  int _commSubTab = 0; // 0 Feed, 1 Guidance, 2 Chat
+  int _commSubTab = 0;
   bool _sendingCommChat = false;
   final _commChatCtrl = TextEditingController();
 
   bool _didInit = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.sectionController?.addListener(_onExternalSection);
+  }
+
+  void _onExternalSection() {
+    final target = widget.sectionController?.value;
+    if (target != null && target != _section && mounted) {
+      _selectSection(target);
+    }
+  }
 
   @override
   void didChangeDependencies() {
@@ -59,6 +86,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
     final state = XhareStateScope.of(context);
     if (state.autoFetch) {
       _loadForYou();
+      _loadVideoReels();
     } else {
       _loadingFeed = false;
     }
@@ -66,15 +94,20 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
 
   @override
   void dispose() {
+    widget.sectionController?.removeListener(_onExternalSection);
     _postSearchCtrl.dispose();
     _commChatCtrl.dispose();
     super.dispose();
   }
 
+  XharePlayerHandle _handleFor(String videoId) {
+    return _reelHandles.putIfAbsent(videoId, () => XharePlayerHandle());
+  }
+
   Future<void> _loadForYou() async {
     setState(() => _loadingFeed = true);
     try {
-      final list = await _repo.fetchForYouFeed(format: 'all', limit: 20);
+      final list = await _repo.fetchForYouFeed(format: 'all', limit: 28);
       if (mounted) {
         setState(() {
           _allItems = list;
@@ -86,18 +119,41 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
     }
   }
 
+  Future<void> _loadVideoReels() async {
+    setState(() => _loadingReels = true);
+    try {
+      final list = await _repo.fetchForYouFeed(format: 'video', limit: 30);
+      final vids = list
+          .where((e) => e.video != null && e.video!.videoUrl.isNotEmpty)
+          .map((e) => e.video!)
+          .toList();
+      if (mounted) {
+        setState(() {
+          _videoReels = vids;
+          _loadingReels = false;
+        });
+        if (vids.isNotEmpty) {
+          _repo.recordVideoView(vids.first.id);
+        }
+      }
+    } catch (_) {
+      if (mounted) setState(() => _loadingReels = false);
+    }
+  }
+
   Future<void> _loadFollowing() async {
     setState(() => _loadingFeed = true);
     try {
       final res = await _repo.fetchFollowingFeed(
-        authorId: _selectedFollowingCreatorId.isNotEmpty
-            ? _selectedFollowingCreatorId
-            : null,
+        authorId: _selectedFollowingCreatorId.isNotEmpty ? _selectedFollowingCreatorId : null,
       );
       if (mounted) {
         setState(() {
           _followingItems = res.items;
           _followedCreators = res.followedCreators;
+          for (final c in res.followedCreators) {
+            _followedIds.add(c.id);
+          }
           _loadingFeed = false;
         });
       }
@@ -182,15 +238,91 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
     }
   }
 
+  Future<void> _toggleFollowCreator(String authorId, String username) async {
+    if (!await requireSignedIn(context)) return;
+    if (!mounted || authorId.isEmpty) return;
+    final isNowFollowing = !_followedIds.contains(authorId);
+    setState(() {
+      if (isNowFollowing) {
+        _followedIds.add(authorId);
+      } else {
+        _followedIds.remove(authorId);
+      }
+    });
+    try {
+      await _repo.followUser(authorId, follow: isNowFollowing);
+      if (mounted) {
+        showXhareToast(context, isNowFollowing ? 'Following @$username' : 'Unfollowed @$username');
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          if (isNowFollowing) {
+            _followedIds.remove(authorId);
+          } else {
+            _followedIds.add(authorId);
+          }
+        });
+        showXhareToast(context, e.toString(), isError: true);
+      }
+    }
+  }
+
+  void _syncVideoUpdate(XhareVideo updated) {
+    setState(() {
+      final rIdx = _videoReels.indexWhere((v) => v.id == updated.id);
+      if (rIdx != -1) _videoReels[rIdx] = updated;
+      for (int i = 0; i < _allItems.length; i++) {
+        if (_allItems[i].video?.id == updated.id) {
+          _allItems[i] = UnifiedFeedEntry(
+            contentKey: _allItems[i].contentKey,
+            itemType: _allItems[i].itemType,
+            reasonText: _allItems[i].reasonText,
+            video: updated,
+          );
+        }
+      }
+      for (int i = 0; i < _followingItems.length; i++) {
+        if (_followingItems[i].video?.id == updated.id) {
+          _followingItems[i] = UnifiedFeedEntry(
+            contentKey: _followingItems[i].contentKey,
+            itemType: _followingItems[i].itemType,
+            reasonText: _followingItems[i].reasonText,
+            video: updated,
+          );
+        }
+      }
+    });
+  }
+
+  void _removeAuthorItems(String authorId) {
+    setState(() {
+      _allItems.removeWhere((e) => e.post?.authorId == authorId || e.video?.authorId == authorId);
+      _followingItems.removeWhere((e) => e.post?.authorId == authorId || e.video?.authorId == authorId);
+      _posts.removeWhere((p) => p.authorId == authorId);
+      _videoReels.removeWhere((v) => v.authorId == authorId);
+    });
+  }
+
   void _selectSection(HomeSection next) {
     setState(() => _section = next);
     if (next == HomeSection.following && _followingItems.isEmpty) {
       _loadFollowing();
+    } else if (next == HomeSection.videos && _videoReels.isEmpty) {
+      _loadVideoReels();
     } else if (next == HomeSection.posts && _posts.isEmpty) {
       _loadPosts();
     } else if (next == HomeSection.community && _communities.isEmpty) {
       _loadCommunities();
     }
+  }
+
+  void _maybePromptGuestLogin() {
+    if (_guestPromptShown) return;
+    final state = XhareStateScope.of(context);
+    if (state.isLoggedIn) return;
+    _guestPromptShown = true;
+    showXhareAuthDialog(context);
   }
 
   @override
@@ -244,7 +376,9 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
       case HomeSection.following:
         return _buildFollowingBody();
       case HomeSection.all:
-        return _buildUnifiedList(_allItems, onRefresh: _loadForYou);
+        return _buildUnifiedList(_allItems, onRefresh: () async {
+          await Future.wait([_loadForYou(), _loadVideoReels()]);
+        });
       case HomeSection.videos:
         return _buildVerticalVideoReels();
       case HomeSection.posts:
@@ -263,20 +397,33 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(XhareIcons.users, size: 42, color: XhareColors.primary),
+              const Icon(XhareIcons.users, size: 44, color: XhareColors.primary),
               const SizedBox(height: 12),
               const Text(
                 'Follow your favorite creators',
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
               ),
               const SizedBox(height: 6),
               const Text(
-                'Sign in from the Profile tab to see videos, posts, and live broadcasts from creators you follow.',
+                'Sign in to see HD videos, posts, and live broadcasts from creators you follow.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: XhareColors.darkTextMuted, fontSize: 13),
               ),
               const SizedBox(height: 16),
-              OutlinedButton(
+              FilledButton(
+                onPressed: () async {
+                  final ok = await showXhareAuthDialog(context);
+                  if (ok && mounted) _loadFollowing();
+                },
+                style: FilledButton.styleFrom(
+                  backgroundColor: XhareColors.primary,
+                  shape: const StadiumBorder(),
+                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                ),
+                child: const Text('Log in / Sign up', style: TextStyle(fontWeight: FontWeight.w800)),
+              ),
+              const SizedBox(height: 8),
+              TextButton(
                 onPressed: () => _selectSection(HomeSection.all),
                 child: const Text('Browse All Feed'),
               ),
@@ -395,73 +542,102 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
     }
     return RefreshIndicator(
       onRefresh: onRefresh,
-      child: ListView.separated(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
-        itemCount: items.length,
-        separatorBuilder: (_, _) => const Divider(height: 28),
-        itemBuilder: (ctx, idx) {
-          final entry = items[idx];
-          if (entry.post != null) {
-            return _PostFeedCard(
-              post: entry.post!,
-              reasonText: entry.reasonText,
-              onUpdated: (p) {
-                setState(() {
-                  items[idx] = UnifiedFeedEntry(
-                    contentKey: entry.contentKey,
-                    itemType: entry.itemType,
-                    reasonText: entry.reasonText,
-                    post: p,
-                  );
-                });
-              },
-              onDeleted: () => setState(() => items.removeAt(idx)),
-            );
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (notif) {
+          if (notif.metrics.pixels > 2200 && !XhareStateScope.of(context).isLoggedIn && !_guestPromptShown) {
+            _maybePromptGuestLogin();
           }
-          if (entry.video != null) {
-            return _VideoFeedCard(
-              video: entry.video!,
-              reasonText: entry.reasonText,
-              onUpdated: (v) {
-                setState(() {
-                  items[idx] = UnifiedFeedEntry(
-                    contentKey: entry.contentKey,
-                    itemType: entry.itemType,
-                    reasonText: entry.reasonText,
-                    video: v,
-                  );
-                });
-              },
-            );
-          }
-          if (entry.liveStream != null) {
-            return _LiveStreamCard(live: entry.liveStream!);
-          }
-          return const SizedBox.shrink();
+          return false;
         },
+        child: ListView.separated(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+          itemCount: items.length,
+          separatorBuilder: (_, _) => const Divider(height: 28),
+          itemBuilder: (ctx, idx) {
+            final entry = items[idx];
+            if (entry.post != null) {
+              return _PostFeedCard(
+                post: entry.post!,
+                contentKey: entry.contentKey,
+                reasonText: entry.reasonText,
+                isFollowed: _followedIds.contains(entry.post!.authorId) || entry.post!.author.following,
+                onToggleFollow: () => _toggleFollowCreator(entry.post!.authorId, entry.post!.author.username),
+                onUpdated: (p) {
+                  setState(() {
+                    items[idx] = UnifiedFeedEntry(
+                      contentKey: entry.contentKey,
+                      itemType: entry.itemType,
+                      reasonText: entry.reasonText,
+                      post: p,
+                    );
+                  });
+                },
+                onDeleted: () => setState(() => items.removeAt(idx)),
+                onHideAuthor: () => _removeAuthorItems(entry.post!.authorId),
+              );
+            }
+            if (entry.video != null) {
+              return _VideoFeedCard(
+                video: entry.video!,
+                contentKey: entry.contentKey,
+                reasonText: entry.reasonText,
+                isFollowed: _followedIds.contains(entry.video!.authorId) || entry.video!.author.following,
+                onToggleFollow: () => _toggleFollowCreator(entry.video!.authorId, entry.video!.author.username),
+                onUpdated: _syncVideoUpdate,
+                onHidden: () => setState(() => items.removeAt(idx)),
+                onHideAuthor: () => _removeAuthorItems(entry.video!.authorId),
+              );
+            }
+            if (entry.liveStream != null) {
+              return _LiveStreamCard(live: entry.liveStream!);
+            }
+            return const SizedBox.shrink();
+          },
+        ),
       ),
     );
   }
 
+  /// Fullscreen TikTok/Reels Video Stage matching Web Mobile Videos Tab:
+  /// - Dedicated Bunny Stream HD videos (`format: 'video'`)
+  /// - Top-left `● LIVE` pill, Top-right Mute + Rotate + Fullscreen controls
+  /// - Right Action Rail: Avatar + Follow `+`, Like, Comment, Save, Gift, Share, `☰` Playback Options
+  /// - Bottom-left creator `@username`, expandable caption (`more`), `Original sound — @creator`
+  ///   lifted cleanly ABOVE the draggable timeline scrubber (ZERO overlap!)
   Widget _buildVerticalVideoReels() {
-    final videos = _allItems
-        .where((e) => e.video != null && e.video!.videoUrl.isNotEmpty)
-        .map((e) => e.video!)
-        .toList();
-    if (_loadingFeed) {
+    final videos = _videoReels.isNotEmpty
+        ? _videoReels
+        : _allItems
+            .where((e) => e.video != null && e.video!.videoUrl.isNotEmpty)
+            .map((e) => e.video!)
+            .toList();
+
+    if (_loadingReels && videos.isEmpty) {
       return const ColoredBox(
         color: Colors.black,
         child: Center(child: CircularProgressIndicator()),
       );
     }
     if (videos.isEmpty) {
-      return const ColoredBox(
+      return ColoredBox(
         color: Colors.black,
         child: Center(
-          child: Text('No videos available yet.', style: TextStyle(color: Colors.white70)),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('No videos loaded yet.', style: TextStyle(color: Colors.white70)),
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                onPressed: _loadVideoReels,
+                icon: const Icon(XhareIcons.refresh, size: 15),
+                label: const Text('Reload Videos'),
+              ),
+            ],
+          ),
         ),
       );
     }
+
     return ColoredBox(
       color: Colors.black,
       child: PageView.builder(
@@ -470,183 +646,358 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
         onPageChanged: (i) {
           setState(() => _activeVideoPage = i);
           _repo.recordVideoView(videos[i].id);
+          if (i >= 3 && !XhareStateScope.of(context).isLoggedIn && !_guestPromptShown) {
+            _maybePromptGuestLogin();
+          }
         },
         itemBuilder: (ctx, i) {
           final v = videos[i];
+          final handle = _handleFor(v.id);
+          final isLong = v.kind.toUpperCase() == 'LONG';
+          final me = XhareStateScope.of(context).me;
+          final isOwnVideo = me != null && me.id == v.authorId;
+          final isFollowing = _followedIds.contains(v.authorId) || v.author.following;
+          final captionExpanded = _expandedCaptions.contains(v.id);
+          final captionBody = v.caption.trim().isNotEmpty ? v.caption.trim() : v.title;
+
           return Stack(
             fit: StackFit.expand,
             children: [
               XhareVideoPlayerBox(
+                videoId: v.id,
+                creatorId: v.authorId,
                 videoUrl: v.videoUrl,
+                qualityStreams: v.qualityStreams,
                 thumbUrl: v.thumbUrl,
                 title: v.title,
                 durationMs: v.durationMs,
                 autoPlay: i == _activeVideoPage,
+                fit: isLong ? BoxFit.contain : BoxFit.cover,
+                reelsMode: true,
+                cleanMode: _reelsCleanMode,
+                onCleanModeChanged: (val) => setState(() => _reelsCleanMode = val),
+                onMuteChanged: (m) => setState(() => _reelsMuted = m),
+                handle: handle,
               ),
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                child: IgnorePointer(
-                  child: Container(
-                    height: 220,
-                    decoration: const BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.bottomCenter,
-                        end: Alignment.topCenter,
-                        colors: [Colors.black87, Colors.transparent],
+
+              // Subtle bottom readability gradient (kept ABOVE the timeline scrubber so time & bar stay 100% bright!)
+              if (!_reelsCleanMode)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 60,
+                  child: IgnorePointer(
+                    child: Container(
+                      height: 200,
+                      decoration: const BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.bottomCenter,
+                          end: Alignment.topCenter,
+                          colors: [Colors.black87, Colors.black38, Colors.transparent],
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
+
+              // Top Controls: Exit Clean (when cleanMode) + Top-Right Mute / Rotate (landscape only) / Fullscreen
               Positioned(
-                left: 16,
-                right: 84,
-                bottom: 24,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                top: 10,
+                left: 14,
+                right: 12,
+                child: Row(
                   children: [
-                    Row(
-                      children: [
-                        Text(
-                          '@${v.author.username}',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w800,
-                            fontSize: 15,
+                    if (_reelsCleanMode)
+                      InkWell(
+                        onTap: () => setState(() => _reelsCleanMode = false),
+                        borderRadius: BorderRadius.circular(16),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: Colors.black54,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: Colors.white24),
                           ),
+                          child: const Text('Exit Clean',
+                              style: TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w700)),
                         ),
-                        if (v.author.verified) ...[
-                          const SizedBox(width: 4),
-                          const Icon(XhareIcons.badgeCheck, color: XhareColors.accent, size: 15),
-                        ],
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      v.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 14.5,
                       ),
+                    const Spacer(),
+                    _ReelTopButton(
+                      icon: _reelsMuted ? XhareIcons.volumeMute : XhareIcons.volume,
+                      tooltip: _reelsMuted ? 'Unmute' : 'Mute',
+                      onTap: handle.toggleMute,
                     ),
-                    if (v.caption.isNotEmpty) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        v.caption,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(color: Colors.white70, fontSize: 13),
+                    if (isLong) ...[
+                      const SizedBox(width: 8),
+                      _ReelTopButton(
+                        icon: XhareIcons.rotateRight,
+                        tooltip: 'Rotate fullscreen',
+                        onTap: handle.toggleRotate,
                       ),
                     ],
-                  ],
-                ),
-              ),
-              Positioned(
-                right: 12,
-                bottom: 28,
-                child: Column(
-                  children: [
-                    XhareAvatar(
-                      imageUrl: v.author.avatarUrl,
-                      name: v.author.displayName,
-                      verified: v.author.verified,
-                      ring: true,
-                      radius: 22,
-                    ),
-                    const SizedBox(height: 18),
-                    _RailAction(
-                      icon: v.liked ? XhareIcons.heartSolid : XhareIcons.heart,
-                      color: v.liked ? XhareColors.primary : Colors.white,
-                      label: formatCompactCount(v.likeCount),
-                      onTap: () async {
-                        if (!await requireSignedIn(context)) return;
-                        final idx = _allItems.indexWhere((e) => e.video?.id == v.id);
-                        if (idx == -1) return;
-                        final prev = _allItems[idx];
-                        final next = !v.liked;
-                        setState(() {
-                          _allItems[idx] = UnifiedFeedEntry(
-                            contentKey: prev.contentKey,
-                            itemType: prev.itemType,
-                            video: v.copyWith(
-                              liked: next,
-                              likeCount: (v.likeCount + (next ? 1 : -1)).clamp(0, 999999),
-                            ),
-                          );
-                        });
-                        try {
-                          await _repo.toggleVideoLike(v.id);
-                        } catch (e) {
-                          if (mounted) {
-                            setState(() => _allItems[idx] = prev);
-                            showXhareToast(context, e.toString(), isError: true);
-                          }
-                        }
-                      },
-                    ),
-                    const SizedBox(height: 14),
-                    _RailAction(
-                      icon: XhareIcons.commentSolid,
-                      color: Colors.white,
-                      label: formatCompactCount(v.commentCount),
-                      onTap: () => showXhareCommentsSheet(
-                        context,
-                        title: v.title,
-                        initialCount: v.commentCount,
-                        isPost: false,
-                        targetId: v.id,
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    _RailAction(
-                      icon: v.saved ? XhareIcons.bookmarkSolid : XhareIcons.bookmark,
-                      color: v.saved ? XhareColors.accent : Colors.white,
-                      label: formatCompactCount(v.saveCount),
-                      onTap: () async {
-                        if (!await requireSignedIn(context)) return;
-                        final idx = _allItems.indexWhere((e) => e.video?.id == v.id);
-                        if (idx == -1) return;
-                        final prev = _allItems[idx];
-                        final next = !v.saved;
-                        setState(() {
-                          _allItems[idx] = UnifiedFeedEntry(
-                            contentKey: prev.contentKey,
-                            itemType: prev.itemType,
-                            video: v.copyWith(
-                              saved: next,
-                              saveCount: (v.saveCount + (next ? 1 : -1)).clamp(0, 999999),
-                            ),
-                          );
-                        });
-                        try {
-                          await _repo.toggleVideoSave(v.id);
-                        } catch (e) {
-                          if (mounted) {
-                            setState(() => _allItems[idx] = prev);
-                            showXhareToast(context, e.toString(), isError: true);
-                          }
-                        }
-                      },
-                    ),
-                    const SizedBox(height: 14),
-                    _RailAction(
-                      icon: XhareIcons.share,
-                      color: Colors.white,
-                      label: 'Share',
-                      onTap: () => showXhareShareSheet(
-                        context,
-                        title: v.title,
-                        url: 'https://xhare.cc/watch/${v.id}',
+                    const SizedBox(width: 8),
+                    _ReelTopButton(
+                      icon: XhareIcons.expand,
+                      tooltip: 'Watch Fullscreen',
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => VideoWatchScreen(video: v)),
                       ),
                     ),
                   ],
                 ),
               ),
+
+              // Bottom-Left Metadata — Lifted cleanly ABOVE the timeline scrubber (`bottom: 66`)
+              if (!_reelsCleanMode)
+                Positioned(
+                  left: 14,
+                  right: 78,
+                  bottom: 66,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      GestureDetector(
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => PublicProfileScreen(
+                              usernameOrId: v.author.username,
+                              initialAuthor: v.author,
+                            ),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              '@${v.author.username}',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w900,
+                                fontSize: 15,
+                                shadows: [Shadow(color: Colors.black, blurRadius: 6)],
+                              ),
+                            ),
+                            if (v.author.verified) ...[
+                              const SizedBox(width: 5),
+                              const Icon(XhareIcons.badgeCheck, color: XhareColors.accent, size: 15),
+                            ],
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 5),
+                      GestureDetector(
+                        onTap: () {
+                          setState(() {
+                            if (captionExpanded) {
+                              _expandedCaptions.remove(v.id);
+                            } else {
+                              _expandedCaptions.add(v.id);
+                            }
+                          });
+                        },
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              captionBody,
+                              maxLines: captionExpanded ? 6 : 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w600,
+                                fontSize: 13.5,
+                                height: 1.35,
+                                shadows: [Shadow(color: Colors.black, blurRadius: 5)],
+                              ),
+                            ),
+                            if (captionBody.length > 68)
+                              Text(
+                                captionExpanded ? 'less' : 'more',
+                                style: const TextStyle(
+                                  color: Colors.white70,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 12,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.52),
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(color: Colors.white24),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(XhareIcons.music, color: XhareColors.accent, size: 13),
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                'Original sound — @${v.author.username}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
+              // Right Action Rail — Compact spacing so ALL 7 icons (Avatar, Like, Comment, Save, Gift, Share, ☰ Options) fit cleanly
+              if (!_reelsCleanMode)
+                Positioned(
+                  right: 10,
+                  bottom: 14,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Stack(
+                        clipBehavior: Clip.none,
+                        alignment: Alignment.bottomCenter,
+                        children: [
+                          GestureDetector(
+                            onTap: () => Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => PublicProfileScreen(
+                                  usernameOrId: v.author.username,
+                                  initialAuthor: v.author,
+                                ),
+                              ),
+                            ),
+                            child: XhareAvatar(
+                              imageUrl: v.author.avatarUrl,
+                              name: v.author.displayName,
+                              verified: v.author.verified,
+                              ring: true,
+                              radius: 20,
+                            ),
+                          ),
+                          if (!isOwnVideo && !isFollowing)
+                            Positioned(
+                              bottom: -7,
+                              child: GestureDetector(
+                                onTap: () => _toggleFollowCreator(v.authorId, v.author.username),
+                                child: Container(
+                                  width: 19,
+                                  height: 19,
+                                  decoration: const BoxDecoration(
+                                    color: XhareColors.primary,
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: const Icon(XhareIcons.plus, color: Colors.white, size: 10),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      _RailAction(
+                        icon: v.liked ? XhareIcons.heartSolid : XhareIcons.heart,
+                        color: v.liked ? XhareColors.primary : Colors.white,
+                        label: formatCompactCount(v.likeCount),
+                        onTap: () async {
+                          if (!await requireSignedIn(context)) return;
+                          final next = !v.liked;
+                          final optimistic = v.copyWith(
+                            liked: next,
+                            likeCount: (v.likeCount + (next ? 1 : -1)).clamp(0, 9999999),
+                          );
+                          _syncVideoUpdate(optimistic);
+                          try {
+                            await _repo.toggleVideoLike(v.id);
+                          } catch (e) {
+                            _syncVideoUpdate(v);
+                            if (mounted) showXhareToast(context, e.toString(), isError: true);
+                          }
+                        },
+                      ),
+                      const SizedBox(height: 6),
+                      _RailAction(
+                        icon: XhareIcons.commentSolid,
+                        color: Colors.white,
+                        label: formatCompactCount(v.commentCount),
+                        onTap: () async {
+                          final nextCount = await showXhareCommentsSheet(
+                            context,
+                            title: v.title,
+                            initialCount: v.commentCount,
+                            isPost: false,
+                            targetId: v.id,
+                          );
+                          if (nextCount != null && mounted) {
+                            _syncVideoUpdate(v.copyWith(commentCount: nextCount));
+                          }
+                        },
+                      ),
+                      const SizedBox(height: 6),
+                      _RailAction(
+                        icon: v.saved ? XhareIcons.bookmarkSolid : XhareIcons.bookmark,
+                        color: v.saved ? XhareColors.accent : Colors.white,
+                        label: formatCompactCount(v.saveCount),
+                        onTap: () async {
+                          if (!await requireSignedIn(context)) return;
+                          final next = !v.saved;
+                          final optimistic = v.copyWith(
+                            saved: next,
+                            saveCount: (v.saveCount + (next ? 1 : -1)).clamp(0, 9999999),
+                          );
+                          _syncVideoUpdate(optimistic);
+                          try {
+                            await _repo.toggleVideoSave(v.id);
+                          } catch (e) {
+                            _syncVideoUpdate(v);
+                            if (mounted) showXhareToast(context, e.toString(), isError: true);
+                          }
+                        },
+                      ),
+                      const SizedBox(height: 6),
+                      _RailAction(
+                        icon: XhareIcons.gift,
+                        color: Colors.white,
+                        label: 'Gift',
+                        onTap: () => showXhareGiftSheet(
+                          context,
+                          recipient: v.author,
+                          videoId: v.id,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      _RailAction(
+                        icon: XhareIcons.share,
+                        color: Colors.white,
+                        label: formatCompactCount(v.shareCount),
+                        onTap: () => showXhareShareSheet(
+                          context,
+                          title: v.title,
+                          url: xhareWebLink('/watch/${v.id}'),
+                          heading: 'Share video',
+                          videoId: v.id,
+                          onShared: () => _syncVideoUpdate(v.copyWith(shareCount: v.shareCount + 1)),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      _RailAction(
+                        icon: XhareIcons.list,
+                        color: Colors.white,
+                        label: '',
+                        onTap: handle.openOptions,
+                      ),
+                    ],
+                  ),
+                ),
             ],
           );
         },
@@ -729,8 +1080,13 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
                     separatorBuilder: (_, _) => const Divider(height: 28),
                     itemBuilder: (ctx, i) => _PostFeedCard(
                       post: _posts[i],
+                      contentKey: 'post:${_posts[i].id}',
+                      isFollowed: _followedIds.contains(_posts[i].authorId) || _posts[i].author.following,
+                      onToggleFollow: () =>
+                          _toggleFollowCreator(_posts[i].authorId, _posts[i].author.username),
                       onUpdated: (p) => setState(() => _posts[i] = p),
                       onDeleted: () => setState(() => _posts.removeAt(i)),
+                      onHideAuthor: () => _removeAuthorItems(_posts[i].authorId),
                     ),
                   ),
                 ),
@@ -806,10 +1162,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
                       fit: StackFit.expand,
                       children: [
                         if (_activeCommunity!.bannerUrl.isNotEmpty)
-                          XhareNetworkImage(
-                            imageUrl: _activeCommunity!.bannerUrl,
-                            fit: BoxFit.cover,
-                          )
+                          XhareNetworkImage(imageUrl: _activeCommunity!.bannerUrl, fit: BoxFit.cover)
                         else
                           Container(color: XhareColors.darkSurface2),
                         Container(color: Colors.black.withValues(alpha: 0.42)),
@@ -850,8 +1203,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
                                 onPressed: () async {
                                   if (!await requireSignedIn(context)) return;
                                   try {
-                                    final joined =
-                                        await _repo.toggleJoinCommunity(_activeCommunity!.id);
+                                    final joined = await _repo.toggleJoinCommunity(_activeCommunity!.id);
                                     if (!mounted) return;
                                     showXhareToast(
                                       context,
@@ -916,8 +1268,12 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
                   padding: const EdgeInsets.only(bottom: 18),
                   child: _PostFeedCard(
                     post: p,
+                    contentKey: 'post:${p.id}',
+                    isFollowed: _followedIds.contains(p.authorId) || p.author.following,
+                    onToggleFollow: () => _toggleFollowCreator(p.authorId, p.author.username),
                     onUpdated: (_) => _loadCommunityWorkspace(_activeCommunity!.id),
                     onDeleted: () => _loadCommunityWorkspace(_activeCommunity!.id),
+                    onHideAuthor: () => _removeAuthorItems(p.authorId),
                   ),
                 ),
               )
@@ -982,10 +1338,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
                     verified: verified,
                     radius: 16,
                   ),
-                  title: Text(
-                    displayName,
-                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
-                  ),
+                  title: Text(displayName, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
                   subtitle: Text((m['body'] ?? '').toString()),
                 );
               }),
@@ -1017,6 +1370,32 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
             ],
           ],
         ],
+      ),
+    );
+  }
+}
+
+class _ReelTopButton extends StatelessWidget {
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+  const _ReelTopButton({required this.icon, required this.tooltip, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20),
+        child: Container(
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            color: Colors.black.withValues(alpha: 0.55),
+            shape: BoxShape.circle,
+          ),
+          child: Icon(icon, color: Colors.white, size: 18),
+        ),
       ),
     );
   }
@@ -1090,33 +1469,45 @@ class _MiniChipTab extends StatelessWidget {
 
 class _PostFeedCard extends StatelessWidget {
   final XharePost post;
+  final String contentKey;
   final String? reasonText;
+  final bool isFollowed;
+  final VoidCallback onToggleFollow;
   final ValueChanged<XharePost> onUpdated;
   final VoidCallback onDeleted;
+  final VoidCallback onHideAuthor;
 
   const _PostFeedCard({
     required this.post,
+    required this.contentKey,
     this.reasonText,
+    required this.isFollowed,
+    required this.onToggleFollow,
     required this.onUpdated,
     required this.onDeleted,
+    required this.onHideAuthor,
   });
 
   @override
   Widget build(BuildContext context) {
     final appState = XhareStateScope.of(context);
+    final isSelf = appState.me != null && appState.me!.id == post.authorId;
     final isOwner = appState.me != null &&
-        (appState.me!.id == post.authorId ||
-            appState.me!.role == 'SUPER_ADMIN' ||
-            appState.me!.role == 'ADMIN');
+        (isSelf || appState.me!.role == 'SUPER_ADMIN' || appState.me!.role == 'ADMIN');
     final preview = post.body.replaceAll(RegExp(r'<[^>]*>'), '').trim();
     final excerpt = preview.length > 180 ? '${preview.substring(0, 180)}...' : preview;
+    final shareLink = xhareWebLink('/posts/${post.id}');
 
     return InkWell(
       onTap: () async {
-        final deleted = await Navigator.of(context).push<bool>(
+        final result = await Navigator.of(context).push<Object?>(
           MaterialPageRoute(builder: (_) => PostDetailScreen(post: post)),
         );
-        if (deleted == true) onDeleted();
+        if (result == true) {
+          onDeleted();
+        } else if (result is XharePost) {
+          onUpdated(result);
+        }
       },
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1124,25 +1515,65 @@ class _PostFeedCard extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              XhareAvatar(
-                imageUrl: post.author.avatarUrl,
-                name: post.author.displayName,
-                verified: post.author.verified,
-                radius: 17,
+              GestureDetector(
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => PublicProfileScreen(
+                      usernameOrId: post.author.username,
+                      initialAuthor: post.author,
+                    ),
+                  ),
+                ),
+                child: XhareAvatar(
+                  imageUrl: post.author.avatarUrl,
+                  name: post.author.displayName,
+                  verified: post.author.verified,
+                  radius: 17,
+                ),
               ),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      post.author.displayName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
+                    Row(
+                      children: [
+                        Flexible(
+                          child: GestureDetector(
+                            onTap: () => Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => PublicProfileScreen(
+                                  usernameOrId: post.author.username,
+                                  initialAuthor: post.author,
+                                ),
+                              ),
+                            ),
+                            child: Text(
+                              post.author.displayName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
+                            ),
+                          ),
+                        ),
+                        if (!isSelf) ...[
+                          const Text(' \u00b7 ', style: TextStyle(color: XhareColors.darkTextMuted)),
+                          InkWell(
+                            onTap: onToggleFollow,
+                            child: Text(
+                              isFollowed ? 'Following' : 'Follow',
+                              style: TextStyle(
+                                color: isFollowed ? XhareColors.darkTextMuted : XhareColors.primary,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 12.5,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                     Text(
-                      '@${post.author.username} \u00b7 ${formatRelativeTime(post.createdAt)}',
+                      '@${post.author.username} \u00b7 ${formatRelativeTime(post.createdAt)}${reasonText != null && reasonText!.isNotEmpty ? ' \u00b7 $reasonText' : ''}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted),
@@ -1151,8 +1582,14 @@ class _PostFeedCard extends StatelessWidget {
                 ),
               ),
               XharePostOverflowButton(
-                shareUrl: 'https://xhare.cc/posts/${post.id}',
+                shareUrl: shareLink,
                 shareTitle: post.title,
+                contentKey: contentKey,
+                targetId: post.id,
+                targetType: 'post',
+                authorId: post.authorId,
+                authorUsername: post.author.username,
+                reasonText: reasonText,
                 isOwner: isOwner,
                 onEdit: isOwner
                     ? () async {
@@ -1170,6 +1607,9 @@ class _PostFeedCard extends StatelessWidget {
                         }
                       }
                     : null,
+                onHideItem: onDeleted,
+                onMuteAuthor: onHideAuthor,
+                onBlockAuthor: onHideAuthor,
               ),
             ],
           ),
@@ -1218,53 +1658,15 @@ class _PostFeedCard extends StatelessWidget {
                 aspectRatio: 16 / 9,
                 child: post.videoUrl != null && post.videoUrl!.isNotEmpty
                     ? XhareVideoPlayerBox(
+                        videoId: post.videoId,
                         videoUrl: post.videoUrl!,
                         thumbUrl: post.videoPosterUrl ?? post.coverUrl ?? '',
                         title: post.videoTitle ?? post.title,
                         autoPlay: false,
                       )
-                    : XhareNetworkImage(
-                        imageUrl: post.coverUrl!,
-                        fit: BoxFit.cover,
-                      ),
+                    : XhareNetworkImage(imageUrl: post.coverUrl!, fit: BoxFit.cover),
               ),
             ),
-            if (post.videoUrl != null && post.videoUrl!.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  const Icon(XhareIcons.playCircle, size: 15, color: XhareColors.primary),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      post.videoTitle ?? 'XHARE Adaptive Stream',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                  TextButton.icon(
-                    onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => XhareTheaterPlayerScreen(
-                          videoUrl: post.videoUrl!,
-                          thumbUrl: post.videoPosterUrl ?? post.coverUrl ?? '',
-                          title: post.videoTitle ?? post.title,
-                        ),
-                      ),
-                    ),
-                    style: TextButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      minimumSize: Size.zero,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    icon: const Icon(XhareIcons.expand, size: 13, color: XhareColors.accent),
-                    label: const Text('Theater',
-                        style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: XhareColors.accent)),
-                  ),
-                ],
-              ),
-            ],
           ],
           const SizedBox(height: 10),
           Row(
@@ -1332,7 +1734,10 @@ class _PostFeedCard extends StatelessWidget {
                 onTap: () => showXhareShareSheet(
                   context,
                   title: post.title,
-                  url: 'https://xhare.cc/posts/${post.id}',
+                  url: shareLink,
+                  heading: 'Share post',
+                  postId: post.id,
+                  onShared: () => onUpdated(post.copyWith(shareCount: post.shareCount + 1)),
                 ),
               ),
             ],
@@ -1345,53 +1750,142 @@ class _PostFeedCard extends StatelessWidget {
 
 class _VideoFeedCard extends StatelessWidget {
   final XhareVideo video;
+  final String contentKey;
   final String? reasonText;
+  final bool isFollowed;
+  final VoidCallback onToggleFollow;
   final ValueChanged<XhareVideo> onUpdated;
+  final VoidCallback onHidden;
+  final VoidCallback onHideAuthor;
 
   const _VideoFeedCard({
     required this.video,
+    required this.contentKey,
     this.reasonText,
+    required this.isFollowed,
+    required this.onToggleFollow,
     required this.onUpdated,
+    required this.onHidden,
+    required this.onHideAuthor,
   });
 
   @override
   Widget build(BuildContext context) {
+    final appState = XhareStateScope.of(context);
+    final isSelf = appState.me != null && appState.me!.id == video.authorId;
+    final isOwner = appState.me != null &&
+        (isSelf || appState.me!.role == 'SUPER_ADMIN' || appState.me!.role == 'ADMIN');
+    final shareLink = xhareWebLink('/watch/${video.id}');
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            XhareAvatar(
-              imageUrl: video.author.avatarUrl,
-              name: video.author.displayName,
-              verified: video.author.verified,
-              radius: 17,
+            GestureDetector(
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => PublicProfileScreen(
+                    usernameOrId: video.author.username,
+                    initialAuthor: video.author,
+                  ),
+                ),
+              ),
+              child: XhareAvatar(
+                imageUrl: video.author.avatarUrl,
+                name: video.author.displayName,
+                verified: video.author.verified,
+                radius: 17,
+              ),
             ),
             const SizedBox(width: 10),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(video.author.displayName,
-                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
+                  Row(
+                    children: [
+                      Flexible(
+                        child: GestureDetector(
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => PublicProfileScreen(
+                                usernameOrId: video.author.username,
+                                initialAuthor: video.author,
+                              ),
+                            ),
+                          ),
+                          child: Text(
+                            video.author.displayName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
+                          ),
+                        ),
+                      ),
+                      if (!isSelf) ...[
+                        const Text(' \u00b7 ', style: TextStyle(color: XhareColors.darkTextMuted)),
+                        InkWell(
+                          onTap: onToggleFollow,
+                          child: Text(
+                            isFollowed ? 'Following' : 'Follow',
+                            style: TextStyle(
+                              color: isFollowed ? XhareColors.darkTextMuted : XhareColors.primary,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 12.5,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
                   Text(
-                    '@${video.author.username} \u00b7 ${formatRelativeTime(video.publishedAt)}',
+                    '@${video.author.username} \u00b7 ${formatRelativeTime(video.publishedAt)}${reasonText != null && reasonText!.isNotEmpty ? ' \u00b7 $reasonText' : ''}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted),
                   ),
                 ],
               ),
             ),
             XharePostOverflowButton(
-              shareUrl: 'https://xhare.cc/watch/${video.id}',
+              shareUrl: shareLink,
               shareTitle: video.title,
-              isOwner: false,
+              contentKey: contentKey,
+              targetId: video.id,
+              targetType: 'video',
+              authorId: video.authorId,
+              authorUsername: video.author.username,
+              reasonText: reasonText,
+              isOwner: isOwner,
+              onDelete: isOwner
+                  ? () async {
+                      try {
+                        await XhareRepository.instance.deleteVideo(video.id);
+                        onHidden();
+                      } catch (e) {
+                        if (context.mounted) showXhareToast(context, e.toString(), isError: true);
+                      }
+                    }
+                  : null,
+              onHideItem: onHidden,
+              onMuteAuthor: onHideAuthor,
+              onBlockAuthor: onHideAuthor,
             ),
           ],
         ),
         const SizedBox(height: 8),
-        Text(video.title,
-            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, height: 1.25)),
+        GestureDetector(
+          onTap: () async {
+            final updated = await Navigator.of(context).push<XhareVideo>(
+              MaterialPageRoute(builder: (_) => VideoWatchScreen(video: video)),
+            );
+            if (updated != null) onUpdated(updated);
+          },
+          child: Text(video.title,
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, height: 1.25)),
+        ),
         if (video.caption.isNotEmpty) ...[
           const SizedBox(height: 4),
           Text(
@@ -1405,9 +1899,11 @@ class _VideoFeedCard extends StatelessWidget {
         ClipRRect(
           borderRadius: BorderRadius.circular(16),
           child: AspectRatio(
-            aspectRatio: video.kind == 'LONG' ? 16 / 9 : 4 / 5,
+            aspectRatio: video.kind.toUpperCase() == 'LONG' ? 16 / 9 : 4 / 5,
             child: XhareVideoPlayerBox(
+              videoId: video.id,
               videoUrl: video.videoUrl,
+              qualityStreams: video.qualityStreams,
               thumbUrl: video.thumbUrl,
               title: video.title,
               durationMs: video.durationMs,
@@ -1437,32 +1933,65 @@ class _VideoFeedCard extends StatelessWidget {
                 }
               },
             ),
-            const SizedBox(width: 18),
+            const SizedBox(width: 16),
             _InlineMetric(
               icon: XhareIcons.comment,
               label: formatCompactCount(video.commentCount),
-              onTap: () => showXhareCommentsSheet(
+              onTap: () async {
+                final nextCount = await showXhareCommentsSheet(
+                  context,
+                  title: video.title,
+                  initialCount: video.commentCount,
+                  isPost: false,
+                  targetId: video.id,
+                );
+                if (nextCount != null) {
+                  onUpdated(video.copyWith(commentCount: nextCount));
+                }
+              },
+            ),
+            const SizedBox(width: 16),
+            _InlineMetric(
+              icon: video.saved ? XhareIcons.bookmarkSolid : XhareIcons.bookmark,
+              color: video.saved ? XhareColors.accent : XhareColors.darkTextMuted,
+              label: formatCompactCount(video.saveCount),
+              onTap: () async {
+                if (!await requireSignedIn(context)) return;
+                final next = !video.saved;
+                onUpdated(video.copyWith(
+                  saved: next,
+                  saveCount: (video.saveCount + (next ? 1 : -1)).clamp(0, 999999),
+                ));
+                try {
+                  await XhareRepository.instance.toggleVideoSave(video.id);
+                } catch (e) {
+                  onUpdated(video);
+                  if (context.mounted) showXhareToast(context, e.toString(), isError: true);
+                }
+              },
+            ),
+            const SizedBox(width: 16),
+            _InlineMetric(
+              icon: XhareIcons.gift,
+              color: XhareColors.warning,
+              label: 'Gift',
+              onTap: () => showXhareGiftSheet(
                 context,
-                title: video.title,
-                initialCount: video.commentCount,
-                isPost: false,
-                targetId: video.id,
+                recipient: video.author,
+                videoId: video.id,
               ),
             ),
-            const SizedBox(width: 18),
-            _InlineMetric(
-              icon: XhareIcons.eye,
-              label: formatCompactCount(video.viewCount),
-              onTap: () {},
-            ),
-            const SizedBox(width: 18),
+            const Spacer(),
             _InlineMetric(
               icon: XhareIcons.share,
               label: formatCompactCount(video.shareCount),
               onTap: () => showXhareShareSheet(
                 context,
                 title: video.title,
-                url: 'https://xhare.cc/watch/${video.id}',
+                url: shareLink,
+                heading: 'Share video',
+                videoId: video.id,
+                onShared: () => onUpdated(video.copyWith(shareCount: video.shareCount + 1)),
               ),
             ),
           ],
@@ -1474,7 +2003,6 @@ class _VideoFeedCard extends StatelessWidget {
 
 class _LiveStreamCard extends StatelessWidget {
   final XhareLiveStream live;
-
   const _LiveStreamCard({required this.live});
 
   @override
@@ -1595,23 +2123,25 @@ class _RailAction extends StatelessWidget {
       child: Column(
         children: [
           Container(
-            padding: const EdgeInsets.all(10),
+            padding: const EdgeInsets.all(7.5),
             decoration: BoxDecoration(
-              color: Colors.black.withValues(alpha: 0.45),
+              color: Colors.black.withValues(alpha: 0.50),
               shape: BoxShape.circle,
             ),
-            child: Icon(icon, color: color, size: 22),
+            child: Icon(icon, color: color, size: 20),
           ),
-          const SizedBox(height: 4),
-          Text(
-            label,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 11.5,
-              fontWeight: FontWeight.w700,
-              shadows: [Shadow(color: Colors.black87, blurRadius: 4)],
+          if (label.isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Text(
+              label,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+                shadows: [Shadow(color: Colors.black, blurRadius: 4)],
+              ),
             ),
-          ),
+          ],
         ],
       ),
     );

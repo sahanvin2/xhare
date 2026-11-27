@@ -11,6 +11,7 @@ class SocketService {
   io.Socket? _messagesSocket;
   io.Socket? _notificationsSocket;
   String? _activeConversationId;
+  String? _accessToken;
 
   final _messageCtrl = StreamController<Map<String, dynamic>>.broadcast();
   final _notificationCtrl = StreamController<Map<String, dynamic>>.broadcast();
@@ -20,6 +21,7 @@ class SocketService {
 
   void connect(String accessToken) {
     disconnect();
+    _accessToken = accessToken;
     if (accessToken.isEmpty) return;
 
     final origin = AppConfig.apiOrigin;
@@ -53,6 +55,12 @@ class SocketService {
     _notificationsSocket!.connect();
   }
 
+  /// Re-authenticates the live sockets after a silent access-token rotation.
+  void updateToken(String accessToken) {
+    if (accessToken.isEmpty || accessToken == _accessToken) return;
+    connect(accessToken);
+  }
+
   void joinConversation(String conversationId) {
     _activeConversationId = conversationId;
     if (_messagesSocket?.connected == true) {
@@ -68,6 +76,7 @@ class SocketService {
 
   void disconnect() {
     _activeConversationId = null;
+    _accessToken = null;
     _messagesSocket?.dispose();
     _messagesSocket = null;
     _notificationsSocket?.dispose();

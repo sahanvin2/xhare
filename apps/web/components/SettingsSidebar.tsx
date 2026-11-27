@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils';
 
 const NAV_ITEMS: { href: string; key: string; fallback: string; icon: IconName }[] = [
   { href: '/settings/account', key: 'settings.account', fallback: 'Account', icon: 'profile' },
+  { href: '/settings/activity', key: 'settings.activity', fallback: 'Activity & Reports', icon: 'history' },
   { href: '/settings/privacy', key: 'settings.privacy', fallback: 'Privacy', icon: 'lock' },
   { href: '/settings/security', key: 'settings.security', fallback: 'Security', icon: 'shield' },
   { href: '/settings/notifications', key: 'settings.notifications', fallback: 'Notifications', icon: 'notifications' },

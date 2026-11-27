@@ -74,6 +74,37 @@ export class UsersController {
     return this.users.sessions(userId);
   }
 
+  @Get("me/activity")
+  @ApiBearerAuth()
+  @ApiOperation({ summary: "Return the user's complete personal activity log: watch history, reports, likes, saves, comments, game records, blocked users, and active sessions." })
+  myActivity(@CurrentUser("id") userId: string) {
+    return this.users.getMyActivity(userId);
+  }
+
+  @Post("me/history")
+  @ApiBearerAuth()
+  @ApiOperation({ summary: "Record or update a video in the authenticated user's synced watch history." })
+  recordWatchHistory(
+    @CurrentUser("id") userId: string,
+    @Body() body: { videoId: string; watchDurationMs?: number; progress?: number; completed?: boolean },
+  ) {
+    return this.users.recordWatchHistory(userId, body);
+  }
+
+  @Delete("me/history")
+  @ApiBearerAuth()
+  @ApiOperation({ summary: "Clear all watch history for the authenticated user." })
+  clearWatchHistory(@CurrentUser("id") userId: string) {
+    return this.users.clearWatchHistory(userId);
+  }
+
+  @Delete("me/history/:videoId")
+  @ApiBearerAuth()
+  @ApiOperation({ summary: "Remove a single video from the authenticated user's watch history." })
+  removeWatchHistoryItem(@CurrentUser("id") userId: string, @Param("videoId") videoId: string) {
+    return this.users.removeWatchHistoryItem(userId, videoId);
+  }
+
   @Delete("me/sessions")
   @ApiBearerAuth()
   revokeOtherSessions(@CurrentUser() user: AuthenticatedUser) {

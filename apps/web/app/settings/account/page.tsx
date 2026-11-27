@@ -19,16 +19,31 @@ export default function AccountSettingsPage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const bannerInputRef = useRef<HTMLInputElement>(null);
 
-  const [displayName, setDisplayName] = useState(me?.displayName ?? '');
-  const [username, setUsername] = useState(me?.username ?? '');
-  const [bio, setBio] = useState(me?.bio ?? '');
+  const [displayName, setDisplayName] = useState('');
+  const [username, setUsername] = useState('');
+  const [bio, setBio] = useState('');
   const [website, setWebsite] = useState('https://xhare.cc');
   const [location, setLocation] = useState('');
   const [birthday, setBirthday] = useState('');
   const [gender, setGender] = useState('');
-  const [avatarPreview, setAvatarPreview] = useState<string | undefined>(me?.avatarUrl);
-  const [bannerPreview, setBannerPreview] = useState<string | undefined>(me?.bannerUrl);
+  const [avatarPreview, setAvatarPreview] = useState<string | undefined>(undefined);
+  const [bannerPreview, setBannerPreview] = useState<string | undefined>(undefined);
   const [saving, setSaving] = useState(false);
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  useEffect(() => {
+    if (me) {
+      setDisplayName((prev) => prev || me.displayName || '');
+      setUsername((prev) => prev || me.username || '');
+      setBio((prev) => prev || me.bio || '');
+      setAvatarPreview((prev) => prev ?? me.avatarUrl);
+      setBannerPreview((prev) => prev ?? me.bannerUrl);
+    }
+  }, [me]);
 
   useEffect(() => {
     let active = true;
@@ -210,6 +225,16 @@ export default function AccountSettingsPage() {
     }
   };
 
+  if (!mounted) {
+    return (
+      <div className="space-y-6">
+        <div className="h-10 w-48 animate-pulse rounded-xl bg-surface-1" />
+        <div className="h-44 animate-pulse rounded-2xl border border-line bg-surface-1" />
+        <div className="h-64 animate-pulse rounded-2xl border border-line bg-surface-1" />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       <div>
@@ -233,7 +258,7 @@ export default function AccountSettingsPage() {
           </div>
 
           <div className="space-y-2">
-            <p className="text-sm font-semibold text-fg">@{username || me?.username}</p>
+            <p className="text-sm font-semibold text-fg">@{mounted ? (username || me?.username || '') : ''}</p>
             <p className="text-xs text-muted">Supports JPG, PNG, GIF, or WebP. Synced cleanly with your profile.</p>
             <div className="flex flex-wrap items-center gap-2 pt-1">
               <input
@@ -346,13 +371,13 @@ export default function AccountSettingsPage() {
             </FormField>
           </div>
 
-          <FormField label="Bio" htmlFor="acct-bio" helper={`${bio.length}/160 characters`}>
+          <FormField label="Bio" htmlFor="acct-bio" helper={`${bio.length}/200 characters`}>
             <textarea
               id="acct-bio"
               value={bio}
               onChange={(event) => setBio(event.target.value)}
               rows={3}
-              maxLength={160}
+              maxLength={200}
               placeholder="Tell the world about yourself..."
               className={controlClass}
             />

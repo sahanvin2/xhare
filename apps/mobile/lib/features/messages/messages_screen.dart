@@ -8,8 +8,10 @@ import '../../models/xhare_models.dart';
 import '../../services/xhare_repository.dart';
 import '../../state/app_state.dart';
 import '../../widgets/xhare_widgets.dart';
+import '../profile/public_profile_screen.dart';
 
-/// Direct Messaging screen wired to `/messages/*` REST + `/messages` Socket.IO.
+/// Direct Messaging screen wired to `/messages/*` REST + `/messages` Socket.IO
+/// with Quick Contacts bar, real-time messaging, and centered Login prompt for guests.
 class MessagesScreen extends StatefulWidget {
   const MessagesScreen({super.key});
 
@@ -20,6 +22,7 @@ class MessagesScreen extends StatefulWidget {
 class _MessagesScreenState extends State<MessagesScreen> {
   final _repo = XhareRepository.instance;
   List<XhareConversation> _convs = [];
+  List<XhareAuthor> _quickContacts = [];
   bool _loading = true;
   StreamSubscription<Map<String, dynamic>>? _msgSub;
   String? _loadedUserId;
@@ -53,16 +56,21 @@ class _MessagesScreenState extends State<MessagesScreen> {
     if (me == null) {
       setState(() {
         _convs = [];
+        _quickContacts = [];
         _loading = false;
       });
       return;
     }
     setState(() => _loading = true);
     try {
-      final list = await _repo.fetchConversations(me.id);
+      final results = await Future.wait([
+        _repo.fetchConversations(me.id),
+        _repo.fetchContacts().catchError((_) => <XhareAuthor>[]),
+      ]);
       if (mounted) {
         setState(() {
-          _convs = list;
+          _convs = results[0] as List<XhareConversation>;
+          _quickContacts = (results[1] as List<XhareAuthor>).take(12).toList();
           _loading = false;
         });
       }
@@ -74,21 +82,14 @@ class _MessagesScreenState extends State<MessagesScreen> {
     }
   }
 
-  Future<void> _openNewChatPicker() async {
+  Future<void> _openDirectWith(XhareAuthor peer) async {
     final me = XhareStateScope.of(context).me;
     if (me == null) return;
-    final selected = await showModalBottomSheet<XhareAuthor>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => const _NewChatPickerSheet(),
-    );
-    if (selected == null || !mounted) return;
     try {
-      final conv = await _repo.createConversation(selected.id, me.id);
+      final conv = await _repo.createConversation(peer.id, me.id);
       if (!mounted) return;
       await Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => _ChatThreadScreen(conversation: conv)),
+        MaterialPageRoute(builder: (_) => DirectChatScreen(conversation: conv)),
       );
       _load();
     } catch (e) {
@@ -96,24 +97,46 @@ class _MessagesScreenState extends State<MessagesScreen> {
     }
   }
 
+  Future<void> _openNewChatPicker() async {
+    final selected = await showModalBottomSheet<XhareAuthor>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => const _NewChatPickerSheet(),
+    );
+    if (selected != null && mounted) {
+      await _openDirectWith(selected);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = XhareStateScope.of(context);
     if (!state.isLoggedIn) {
-      return const Center(
+      return Center(
         child: Padding(
-          padding: EdgeInsets.all(24),
+          padding: const EdgeInsets.all(24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(XhareIcons.paperPlane, size: 42, color: XhareColors.primary),
-              SizedBox(height: 12),
-              Text('Direct Messages', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-              SizedBox(height: 6),
-              Text(
-                'Log in from the Profile tab to message creators and friends on XHARE.',
+              const Icon(XhareIcons.paperPlane, size: 44, color: XhareColors.primary),
+              const SizedBox(height: 12),
+              const Text('Direct Messages', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+              const SizedBox(height: 6),
+              const Text(
+                'Log in to chat with creators, share videos & posts, and connect in real time.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: XhareColors.darkTextMuted, fontSize: 13),
+              ),
+              const SizedBox(height: 16),
+              FilledButton(
+                onPressed: () => showXhareAuthDialog(context),
+                style: FilledButton.styleFrom(
+                  backgroundColor: XhareColors.primary,
+                  shape: const StadiumBorder(),
+                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                ),
+                child: const Text('Log in to Chat', style: TextStyle(fontWeight: FontWeight.w800)),
               ),
             ],
           ),
@@ -143,6 +166,45 @@ class _MessagesScreenState extends State<MessagesScreen> {
             ],
           ),
         ),
+        if (_quickContacts.isNotEmpty)
+          SizedBox(
+            height: 82,
+            child: ListView.builder(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              itemCount: _quickContacts.length,
+              itemBuilder: (_, i) {
+                final u = _quickContacts[i];
+                return GestureDetector(
+                  onTap: () => _openDirectWith(u),
+                  child: Padding(
+                    padding: const EdgeInsets.only(right: 14),
+                    child: SizedBox(
+                      width: 58,
+                      child: Column(
+                        children: [
+                          XhareAvatar(
+                            imageUrl: u.avatarUrl,
+                            name: u.displayName,
+                            verified: u.verified,
+                            radius: 23,
+                          ),
+                          const SizedBox(height: 5),
+                          Text(
+                            u.displayName.split(' ').first,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        const Divider(height: 1),
         Expanded(
           child: _loading
               ? const Center(child: CircularProgressIndicator())
@@ -151,10 +213,10 @@ class _MessagesScreenState extends State<MessagesScreen> {
                   child: _convs.isEmpty
                       ? ListView(
                           children: const [
-                            SizedBox(height: 100),
+                            SizedBox(height: 80),
                             Center(
-                              child: Text('No conversations yet. Tap + New chat.',
-                                  style: TextStyle(color: XhareColors.darkTextMuted)),
+                              child: Text('Tap any creator above or + New chat to start messaging.',
+                                  style: TextStyle(color: XhareColors.darkTextMuted, fontSize: 13)),
                             ),
                           ],
                         )
@@ -200,8 +262,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                               ),
                               onTap: () async {
                                 await Navigator.of(context).push(
-                                  MaterialPageRoute(
-                                      builder: (_) => _ChatThreadScreen(conversation: conv)),
+                                  MaterialPageRoute(builder: (_) => DirectChatScreen(conversation: conv)),
                                 );
                                 _load();
                               },
@@ -340,16 +401,17 @@ class _NewChatPickerSheetState extends State<_NewChatPickerSheet> {
   }
 }
 
-class _ChatThreadScreen extends StatefulWidget {
+/// Public direct chat thread screen reusable from Messages, Public Profiles & Share Sheet.
+class DirectChatScreen extends StatefulWidget {
   final XhareConversation conversation;
 
-  const _ChatThreadScreen({required this.conversation});
+  const DirectChatScreen({super.key, required this.conversation});
 
   @override
-  State<_ChatThreadScreen> createState() => _ChatThreadScreenState();
+  State<DirectChatScreen> createState() => _DirectChatScreenState();
 }
 
-class _ChatThreadScreenState extends State<_ChatThreadScreen> {
+class _DirectChatScreenState extends State<DirectChatScreen> {
   final _repo = XhareRepository.instance;
   final _ctrl = TextEditingController();
   final _scrollCtrl = ScrollController();
@@ -449,27 +511,37 @@ class _ChatThreadScreenState extends State<_ChatThreadScreen> {
           icon: const Icon(XhareIcons.arrowLeft, size: 18),
           onPressed: () => Navigator.of(context).pop(),
         ),
-        title: Row(
-          children: [
-            XhareAvatar(
-              imageUrl: widget.conversation.peer.avatarUrl,
-              name: widget.conversation.peer.displayName,
-              verified: widget.conversation.peer.verified,
-              radius: 17,
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(widget.conversation.peer.displayName,
-                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
-                  Text('@${widget.conversation.peer.username}',
-                      style: const TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted)),
-                ],
+        title: GestureDetector(
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => PublicProfileScreen(
+                usernameOrId: widget.conversation.peer.username,
+                initialAuthor: widget.conversation.peer,
               ),
             ),
-          ],
+          ),
+          child: Row(
+            children: [
+              XhareAvatar(
+                imageUrl: widget.conversation.peer.avatarUrl,
+                name: widget.conversation.peer.displayName,
+                verified: widget.conversation.peer.verified,
+                radius: 17,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(widget.conversation.peer.displayName,
+                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                    Text('@${widget.conversation.peer.username}',
+                        style: const TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted)),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
       body: Column(
@@ -484,7 +556,7 @@ class _ChatThreadScreenState extends State<_ChatThreadScreen> {
                             children: const [
                               SizedBox(height: 80),
                               Center(
-                                child: Text('Say hi cleanly to start chatting!',
+                                child: Text('Say hi to start chatting!',
                                     style: TextStyle(color: XhareColors.darkTextMuted)),
                               ),
                             ],
@@ -588,10 +660,7 @@ class _ChatThreadScreenState extends State<_ChatThreadScreen> {
                       maxLines: 4,
                       textInputAction: TextInputAction.send,
                       onSubmitted: (_) => _send(),
-                      decoration: const InputDecoration(
-                        hintText: 'Message...',
-                        isDense: true,
-                      ),
+                      decoration: const InputDecoration(hintText: 'Message...', isDense: true),
                     ),
                   ),
                   const SizedBox(width: 8),

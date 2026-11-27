@@ -1261,7 +1261,7 @@ export default function AdminAdsPage() {
                     </div>
                     {matchingLocations.length === 0 ? (
                       <div className="py-2 text-center text-xs text-muted">
-                        No locations matching "{townSearchQuery}".
+                        No locations matching &ldquo;{townSearchQuery}&rdquo;.
                       </div>
                     ) : (
                       <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto pr-1">

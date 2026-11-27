@@ -61,5 +61,6 @@ class XhareWebVideoController {
   void seekToMs(int ms) => _dispatch?.call('seek', ms);
   void setRate(double rate) => _dispatch?.call('rate', rate);
   void setQualityLevel(int index) => _dispatch?.call('quality', index);
+  void setSubtitleUrl(String url) => _dispatch?.call('subtitle', url);
   void retry() => _remount?.call();
 }

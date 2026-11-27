@@ -1,4 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException, OnModuleInit } from "@nestjs/common";
+import { optimizeDataUriToWebp } from "../common/image-optimizer";
 import { ContentClassificationService } from "../discovery/content-classification.service";
 import { ContentEligibilityService } from "../discovery/content-eligibility.service";
 import { detectLanguage, sanitizeRichText } from "../discovery/discovery.types";
@@ -109,7 +110,7 @@ function normalizeAttachments(raw: unknown): PostAttachment[] {
     const downloads = Math.max(0, Number(obj.downloads) || 0);
     out.push({ id, label, url, provider, fileSize, fileType, downloads });
   }
-  return out.slice(0, 12);
+  return out.slice(0, 120);
 }
 
 export interface CommunityRow {
@@ -584,7 +585,7 @@ export class SocialService implements OnModuleInit {
          AND p.deleted_at IS NULL
          ${isMine ? "" : "AND COALESCE(p.is_archived, FALSE) = FALSE"}
        ORDER BY p.created_at DESC
-       LIMIT 160`,
+       LIMIT 300`,
     );
 
     const likedSet = new Set<string>();
@@ -1088,8 +1089,12 @@ export class SocialService implements OnModuleInit {
 
     let resolvedVideoUrl = body.videoUrl || null;
     let resolvedVideoTitle = body.videoTitle || null;
-    let resolvedCoverUrl = body.coverUrl || null;
-    let resolvedPosterUrl = body.videoPosterUrl || null;
+    let resolvedCoverUrl = body.coverUrl
+      ? await optimizeDataUriToWebp(body.coverUrl, 1280, 84)
+      : null;
+    let resolvedPosterUrl = body.videoPosterUrl
+      ? await optimizeDataUriToWebp(body.videoPosterUrl, 1280, 84)
+      : null;
 
     if (body.videoId) {
       const v = await this.prisma.client.video
@@ -1219,7 +1224,12 @@ export class SocialService implements OnModuleInit {
     const nextSubtitle = body.subtitle !== undefined ? sanitizeRichText(body.subtitle.trim()) : cur.subtitle;
     const nextBody = body.body?.trim() ? sanitizeRichText(body.body.trim()) : cur.body;
     const nextCategory = body.category?.trim() || cur.category;
-    const nextCover = body.coverUrl !== undefined ? body.coverUrl.trim() || null : cur.cover_url;
+    const nextCover =
+      body.coverUrl !== undefined
+        ? body.coverUrl.trim()
+          ? await optimizeDataUriToWebp(body.coverUrl.trim(), 1280, 84)
+          : null
+        : cur.cover_url;
     const nextMediaPos =
       body.mediaPosition !== undefined
         ? body.mediaPosition === "TOP"
@@ -1376,7 +1386,11 @@ export class SocialService implements OnModuleInit {
     return { ok: true };
   }
 
-  async recordAttachmentDownload(postId: string, attachmentId: string) {
+  async recordAttachmentDownload(
+    postId: string,
+    attachmentId: string,
+    meta?: { userId?: string; ip?: string; userAgent?: string },
+  ) {
     const rows = await this.prisma.client.$queryRawUnsafe<PostRow[]>(
       `SELECT * FROM xhare_posts WHERE id = $1`,
       postId,
@@ -1395,14 +1409,76 @@ export class SocialService implements OnModuleInit {
             }
           })()
         : [];
-    const next = list.map((a) =>
-      a.id === attachmentId ? { ...a, downloads: (Number(a.downloads) || 0) + 1 } : a,
-    );
+    let matchedAtt: PostAttachment | null = null;
+    const next = list.map((a) => {
+      if (a.id === attachmentId) {
+        matchedAtt = a;
+        return { ...a, downloads: (Number(a.downloads) || 0) + 1 };
+      }
+      return a;
+    });
     await this.prisma.client.$executeRawUnsafe(
       `UPDATE xhare_posts SET attachments = $2::jsonb WHERE id = $1`,
       postId,
       JSON.stringify(next),
     );
+
+    // Log individual user download event for Admin Analytics
+    try {
+      await this.prisma.client.$executeRawUnsafe(`
+        CREATE TABLE IF NOT EXISTS xhare_download_events (
+          id TEXT PRIMARY KEY,
+          target_type TEXT NOT NULL,
+          target_id TEXT NOT NULL,
+          title TEXT NOT NULL,
+          label TEXT NOT NULL DEFAULT '',
+          provider TEXT NOT NULL DEFAULT 'DIRECT',
+          file_url TEXT NOT NULL DEFAULT '',
+          user_id TEXT,
+          username TEXT NOT NULL DEFAULT 'guest',
+          display_name TEXT NOT NULL DEFAULT 'Guest',
+          ip TEXT NOT NULL DEFAULT '',
+          device_type TEXT NOT NULL DEFAULT 'Web',
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+      `);
+      let uname = "guest";
+      let dname = "Guest";
+      if (meta?.userId) {
+        const u = await this.prisma.client.user.findUnique({
+          where: { id: meta.userId },
+          select: { username: true, displayName: true },
+        }).catch(() => null);
+        if (u) {
+          uname = u.username;
+          dname = u.displayName;
+        }
+      }
+      const ua = meta?.userAgent || "";
+      const dev = /Dart|Flutter|okhttp|Android/i.test(ua)
+        ? "Android App"
+        : /Mobi|iPhone|iPad/i.test(ua)
+          ? "Mobile Web"
+          : "Desktop Web";
+      const dlId = `dl_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+      const attObj = matchedAtt as PostAttachment | null;
+      await this.prisma.client.$executeRawUnsafe(
+        `INSERT INTO xhare_download_events (id, target_type, target_id, title, label, provider, file_url, user_id, username, display_name, ip, device_type)
+         VALUES ($1, 'ARTICLE_FILE', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+        dlId,
+        postId,
+        cur.title || "Article",
+        attObj?.label || "File Download",
+        attObj?.provider || "DIRECT",
+        attObj?.url || "",
+        meta?.userId || null,
+        uname,
+        dname,
+        (meta?.ip || "").slice(0, 64),
+        dev,
+      );
+    } catch {}
+
     return { ok: true, attachments: next };
   }
 

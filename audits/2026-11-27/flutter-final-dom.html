@@ -1,0 +1,352 @@
+<!DOCTYPE html><html lang="en-US"><head>
+  <base href="/mobile/">
+
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="description" content="XHARE - Short &amp; Long-Form Social Video &amp; Communities">
+
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="XHARE">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png?v=3">
+  <link rel="icon" type="image/png" href="favicon.png?v=3">
+
+  <title>XHARE</title>
+  <link rel="manifest" href="manifest.json">
+  <style>
+    .xhare-web-video::-webkit-media-controls { display: none !important; }
+    .xhare-web-video::cue {
+      background: rgba(0, 0, 0, 0.78);
+      color: #ffffff;
+      font-size: 15px;
+      font-weight: 700;
+      text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
+    }
+  </style>
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>
+  <script>
+    (function () {
+      var registry = {};
+
+      function normalizeQualityP(width, height) {
+        var shortSide = (width && height) ? Math.min(width, height) : (height || width || 0);
+        if (!shortSide) return 0;
+        if (shortSide >= 1000) return 1080;
+        if (shortSide >= 680) return 720;
+        if (shortSide >= 440) return 480;
+        if (shortSide >= 320) return 360;
+        return 240;
+      }
+
+      function computeLevels(hls) {
+        if (!hls || !hls.levels) return [];
+        var byP = {};
+        for (var idx = 0; idx < hls.levels.length; idx++) {
+          var lv = hls.levels[idx] || {};
+          var p = normalizeQualityP(lv.width || 0, lv.height || 0);
+          if (!p) continue;
+          if (!byP[p] || (lv.bitrate || 0) > (byP[p].bitrate || 0)) {
+            byP[p] = { index: idx, height: p, label: p + 'p', bitrate: lv.bitrate || 0 };
+          }
+        }
+        return Object.keys(byP)
+          .map(function (k) { return byP[k]; })
+          .sort(function (a, b) { return b.height - a.height; })
+          .map(function (item) {
+            return { index: item.index, height: item.height, label: item.label };
+          });
+      }
+
+      function notify(viewId, overrides) {
+        var entry = registry[viewId];
+        if (!entry || typeof entry.onState !== 'function') return;
+        var v = entry.video;
+        var currentLevel = -1;
+        var levels = [];
+        if (entry.hls) {
+          currentLevel = entry.manualLevel !== undefined ? entry.manualLevel : entry.hls.currentLevel;
+          levels = computeLevels(entry.hls);
+        }
+        entry.onState(JSON.stringify(Object.assign({
+          initialized: !!entry.initialized,
+          playing: !v.paused && !v.ended,
+          buffering: !!entry.buffering,
+          muted: !!v.muted,
+          positionMs: Math.round((v.currentTime || 0) * 1000),
+          durationMs: Math.round((isFinite(v.duration) ? v.duration : 0) * 1000),
+          rate: v.playbackRate || 1.0,
+          currentLevel: currentLevel,
+          levels: levels,
+          error: entry.error || ''
+        }, overrides || {})));
+      }
+
+      window.XhareWebVideo = {
+        mount: function (viewId, src, poster, fitMode, muted, autoPlay, loop, onState) {
+          window.XhareWebVideo.destroy(viewId);
+          var wrap = document.createElement('div');
+          wrap.style.cssText = 'width:100%;height:100%;background:#000;position:relative;overflow:hidden;';
+
+          var v = document.createElement('video');
+          v.className = 'xhare-web-video';
+          v.crossOrigin = 'anonymous';
+          v.style.cssText = 'width:100%;height:100%;display:block;object-fit:' + (fitMode || 'cover') + ';background:#000;';
+          v.playsInline = true;
+          v.setAttribute('playsinline', '');
+          v.setAttribute('webkit-playsinline', '');
+          v.muted = !!muted;
+          v.loop = !!loop;
+          if (poster) v.poster = poster;
+          wrap.appendChild(v);
+
+          var entry = {
+            video: v,
+            wrapper: wrap,
+            hls: null,
+            manualLevel: -1,
+            trackEl: null,
+            initialized: false,
+            buffering: true,
+            error: '',
+            onState: onState
+          };
+          registry[viewId] = entry;
+
+          v.addEventListener('loadedmetadata', function () {
+            entry.initialized = true;
+            entry.buffering = false;
+            notify(viewId);
+          });
+          v.addEventListener('canplay', function () {
+            entry.initialized = true;
+            entry.buffering = false;
+            notify(viewId);
+          });
+          v.addEventListener('playing', function () {
+            entry.initialized = true;
+            entry.buffering = false;
+            entry.error = '';
+            notify(viewId);
+          });
+          v.addEventListener('pause', function () { notify(viewId); });
+          v.addEventListener('waiting', function () { entry.buffering = true; notify(viewId); });
+          v.addEventListener('timeupdate', function () { notify(viewId); });
+          v.addEventListener('volumechange', function () { notify(viewId); });
+          v.addEventListener('error', function () {
+            entry.buffering = false;
+            entry.error = 'Playback failed. Tap retry.';
+            notify(viewId);
+          });
+
+          if (src && src.indexOf('.m3u8') !== -1 && window.Hls && window.Hls.isSupported()) {
+            var hls = new window.Hls({
+              startLevel: -1,
+              capLevelToPlayerSize: false,
+              maxBufferLength: 30
+            });
+            entry.hls = hls;
+            hls.loadSource(src);
+            hls.attachMedia(v);
+            hls.on(window.Hls.Events.MANIFEST_PARSED, function () {
+              entry.initialized = true;
+              entry.buffering = false;
+              notify(viewId);
+              if (autoPlay) v.play().catch(function () {});
+            });
+            hls.on(window.Hls.Events.LEVEL_SWITCHED, function () { notify(viewId); });
+            hls.on(window.Hls.Events.ERROR, function (_ev, data) {
+              if (data && data.fatal) {
+                if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR) {
+                  hls.startLoad();
+                } else if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR) {
+                  hls.recoverMediaError();
+                } else {
+                  entry.error = 'Stream unavailable (' + (data.details || 'HLS error') + ')';
+                  entry.buffering = false;
+                  notify(viewId);
+                }
+              }
+            });
+          } else {
+            v.src = src || '';
+            if (autoPlay) {
+              v.play().catch(function () {});
+            }
+          }
+          return wrap;
+        },
+        command: function (viewId, cmd, arg) {
+          var entry = registry[viewId];
+          if (!entry) return;
+          var v = entry.video;
+          if (cmd === 'play') {
+            v.play().catch(function () {});
+          } else if (cmd === 'pause') {
+            v.pause();
+          } else if (cmd === 'mute') {
+            v.muted = !!arg;
+            notify(viewId);
+          } else if (cmd === 'seek') {
+            var sec = Number(arg || 0) / 1000;
+            if (isFinite(sec)) v.currentTime = Math.max(0, sec);
+            notify(viewId);
+          } else if (cmd === 'rate') {
+            var r = Number(arg || 1);
+            if (isFinite(r) && r > 0) v.playbackRate = r;
+            notify(viewId);
+          } else if (cmd === 'quality' && entry.hls) {
+            var lv = Number(arg);
+            entry.manualLevel = lv;
+            entry.hls.currentLevel = lv;
+            entry.hls.nextLevel = lv;
+            notify(viewId);
+          } else if (cmd === 'subtitle') {
+            if (entry.trackEl && entry.trackEl.parentNode) {
+              entry.trackEl.parentNode.removeChild(entry.trackEl);
+              entry.trackEl = null;
+            }
+            if (v.textTracks) {
+              for (var i = 0; i < v.textTracks.length; i++) {
+                v.textTracks[i].mode = 'disabled';
+              }
+            }
+            var subUrl = (arg || '').toString().trim();
+            if (subUrl) {
+              var track = document.createElement('track');
+              track.kind = 'subtitles';
+              track.label = 'CC';
+              track.srclang = 'en';
+              track.src = subUrl;
+              track.default = true;
+              v.appendChild(track);
+              entry.trackEl = track;
+              setTimeout(function () {
+                if (v.textTracks && v.textTracks.length > 0) {
+                  v.textTracks[v.textTracks.length - 1].mode = 'showing';
+                }
+              }, 80);
+            }
+            notify(viewId);
+          }
+        },
+        destroy: function (viewId) {
+          var entry = registry[viewId];
+          if (!entry) return;
+          try { if (entry.hls) entry.hls.destroy(); } catch (e) {}
+          try { entry.video.pause(); entry.video.removeAttribute('src'); entry.video.load(); } catch (e) {}
+          delete registry[viewId];
+        }
+      };
+
+      window.XhareWebNative = {
+        share: function (title, text, url) {
+          try {
+            if (navigator.share) {
+              navigator.share({ title: title || 'XHARE', text: text || '', url: url || '' }).catch(function () {});
+              return true;
+            }
+          } catch (e) {}
+          try {
+            if (navigator.clipboard && url) {
+              navigator.clipboard.writeText(url).catch(function () {});
+            }
+          } catch (e) {}
+          return false;
+        },
+        getClientTelemetry: function () {
+          try {
+            var nav = navigator || {};
+            var ua = nav.userAgent || '';
+            var isMobile = /android|iphone|ipod|mobile/i.test(ua);
+            var isTablet = /ipad|tablet/i.test(ua);
+            var touch = window.matchMedia && !window.matchMedia('(pointer: fine)').matches;
+            var tz = (Intl && Intl.DateTimeFormat && Intl.DateTimeFormat().resolvedOptions().timeZone) || 'UTC';
+            return JSON.stringify({
+              deviceCategory: isTablet ? 'Tablet' : (isMobile || touch ? 'Mobile' : 'Desktop'),
+              appPlatform: (isMobile || touch) ? 'MOBILE_WEB' : 'DESKTOP_WEB',
+              cpuCores: nav.hardwareConcurrency || null,
+              ramGb: nav.deviceMemory || null,
+              timezone: tz,
+              displayInfo: window.screen.width + 'x' + window.screen.height + ' @' + (window.devicePixelRatio || 1) + 'x · ' + (touch ? 'Touch Screen' : 'Mouse / Trackpad')
+            });
+          } catch (e) {
+            return '{}';
+          }
+        }
+      };
+
+      (function () {
+        var audioEl = null;
+        var stateCb = null;
+        function ensureAudio() {
+          if (audioEl) return audioEl;
+          audioEl = new Audio();
+          audioEl.crossOrigin = 'anonymous';
+          var push = function (ended) {
+            if (typeof stateCb !== 'function') return;
+            stateCb(JSON.stringify({
+              playing: !audioEl.paused && !audioEl.ended,
+              posSec: audioEl.currentTime || 0,
+              durSec: isFinite(audioEl.duration) ? audioEl.duration : 0,
+              ended: !!ended
+            }));
+          };
+          audioEl.addEventListener('timeupdate', function () { push(false); });
+          audioEl.addEventListener('loadedmetadata', function () { push(false); });
+          audioEl.addEventListener('play', function () { push(false); });
+          audioEl.addEventListener('pause', function () { push(false); });
+          audioEl.addEventListener('ended', function () { push(true); });
+          return audioEl;
+        }
+        window.XhareWebAudio = {
+          play: function (url, onState) {
+            var a = ensureAudio();
+            stateCb = onState;
+            if (a.src !== url) {
+              a.src = url;
+              a.load();
+            }
+            a.play().catch(function () {});
+          },
+          pause: function () { if (audioEl) audioEl.pause(); },
+          resume: function () { if (audioEl) audioEl.play().catch(function () {}); },
+          seek: function (sec) { if (audioEl && isFinite(sec)) audioEl.currentTime = Math.max(0, sec); },
+          stop: function () { if (audioEl) { audioEl.pause(); audioEl.currentTime = 0; } },
+          pickAudio: function (onDone) {
+            var inp = document.createElement('input');
+            inp.type = 'file';
+            inp.accept = 'audio/*,.mp3,.m4a,.wav,.ogg';
+            inp.onchange = function () {
+              var file = inp.files && inp.files[0];
+              if (!file) { onDone(''); return; }
+              var reader = new FileReader();
+              reader.onload = function () {
+                onDone(JSON.stringify({
+                  filename: file.name,
+                  mimeType: file.type || 'audio/mpeg',
+                  dataUri: reader.result || ''
+                }));
+              };
+              reader.onerror = function () { onDone(''); };
+              reader.readAsDataURL(file);
+            };
+            inp.click();
+          }
+        };
+      })();
+    })();
+  </script>
+<script>
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.getRegistrations().then(function(regs) {
+    for (var r of regs) { r.unregister(); }
+  }).catch(function(){});
+}
+</script>
+<script type="application/javascript" src="https://a.xhare.cc/mobile/main.dart.js?v=1795797162"></script><meta name="generator" content="Flutter"><meta flt-viewport="" name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0"></head>
+<body flt-embedding="full-page" flt-renderer="canvaskit" flt-build-mode="release" spellcheck="false" style="position: fixed; inset: 0px; overflow: hidden; padding: 0px; margin: 0px; user-select: none; touch-action: none;">
+  <script src="flutter_bootstrap.js?v=1795797162" async=""></script>
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon="{&quot;version&quot;:&quot;2024.11.0&quot;,&quot;token&quot;:&quot;1e4c9c4b972641f69c7c1f848e23cafb&quot;,&quot;r&quot;:1,&quot;spa&quot;:2}" crossorigin="anonymous"></script>
+
+
+<p aria-hidden="true" style="position: fixed; bottom: 100%; visibility: hidden; opacity: 0; pointer-events: none; width: auto; height: auto; white-space: nowrap; line-height: 100px; letter-spacing: 100px; word-spacing: 100px; margin: 0px 0px 100px;">flutter typography measurement</p><flt-image-picker-inputs id="__image_picker_web-file-input"></flt-image-picker-inputs><div flt-safe-area-probe="" style="display: none !important; padding-top: env(safe-area-inset-top, 0px) !important; padding-right: env(safe-area-inset-right, 0px) !important; padding-bottom: env(safe-area-inset-bottom, 0px) !important; padding-left: env(safe-area-inset-left, 0px) !important;"></div><flutter-view flt-view-id="0" tabindex="-1" style="position: absolute; inset: 0px; width: 390px; height: 844px; cursor: pointer;"><flt-glass-pane></flt-glass-pane><flt-text-editing-host></flt-text-editing-host><flt-semantics-host style="position: absolute; left: 0px; top: 0px; transform-origin: 0px 0px 0px; transform: scale(1);"><flt-semantics id="flt-semantic-node-0" style="position: absolute; overflow: visible; filter: opacity(0%); color: rgba(0, 0, 0, 0); pointer-events: none; width: 390px; height: 844px;"><flt-semantics id="flt-semantic-node-1" style="position: absolute; overflow: visible; pointer-events: none; width: 390px; height: 844px;"><flt-semantics id="flt-semantic-node-2" style="position: absolute; overflow: visible; pointer-events: none; width: 390px; height: 844px; z-index: 1;"><flt-semantics id="flt-semantic-node-3" style="position: absolute; overflow: visible; pointer-events: none; width: 390px; height: 844px;"><flt-semantics id="flt-semantic-node-4" role="img" style="position: absolute; overflow: visible; pointer-events: auto; z-index: 1; width: 29.76px; height: 29.76px; transform-origin: 0px 0px 0px; transform: matrix(1, 0, 0, 1, 14, 12.12);"></flt-semantics><flt-semantics id="flt-semantic-node-5" style="position: absolute; overflow: visible; pointer-events: auto; z-index: 2; width: 48.5674px; height: 25px; transform-origin: 0px 0px 0px; transform: matrix(1, 0, 0, 1, 48.76, 14.5);"><span tabindex="-1" style="display: inline-block; white-space: nowrap; transform-origin: 0px 0px 0px; pointer-events: none; transform: scale(1.10381, 1.47059);">HARE</span></flt-semantics><flt-semantics id="flt-semantic-node-6" role="button" tabindex="0" flt-tappable="" style="position: absolute; overflow: hidden; pointer-events: all; z-index: 3; width: 40px; height: 40px; transform-origin: 0px 0px 0px; transform: matrix(1, 0, 0, 1, 296, 7);">Notifications</flt-semantics><flt-semantics id="flt-semantic-node-7" role="button" tabindex="0" flt-tappable="" style="position: absolute; overflow: visible; pointer-events: all; z-index: 4; width: 36px; height: 36px; transform-origin: 0px 0px 0px; transform: matrix(1, 0, 0, 1, 340, 9);"></flt-semantics><flt-semantics id="flt-semantic-node-100" style="position: absolute; overflow: visible; pointer-events: none; z-index: 5; width: 390px; height: 728px; transform-origin: 0px 0px 0px; transform: matrix(1, 0, 0, 1, 0, 54);"><flt-semantics id="flt-semantic-node-125" role="group" style="position: absolute; scrollbar-width: none; pointer-events: none; width: 390px; height: 728px;"><flt-semantics id="flt-semantic-node-101" style="position: absolute; overflow: visible; pointer-events: auto; z-index: 1; width: 342px; height: 8px; transform-origin: 0px 0px 0px; transform: matrix(1, 0, 0, 1, 24, 24);"></flt-semantics><flt-semantics id="flt-semantic-node-102" role="img" aria-label="HARE" style="position: absolute; overflow: visible; pointer-events: auto; z-index: 2; width: 342px; height: 39.68px; transform-origin: 0px 0px 0px; transform: matrix(1, 0, 0, 1, 24, 32);"></flt-semantics><flt-semantics id="flt-semantic-node-103" style="position: absolute; overflow: visible; pointer-events: auto; z-index: 3; width: 342px; height: 14px; transform-origin: 0px 0px 0px; transform: matrix(1, 0, 0, 1, 24, 71.68);"></flt-semantics><flt-semantics id="flt-semantic-node-104" style="position: absolute; overflow: visible; pointer-events: auto; z-index: 4; width: 342px; height: 29px; transform-origin: 0px 0px 0px; transform: matrix(1, 0, 0, 1, 24, 85.68);"><span style="display: inline-block; white-space: nowrap; transform-origin: 0px 0px 0px; pointer-events: none; transform: scale(2.89831, 1.70588);">Log in to XHARE</span></flt-semantics><flt-semantics id="flt-semantic-node-105" style="position: absolute; overflow: visible; pointer-events: auto; z-index: 5; width: 342px; height: 6px; transform-origin: 0px 0px 0px; transform: matrix(1, 0, 0, 1, 24, 114.68);"></flt-semantics><flt-semantics id="flt-semantic-node-106" style="position: absolute; overflow: visible; pointer-events: auto; z-index: 6; width: 342px; height: 38px; transform-origin: 0px 0px 0px; transform: matrix(1, 0, 0, 1, 24, 120.68);"><span style="display: inline-block; white-space: nowrap; transform-origin: 0px 0px 0px; pointer-events: none; transform: scale(0.718487, 2.23529);">Stream HD videos, schedule uploads, access Creator Studio, and chat live.</span></flt-semantics><flt-semantics id="flt-semantic-node-107" style="position: absolute; overflow: visible; pointer-events: auto; z-index: 7; width: 342px; height: 20px; transform-origin: 0px 0px 0px; transform: matrix(1, 0, 0, 1, 24, 158.68);"></flt-semantics><flt-semantics id="flt-semantic-node-108" style="position: absolute; overflow: visible; pointer-events: none; z-index: 8; width: 342px; height: 32px; transform-origin: 0px 0px 0px; transform: matrix(1, 0, 0, 1, 24, 178.68);"><flt-semantics id="flt-semantic-node-109" role="button" tabindex="0" flt-tappable="" style="position: absolute; overflow: hidden; pointer-events: all; width: 342px; height: 32px;">Continue with Google</flt-semantics></flt-semantics><flt-semantics id="flt-semantic-node-110" style="position: absolute; overflow: visible; pointer-events: auto; z-index: 9; width: 342px; height: 14px; transform-origin: 0px 0px 0px; transform: matrix(1, 0, 0, 1, 24, 210.68);"></flt-semantics><flt-semantics id="flt-semantic-node-111" style="position: absolute; overflow: visible; pointer-events: auto; z-index: 10; width: 342px; height: 17px; transform-origin: 0px 0px 0px; transform: matrix(1, 0, 0, 1, 24, 224.68);"><span style="display: inline-block; white-space: nowrap; transform-origin: 0px 0px 0px; pointer-events: none; transform: scale(26.3077, 1);">or</span></flt-semantics><flt-semantics id="flt-semantic-node-112" style="position: absolute; overflow: visible; pointer-events: auto; z-index: 11; width: 342px; height: 14px; transform-origin: 0px 0px 0px; transform: matrix(1, 0, 0, 1, 24, 241.68);"></flt-semantics><flt-semantics id="flt-semantic-node-113" style="position: absolute; overflow: visible; pointer-events: all; z-index: 12; width: 342px; height: 48px; transform-origin: 0px 0px 0px; transform: matrix(1, 0, 0, 1, 24, 255.68);"><input spellcheck="false" autocorrect="off" autocomplete="email" data-semantics-role="text-field" aria-label="Email or username" type="text" inputmode="email" autocapitalize="none" style="position: absolute; top: 0px; left: 0px; width: 342px; height: 48px;"></flt-semantics><flt-semantics id="flt-semantic-node-114" style="position: absolute; overflow: visible; pointer-events: auto; z-index: 13; width: 342px; height: 12px; transform-origin: 0px 0px 0px; transform: matrix(1, 0, 0, 1, 24, 303.68);"></flt-semantics><flt-semantics id="flt-semantic-node-115" style="position: absolute; overflow: visible; pointer-events: all; z-index: 14; width: 342px; height: 48px; transform-origin: 0px 0px 0px; transform: matrix(1, 0, 0, 1, 24, 315.68);"><input spellcheck="false" autocorrect="off" autocomplete="off" data-semantics-role="text-field" aria-label="Password" type="password" style="position: absolute; top: 0px; left: 0px; width: 342px; height: 48px;"><flt-semantics id="flt-semantic-node-116" role="button" tabindex="0" flt-tappable="" style="position: absolute; overflow: visible; pointer-events: all; width: 40px; height: 40px; transform-origin: 0px 0px 0px; transform: matrix(1, 0, 0, 1, 302, 4);"></flt-semantics></flt-semantics><flt-semantics id="flt-semantic-node-117" style="position: absolute; overflow: visible; pointer-events: auto; z-index: 15; width: 342px; height: 18px; transform-origin: 0px 0px 0px; transform: matrix(1, 0, 0, 1, 24, 363.68);"></flt-semantics><flt-semantics id="flt-semantic-node-118" style="position: absolute; overflow: visible; pointer-events: none; z-index: 16; width: 342px; height: 33px; transform-origin: 0px 0px 0px; transform: matrix(1, 0, 0, 1, 24, 381.68);"><flt-semantics id="flt-semantic-node-119" role="button" tabindex="0" flt-tappable="" style="position: absolute; overflow: hidden; pointer-events: all; width: 342px; height: 33px;">Log in</flt-semantics></flt-semantics><flt-semantics id="flt-semantic-node-120" style="position: absolute; overflow: visible; pointer-events: auto; z-index: 17; width: 342px; height: 14px; transform-origin: 0px 0px 0px; transform: matrix(1, 0, 0, 1, 24, 414.68);"></flt-semantics><flt-semantics id="flt-semantic-node-121" role="button" tabindex="0" flt-tappable="" style="position: absolute; overflow: hidden; pointer-events: all; z-index: 18; width: 342px; height: 31px; transform-origin: 0px 0px 0px; transform: matrix(1, 0, 0, 1, 24, 428.68);">New to XHARE? Create an account</flt-semantics><flt-semantics id="flt-semantic-node-122" style="position: absolute; overflow: visible; pointer-events: auto; z-index: 19; width: 342px; height: 12px; transform-origin: 0px 0px 0px; transform: matrix(1, 0, 0, 1, 24, 459.68);"></flt-semantics><flt-semantics id="flt-semantic-node-123" style="position: absolute; overflow: visible; pointer-events: none; z-index: 20; width: 342px; height: 32px; transform-origin: 0px 0px 0px; transform: matrix(1, 0, 0, 1, 24, 471.68);"><flt-semantics id="flt-semantic-node-124" role="button" tabindex="0" flt-tappable="" style="position: absolute; overflow: hidden; pointer-events: all; width: 213.053px; height: 32px; transform-origin: 0px 0px 0px; transform: matrix(1, 0, 0, 1, 64.4735, 0);">Help Center, Terms &amp; Privacy</flt-semantics></flt-semantics></flt-semantics></flt-semantics><flt-semantics id="flt-semantic-node-40" role="button" flt-tappable="" style="position: absolute; overflow: visible; pointer-events: all; z-index: 10; width: 56px; height: 56px; transform-origin: 0px 0px 0px; transform: matrix(1, 0, 0, 1, 167, 765);"></flt-semantics><flt-semantics id="flt-semantic-node-36" role="button" tabindex="0" flt-tappable="" style="position: absolute; overflow: hidden; pointer-events: all; z-index: 6; width: 79px; height: 54px; transform-origin: 0px 0px 0px; transform: matrix(1, 0, 0, 1, 0, 786.5);">Home</flt-semantics><flt-semantics id="flt-semantic-node-37" role="button" tabindex="0" flt-tappable="" aria-owns="flt-semantic-node-93" style="position: absolute; overflow: hidden; pointer-events: all; z-index: 7; width: 79px; height: 54px; transform-origin: 0px 0px 0px; transform: matrix(1, 0, 0, 1, 79, 786.5);">Discover</flt-semantics><flt-semantics id="flt-semantic-node-38" role="button" tabindex="0" flt-tappable="" aria-owns="flt-semantic-node-98" style="position: absolute; overflow: hidden; pointer-events: all; z-index: 8; width: 79px; height: 54px; transform-origin: 0px 0px 0px; transform: matrix(1, 0, 0, 1, 232, 786.5);">Messages</flt-semantics><flt-semantics id="flt-semantic-node-39" role="button" tabindex="0" flt-tappable="" aria-owns="flt-semantic-node-126" style="position: absolute; overflow: hidden; pointer-events: all; z-index: 9; width: 79px; height: 54px; transform-origin: 0px 0px 0px; transform: matrix(1, 0, 0, 1, 311, 786.5);">Profile</flt-semantics></flt-semantics></flt-semantics><flt-semantics id="flt-semantic-node-126" style="position: absolute; overflow: visible; pointer-events: none; z-index: 2; width: 390px; height: 844px;"><flt-semantics id="flt-semantic-node-127" style="position: absolute; overflow: visible; pointer-events: auto; width: 36.4551px; height: 17px; transform-origin: 0px 0px 0px; transform: matrix(1, 0, 0, 1, 332.272, 768.5);"><span style="display: inline-block; white-space: nowrap; transform-origin: 0px 0px 0px; pointer-events: none; transform: scale(0.828525, 1);">Profile</span></flt-semantics></flt-semantics></flt-semantics></flt-semantics></flt-semantics-host><style id="flt-text-editing-stylesheet">flutter-view flt-scene-host {  font: normal normal 14px sans-serif;}flutter-view flt-semantics input[type=range] {  appearance: none;  -webkit-appearance: none;  width: 100%;  position: absolute;  border: none;  top: 0;  right: 0;  bottom: 0;  left: 0;}flutter-view input::selection {  background-color: transparent;}flutter-view textarea::selection {  background-color: transparent;}flutter-view flt-semantics input,flutter-view flt-semantics textarea,flutter-view flt-semantics [contentEditable="true"] {  caret-color: transparent;}flutter-view .flt-text-editing::placeholder {  opacity: 0;}flutter-view:focus { outline: rgb(0, 0, 0) none 0px;}flutter-view .transparentTextEditing:-webkit-autofill,flutter-view .transparentTextEditing:-webkit-autofill:hover,flutter-view .transparentTextEditing:-webkit-autofill:focus,flutter-view .transparentTextEditing:-webkit-autofill:active {  opacity: 0 !important;}</style></flutter-view><flt-announcement-host><flt-announcement-polite aria-live="polite" style="position: fixed; overflow: hidden; transform: translate(-99999px, -99999px); width: 1px; height: 1px;"></flt-announcement-polite><flt-announcement-assertive aria-live="assertive" style="position: fixed; overflow: hidden; transform: translate(-99999px, -99999px); width: 1px; height: 1px;"></flt-announcement-assertive></flt-announcement-host></body></html>

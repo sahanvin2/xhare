@@ -379,35 +379,43 @@ export function ProfileView({ username }: ProfileViewProps) {
     }
     const finalAvatar = editAvatar || activeUser.avatarUrl;
     const finalBanner = editBanner || activeUser.bannerUrl;
-    updateProfile({
-      displayName: editName.trim(),
-      bio: editBio.trim(),
-      avatarUrl: finalAvatar,
-      bannerUrl: finalBanner,
-    });
-    setEditOpen(false);
-    toast.success('Profile updated successfully!');
-
-    // Persist to backend database (user.avatarKey, user.displayName, user.bio, and xhare_posts.author_avatar_url)
+    // Persist to real /users/me endpoint first so errors never show false-positive success
     try {
       const token = accessToken || (await ensureAccessToken());
-      if (token) {
-        await fetch(`${getApiBase()}/users/profile`, {
-          method: 'PATCH',
-          credentials: 'include',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({
-            displayName: editName.trim(),
-            bio: editBio.trim(),
-            avatarKey: finalAvatar,
-            bannerKey: finalBanner,
-          }),
-        });
+      if (!token) {
+        toast.error('Please sign in again to save profile changes.');
+        return;
       }
-    } catch {}
+      const res = await fetch(`${getApiBase()}/users/me`, {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          displayName: editName.trim(),
+          bio: editBio.trim(),
+          avatarKey: finalAvatar,
+          bannerKey: finalBanner,
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        toast.error(err?.error?.detail || err?.message || 'Could not update profile');
+        return;
+      }
+      updateProfile({
+        displayName: editName.trim(),
+        bio: editBio.trim(),
+        avatarUrl: finalAvatar,
+        bannerUrl: finalBanner,
+      });
+      setEditOpen(false);
+      toast.success('Profile updated successfully!');
+    } catch {
+      toast.error('Network error while saving profile changes');
+    }
   };
 
   const handleAvatarFile = (e: ChangeEvent<HTMLInputElement>) => {
@@ -462,14 +470,16 @@ export function ProfileView({ username }: ProfileViewProps) {
               <button
                 type="button"
                 onClick={() => setEditOpen(true)}
+                aria-label="Change profile banner"
+                title="Change profile banner"
                 className="absolute left-3 top-3 z-10 inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-black/65 px-3 py-1 text-xs font-semibold text-white backdrop-blur-md transition-colors hover:bg-primary"
               >
                 <Icon name="camera" size="sm" />
                 <span className="hidden sm:inline">Change banner</span>
               </button>
 
-              {/* Instagram-style top-right profile utilities on Mobile (Inbox & Menu) */}
-              <div className="absolute right-3 top-3 z-10 flex items-center gap-2">
+              {/* Instagram-style top-right profile utilities on Mobile ONLY (Desktop already has TopBar floating pill) */}
+              <div className="absolute right-3 top-3 z-10 flex items-center gap-2 sm:hidden">
                 <button
                   type="button"
                   onClick={() => router.push('/inbox')}
@@ -513,9 +523,9 @@ export function ProfileView({ username }: ProfileViewProps) {
 
             <div className="min-w-0 flex-1 sm:hidden">
               <div className="flex items-center gap-1.5">
-                <h1 className="truncate text-lg font-extrabold tracking-tight text-fg">
+                <p className="truncate text-lg font-extrabold tracking-tight text-fg">
                   {activeUser.displayName}
-                </h1>
+                </p>
                 {activeUser.verified && (
                   <span
                     className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-primary text-white shadow"
@@ -1228,7 +1238,7 @@ export function ProfileView({ username }: ProfileViewProps) {
               <img
                 src={editBanner || '/images/og-image.jpg'}
                 alt="Banner preview"
-                className="h-full w-full object-cover"
+                className="h-full w-full object-contain bg-black/80"
               />
               <div className="absolute inset-0 flex items-center justify-center bg-black/50 opacity-0 transition-opacity group-hover:opacity-100">
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-black/75 px-3 py-1 text-xs font-semibold text-white">
@@ -1309,7 +1319,7 @@ export function ProfileView({ username }: ProfileViewProps) {
                   key={i}
                   type="button"
                   onClick={() => setEditAvatar(url)}
-                  className={`h-7 w-7 rounded-full overflow-hidden border-2 transition-transform hover:scale-110 ${
+                  className={`h-7 w-7 rounded-full overflow-hidden border-2 bg-white/90 transition-transform hover:scale-110 ${
                     editAvatar === url ? 'border-primary ring-2 ring-primary/40' : 'border-line/60'
                   }`}
                 >

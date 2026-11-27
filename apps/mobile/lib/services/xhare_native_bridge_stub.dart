@@ -1,0 +1,83 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+class XhareNativeBridgeImpl {
+  static const MethodChannel _channel = MethodChannel('cc.xhare/native');
+  static bool _listening = false;
+
+  static Future<bool> shareViaSystem({
+    required String title,
+    required String text,
+    required String url,
+  }) async {
+    if (defaultTargetPlatform != TargetPlatform.android &&
+        defaultTargetPlatform != TargetPlatform.iOS) {
+      return false;
+    }
+    try {
+      final res = await _channel.invokeMethod<bool>('shareText', {
+        'title': title,
+        'text': text.isNotEmpty ? '$text\n$url' : url,
+      });
+      return res == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<Map<String, dynamic>> getDeviceTelemetry() async {
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        final raw = await _channel.invokeMethod<dynamic>('getDeviceInfo');
+        if (raw is Map) {
+          return Map<String, dynamic>.from(raw);
+        }
+      } catch (_) {}
+      return {
+        'deviceModel': 'Android Device (XHARE APK)',
+        'deviceCategory': 'Mobile',
+        'osName': 'Android',
+        'browserName': 'XHARE Android App v1.0',
+        'appPlatform': 'ANDROID_APP',
+        'appVersion': '1.0.0',
+      };
+    }
+    if (defaultTargetPlatform == TargetPlatform.iOS) {
+      return {
+        'deviceModel': 'iPhone (XHARE App)',
+        'deviceCategory': 'Mobile',
+        'osName': 'iOS',
+        'browserName': 'XHARE iOS App v1.0',
+        'appPlatform': 'IOS_APP',
+        'appVersion': '1.0.0',
+      };
+    }
+    return {
+      'deviceModel': 'Desktop App',
+      'deviceCategory': 'Desktop',
+      'osName': defaultTargetPlatform.name,
+      'browserName': 'XHARE Desktop App',
+      'appPlatform': 'DESKTOP_WEB',
+      'appVersion': '1.0.0',
+    };
+  }
+
+  static Future<String?> getInitialAuthLink() async {
+    if (defaultTargetPlatform != TargetPlatform.android) return null;
+    try {
+      return await _channel.invokeMethod<String>('getInitialAuthLink');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static void listenAuthCallbacks(void Function(String link) onLink) {
+    if (defaultTargetPlatform != TargetPlatform.android || _listening) return;
+    _listening = true;
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'onAuthCallback' && call.arguments is String) {
+        onLink(call.arguments as String);
+      }
+    });
+  }
+}

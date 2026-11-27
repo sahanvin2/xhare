@@ -1,0 +1,3917 @@
+{
+  "api": [
+    {
+      "method": "GET",
+      "route": "/admin/analytics/comprehensive",
+      "source": "apps/api/src/admin/admin.controller.ts",
+      "line": 25
+    },
+    {
+      "method": "GET",
+      "route": "/admin/telemetry/visitors",
+      "source": "apps/api/src/admin/admin.controller.ts",
+      "line": 31
+    },
+    {
+      "method": "GET",
+      "route": "/admin/videos",
+      "source": "apps/api/src/admin/admin.controller.ts",
+      "line": 38
+    },
+    {
+      "method": "POST",
+      "route": "/admin/videos/sync-b2",
+      "source": "apps/api/src/admin/admin.controller.ts",
+      "line": 44
+    },
+    {
+      "method": "PATCH",
+      "route": "/admin/videos/:id/status",
+      "source": "apps/api/src/admin/admin.controller.ts",
+      "line": 51
+    },
+    {
+      "method": "GET",
+      "route": "/admin/finance",
+      "source": "apps/api/src/admin/admin.controller.ts",
+      "line": 63
+    },
+    {
+      "method": "GET",
+      "route": "/admin/emails",
+      "source": "apps/api/src/admin/admin.controller.ts",
+      "line": 69
+    },
+    {
+      "method": "POST",
+      "route": "/admin/emails/test",
+      "source": "apps/api/src/admin/admin.controller.ts",
+      "line": 75
+    },
+    {
+      "method": "GET",
+      "route": "/admin/moderation/reports",
+      "source": "apps/api/src/admin/admin.controller.ts",
+      "line": 83
+    },
+    {
+      "method": "POST",
+      "route": "/admin/moderation/reports/:id/resolve",
+      "source": "apps/api/src/admin/admin.controller.ts",
+      "line": 89
+    },
+    {
+      "method": "GET",
+      "route": "/admin/appeals",
+      "source": "apps/api/src/admin/admin.controller.ts",
+      "line": 96
+    },
+    {
+      "method": "GET",
+      "route": "/admin/dmca",
+      "source": "apps/api/src/admin/admin.controller.ts",
+      "line": 102
+    },
+    {
+      "method": "GET",
+      "route": "/admin/live",
+      "source": "apps/api/src/admin/admin.controller.ts",
+      "line": 108
+    },
+    {
+      "method": "POST",
+      "route": "/admin/live/:id/end",
+      "source": "apps/api/src/admin/admin.controller.ts",
+      "line": 114
+    },
+    {
+      "method": "GET",
+      "route": "/admin/audit-logs",
+      "source": "apps/api/src/admin/admin.controller.ts",
+      "line": 121
+    },
+    {
+      "method": "GET",
+      "route": "/admin/users",
+      "source": "apps/api/src/admin/admin.controller.ts",
+      "line": 128
+    },
+    {
+      "method": "POST",
+      "route": "/admin/users",
+      "source": "apps/api/src/admin/admin.controller.ts",
+      "line": 134
+    },
+    {
+      "method": "GET",
+      "route": "/admin/users/:id",
+      "source": "apps/api/src/admin/admin.controller.ts",
+      "line": 142
+    },
+    {
+      "method": "PATCH",
+      "route": "/admin/users/:id/roles",
+      "source": "apps/api/src/admin/admin.controller.ts",
+      "line": 148
+    },
+    {
+      "method": "PATCH",
+      "route": "/admin/users/:id/suspend",
+      "source": "apps/api/src/admin/admin.controller.ts",
+      "line": 156
+    },
+    {
+      "method": "POST",
+      "route": "/admin/users/:id/sessions/kill",
+      "source": "apps/api/src/admin/admin.controller.ts",
+      "line": 163
+    },
+    {
+      "method": "POST",
+      "route": "/admin/users/:id/strikes",
+      "source": "apps/api/src/admin/admin.controller.ts",
+      "line": 170
+    },
+    {
+      "method": "GET",
+      "route": "/admin/announcements",
+      "source": "apps/api/src/admin/admin.controller.ts",
+      "line": 178
+    },
+    {
+      "method": "POST",
+      "route": "/admin/announcements",
+      "source": "apps/api/src/admin/admin.controller.ts",
+      "line": 184
+    },
+    {
+      "method": "GET",
+      "route": "/admin/feature-flags",
+      "source": "apps/api/src/admin/admin.controller.ts",
+      "line": 193
+    },
+    {
+      "method": "POST",
+      "route": "/admin/feature-flags",
+      "source": "apps/api/src/admin/admin.controller.ts",
+      "line": 199
+    },
+    {
+      "method": "GET",
+      "route": "/admin/geo-restrictions",
+      "source": "apps/api/src/admin/admin.controller.ts",
+      "line": 208
+    },
+    {
+      "method": "POST",
+      "route": "/admin/geo-restrictions",
+      "source": "apps/api/src/admin/admin.controller.ts",
+      "line": 214
+    },
+    {
+      "method": "DELETE",
+      "route": "/admin/geo-restrictions/:id",
+      "source": "apps/api/src/admin/admin.controller.ts",
+      "line": 222
+    },
+    {
+      "method": "GET",
+      "route": "/admin/hashtags",
+      "source": "apps/api/src/admin/admin.controller.ts",
+      "line": 230
+    },
+    {
+      "method": "GET",
+      "route": "/admin/sounds",
+      "source": "apps/api/src/admin/admin.controller.ts",
+      "line": 236
+    },
+    {
+      "method": "POST",
+      "route": "/admin/sounds",
+      "source": "apps/api/src/admin/admin.controller.ts",
+      "line": 242
+    },
+    {
+      "method": "DELETE",
+      "route": "/admin/sounds/:id",
+      "source": "apps/api/src/admin/admin.controller.ts",
+      "line": 249
+    },
+    {
+      "method": "POST",
+      "route": "/admin/blocklists",
+      "source": "apps/api/src/admin/admin.controller.ts",
+      "line": 256
+    },
+    {
+      "method": "POST",
+      "route": "/admin/blocklists/remove",
+      "source": "apps/api/src/admin/admin.controller.ts",
+      "line": 264
+    },
+    {
+      "method": "GET",
+      "route": "/admin/blocklists/:kind",
+      "source": "apps/api/src/admin/admin.controller.ts",
+      "line": 272
+    },
+    {
+      "method": "GET",
+      "route": "/admin/ads/overview",
+      "source": "apps/api/src/admin/admin.controller.ts",
+      "line": 279
+    },
+    {
+      "method": "POST",
+      "route": "/admin/ads/campaigns",
+      "source": "apps/api/src/admin/admin.controller.ts",
+      "line": 286
+    },
+    {
+      "method": "PATCH",
+      "route": "/admin/ads/campaigns/:id/status",
+      "source": "apps/api/src/admin/admin.controller.ts",
+      "line": 294
+    },
+    {
+      "method": "POST",
+      "route": "/admin/ads/smartlinks",
+      "source": "apps/api/src/admin/admin.controller.ts",
+      "line": 302
+    },
+    {
+      "method": "POST",
+      "route": "/admin/ads/campaigns/:id/reports",
+      "source": "apps/api/src/admin/admin.controller.ts",
+      "line": 310
+    },
+    {
+      "method": "GET",
+      "route": "/admin/transparency/export",
+      "source": "apps/api/src/admin/admin.controller.ts",
+      "line": 320
+    },
+    {
+      "method": "GET",
+      "route": "/admin/health",
+      "source": "apps/api/src/admin/admin.controller.ts",
+      "line": 326
+    },
+    {
+      "method": "POST",
+      "route": "/telemetry/heartbeat",
+      "source": "apps/api/src/admin/telemetry.controller.ts",
+      "line": 12
+    },
+    {
+      "method": "POST",
+      "route": "/admin/ads/audience-preview",
+      "source": "apps/api/src/advertising/ad-audience.controller.ts",
+      "line": 13
+    },
+    {
+      "method": "POST",
+      "route": "/appeals",
+      "source": "apps/api/src/appeals/appeals.controller.ts",
+      "line": 11
+    },
+    {
+      "method": "GET",
+      "route": "/appeals/mine",
+      "source": "apps/api/src/appeals/appeals.controller.ts",
+      "line": 17
+    },
+    {
+      "method": "POST",
+      "route": "/auth/signup",
+      "source": "apps/api/src/auth/auth.controller.ts",
+      "line": 48
+    },
+    {
+      "method": "POST",
+      "route": "/auth/login",
+      "source": "apps/api/src/auth/auth.controller.ts",
+      "line": 55
+    },
+    {
+      "method": "POST",
+      "route": "/auth/refresh",
+      "source": "apps/api/src/auth/auth.controller.ts",
+      "line": 74
+    },
+    {
+      "method": "POST",
+      "route": "/auth/logout",
+      "source": "apps/api/src/auth/auth.controller.ts",
+      "line": 98
+    },
+    {
+      "method": "POST",
+      "route": "/auth/forgot-password",
+      "source": "apps/api/src/auth/auth.controller.ts",
+      "line": 111
+    },
+    {
+      "method": "POST",
+      "route": "/auth/reset-password",
+      "source": "apps/api/src/auth/auth.controller.ts",
+      "line": 118
+    },
+    {
+      "method": "POST",
+      "route": "/auth/verify-email",
+      "source": "apps/api/src/auth/auth.controller.ts",
+      "line": 125
+    },
+    {
+      "method": "GET",
+      "route": "/auth/security",
+      "source": "apps/api/src/auth/auth.controller.ts",
+      "line": 131
+    },
+    {
+      "method": "POST",
+      "route": "/auth/2fa/setup",
+      "source": "apps/api/src/auth/auth.controller.ts",
+      "line": 138
+    },
+    {
+      "method": "POST",
+      "route": "/auth/2fa/verify",
+      "source": "apps/api/src/auth/auth.controller.ts",
+      "line": 145
+    },
+    {
+      "method": "POST",
+      "route": "/auth/2fa/disable",
+      "source": "apps/api/src/auth/auth.controller.ts",
+      "line": 152
+    },
+    {
+      "method": "POST",
+      "route": "/auth/sms/send-code",
+      "source": "apps/api/src/auth/auth.controller.ts",
+      "line": 159
+    },
+    {
+      "method": "POST",
+      "route": "/auth/sms/verify-code",
+      "source": "apps/api/src/auth/auth.controller.ts",
+      "line": 166
+    },
+    {
+      "method": "POST",
+      "route": "/auth/passkeys/register",
+      "source": "apps/api/src/auth/auth.controller.ts",
+      "line": 176
+    },
+    {
+      "method": "DELETE",
+      "route": "/auth/passkeys/:id",
+      "source": "apps/api/src/auth/auth.controller.ts",
+      "line": 186
+    },
+    {
+      "method": "POST",
+      "route": "/auth/passkeys/verify",
+      "source": "apps/api/src/auth/auth.controller.ts",
+      "line": 193
+    },
+    {
+      "method": "GET",
+      "route": "/auth/oauth/google/url",
+      "source": "apps/api/src/auth/auth.controller.ts",
+      "line": 204
+    },
+    {
+      "method": "POST",
+      "route": "/auth/oauth/:provider/exchange",
+      "source": "apps/api/src/auth/auth.controller.ts",
+      "line": 211
+    },
+    {
+      "method": "POST",
+      "route": "/auth/oauth/google/token",
+      "source": "apps/api/src/auth/auth.controller.ts",
+      "line": 234
+    },
+    {
+      "method": "POST",
+      "route": "/auth/oauth/apple/token",
+      "source": "apps/api/src/auth/auth.controller.ts",
+      "line": 255
+    },
+    {
+      "method": "GET",
+      "route": "/auth/oauth/:provider/callback",
+      "source": "apps/api/src/auth/auth.controller.ts",
+      "line": 276
+    },
+    {
+      "method": "GET",
+      "route": "/comments",
+      "source": "apps/api/src/comments/comments.controller.ts",
+      "line": 13
+    },
+    {
+      "method": "POST",
+      "route": "/comments",
+      "source": "apps/api/src/comments/comments.controller.ts",
+      "line": 31
+    },
+    {
+      "method": "POST",
+      "route": "/comments/:id/pin",
+      "source": "apps/api/src/comments/comments.controller.ts",
+      "line": 38
+    },
+    {
+      "method": "POST",
+      "route": "/comments/:id/like",
+      "source": "apps/api/src/comments/comments.controller.ts",
+      "line": 45
+    },
+    {
+      "method": "DELETE",
+      "route": "/comments/:id",
+      "source": "apps/api/src/comments/comments.controller.ts",
+      "line": 51
+    },
+    {
+      "method": "GET",
+      "route": "/comments/:id/replies",
+      "source": "apps/api/src/comments/comments.controller.ts",
+      "line": 65
+    },
+    {
+      "method": "POST",
+      "route": "/copyright/claims",
+      "source": "apps/api/src/copyright/copyright.controller.ts",
+      "line": 14
+    },
+    {
+      "method": "POST",
+      "route": "/copyright/claims/:id/counter-notice",
+      "source": "apps/api/src/copyright/copyright.controller.ts",
+      "line": 21
+    },
+    {
+      "method": "GET",
+      "route": "/copyright/claims",
+      "source": "apps/api/src/copyright/copyright.controller.ts",
+      "line": 32
+    },
+    {
+      "method": "POST",
+      "route": "/data-requests/export",
+      "source": "apps/api/src/data-requests/data-requests.controller.ts",
+      "line": 12
+    },
+    {
+      "method": "POST",
+      "route": "/data-requests/delete",
+      "source": "apps/api/src/data-requests/data-requests.controller.ts",
+      "line": 19
+    },
+    {
+      "method": "GET",
+      "route": "/data-requests",
+      "source": "apps/api/src/data-requests/data-requests.controller.ts",
+      "line": 26
+    },
+    {
+      "method": "GET",
+      "route": "/data-requests/download-archive",
+      "source": "apps/api/src/data-requests/data-requests.controller.ts",
+      "line": 32
+    },
+    {
+      "method": "GET",
+      "route": "/feed/for-you",
+      "source": "apps/api/src/discovery/discovery.controller.ts",
+      "line": 51
+    },
+    {
+      "method": "GET",
+      "route": "/feed/following-unified",
+      "source": "apps/api/src/discovery/discovery.controller.ts",
+      "line": 71
+    },
+    {
+      "method": "GET",
+      "route": "/feed/explore-unified",
+      "source": "apps/api/src/discovery/discovery.controller.ts",
+      "line": 91
+    },
+    {
+      "method": "GET",
+      "route": "/topics",
+      "source": "apps/api/src/discovery/discovery.controller.ts",
+      "line": 111
+    },
+    {
+      "method": "GET",
+      "route": "/topics/:slug/content",
+      "source": "apps/api/src/discovery/discovery.controller.ts",
+      "line": 120
+    },
+    {
+      "method": "POST",
+      "route": "/recommendations/events/batch",
+      "source": "apps/api/src/discovery/discovery.controller.ts",
+      "line": 134
+    },
+    {
+      "method": "POST",
+      "route": "/recommendations/feedback",
+      "source": "apps/api/src/discovery/discovery.controller.ts",
+      "line": 142
+    },
+    {
+      "method": "GET",
+      "route": "/recommendations/preferences",
+      "source": "apps/api/src/discovery/discovery.controller.ts",
+      "line": 150
+    },
+    {
+      "method": "PATCH",
+      "route": "/recommendations/preferences",
+      "source": "apps/api/src/discovery/discovery.controller.ts",
+      "line": 156
+    },
+    {
+      "method": "POST",
+      "route": "/recommendations/reset",
+      "source": "apps/api/src/discovery/discovery.controller.ts",
+      "line": 164
+    },
+    {
+      "method": "GET",
+      "route": "/recommendations/explanation",
+      "source": "apps/api/src/discovery/discovery.controller.ts",
+      "line": 171
+    },
+    {
+      "method": "GET",
+      "route": "/studio/discovery-analytics",
+      "source": "apps/api/src/discovery/discovery.controller.ts",
+      "line": 184
+    },
+    {
+      "method": "GET",
+      "route": "/admin/discovery/overview",
+      "source": "apps/api/src/discovery/discovery.controller.ts",
+      "line": 194
+    },
+    {
+      "method": "PATCH",
+      "route": "/admin/discovery/config",
+      "source": "apps/api/src/discovery/discovery.controller.ts",
+      "line": 201
+    },
+    {
+      "method": "POST",
+      "route": "/admin/discovery/config/rollback",
+      "source": "apps/api/src/discovery/discovery.controller.ts",
+      "line": 208
+    },
+    {
+      "method": "POST",
+      "route": "/admin/discovery/reindex",
+      "source": "apps/api/src/discovery/discovery.controller.ts",
+      "line": 218
+    },
+    {
+      "method": "POST",
+      "route": "/admin/discovery/topics",
+      "source": "apps/api/src/discovery/discovery.controller.ts",
+      "line": 226
+    },
+    {
+      "method": "PATCH",
+      "route": "/admin/discovery/topics/:id",
+      "source": "apps/api/src/discovery/discovery.controller.ts",
+      "line": 233
+    },
+    {
+      "method": "POST",
+      "route": "/admin/discovery/topics/merge",
+      "source": "apps/api/src/discovery/discovery.controller.ts",
+      "line": 244
+    },
+    {
+      "method": "GET",
+      "route": "/feed/foryou",
+      "source": "apps/api/src/feed/feed.controller.ts",
+      "line": 12
+    },
+    {
+      "method": "GET",
+      "route": "/feed/explore",
+      "source": "apps/api/src/feed/feed.controller.ts",
+      "line": 22
+    },
+    {
+      "method": "GET",
+      "route": "/feed/following",
+      "source": "apps/api/src/feed/feed.controller.ts",
+      "line": 37
+    },
+    {
+      "method": "GET",
+      "route": "/feed/friends",
+      "source": "apps/api/src/feed/feed.controller.ts",
+      "line": 47
+    },
+    {
+      "method": "POST",
+      "route": "/follows/:targetId",
+      "source": "apps/api/src/follows/follows.controller.ts",
+      "line": 12
+    },
+    {
+      "method": "DELETE",
+      "route": "/follows/:targetId",
+      "source": "apps/api/src/follows/follows.controller.ts",
+      "line": 19
+    },
+    {
+      "method": "GET",
+      "route": "/follows/:userId/followers",
+      "source": "apps/api/src/follows/follows.controller.ts",
+      "line": 25
+    },
+    {
+      "method": "GET",
+      "route": "/follows/:userId/following",
+      "source": "apps/api/src/follows/follows.controller.ts",
+      "line": 31
+    },
+    {
+      "method": "DELETE",
+      "route": "/follows/me/followers/:followerId",
+      "source": "apps/api/src/follows/follows.controller.ts",
+      "line": 37
+    },
+    {
+      "method": "GET",
+      "route": "/games/catalog",
+      "source": "apps/api/src/games/games.controller.ts",
+      "line": 12
+    },
+    {
+      "method": "GET",
+      "route": "/games/rooms",
+      "source": "apps/api/src/games/games.controller.ts",
+      "line": 19
+    },
+    {
+      "method": "GET",
+      "route": "/games/rooms/:code",
+      "source": "apps/api/src/games/games.controller.ts",
+      "line": 26
+    },
+    {
+      "method": "GET",
+      "route": "/games/leaderboard",
+      "source": "apps/api/src/games/games.controller.ts",
+      "line": 49
+    },
+    {
+      "method": "POST",
+      "route": "/games/score",
+      "source": "apps/api/src/games/games.controller.ts",
+      "line": 56
+    },
+    {
+      "method": "GET",
+      "route": "/hashtags/trending",
+      "source": "apps/api/src/hashtags/hashtags.controller.ts",
+      "line": 12
+    },
+    {
+      "method": "GET",
+      "route": "/hashtags/:tag",
+      "source": "apps/api/src/hashtags/hashtags.controller.ts",
+      "line": 18
+    },
+    {
+      "method": "GET",
+      "route": "/hashtags/:tag/videos",
+      "source": "apps/api/src/hashtags/hashtags.controller.ts",
+      "line": 24
+    },
+    {
+      "method": "GET",
+      "route": "/health",
+      "source": "apps/api/src/health/health.controller.ts",
+      "line": 12
+    },
+    {
+      "method": "GET",
+      "route": "/health/ready",
+      "source": "apps/api/src/health/health.controller.ts",
+      "line": 18
+    },
+    {
+      "method": "POST",
+      "route": "/legal/consent",
+      "source": "apps/api/src/legal/legal.controller.ts",
+      "line": 13
+    },
+    {
+      "method": "DELETE",
+      "route": "/legal/consent/:type",
+      "source": "apps/api/src/legal/legal.controller.ts",
+      "line": 20
+    },
+    {
+      "method": "GET",
+      "route": "/legal/consent",
+      "source": "apps/api/src/legal/legal.controller.ts",
+      "line": 26
+    },
+    {
+      "method": "POST",
+      "route": "/likes/:videoId",
+      "source": "apps/api/src/likes/likes.controller.ts",
+      "line": 12
+    },
+    {
+      "method": "GET",
+      "route": "/likes",
+      "source": "apps/api/src/likes/likes.controller.ts",
+      "line": 19
+    },
+    {
+      "method": "GET",
+      "route": "/live/categories",
+      "source": "apps/api/src/live/live.controller.ts",
+      "line": 24
+    },
+    {
+      "method": "GET",
+      "route": "/live",
+      "source": "apps/api/src/live/live.controller.ts",
+      "line": 30
+    },
+    {
+      "method": "POST",
+      "route": "/live",
+      "source": "apps/api/src/live/live.controller.ts",
+      "line": 35
+    },
+    {
+      "method": "POST",
+      "route": "/live/schedule",
+      "source": "apps/api/src/live/live.controller.ts",
+      "line": 42
+    },
+    {
+      "method": "POST",
+      "route": "/live/:id/thumbnail-binary",
+      "source": "apps/api/src/live/live.controller.ts",
+      "line": 49
+    },
+    {
+      "method": "GET",
+      "route": "/live/:id",
+      "source": "apps/api/src/live/live.controller.ts",
+      "line": 76
+    },
+    {
+      "method": "POST",
+      "route": "/live/:id/go-live",
+      "source": "apps/api/src/live/live.controller.ts",
+      "line": 81
+    },
+    {
+      "method": "POST",
+      "route": "/live/:id/end",
+      "source": "apps/api/src/live/live.controller.ts",
+      "line": 88
+    },
+    {
+      "method": "DELETE",
+      "route": "/live/:id",
+      "source": "apps/api/src/live/live.controller.ts",
+      "line": 95
+    },
+    {
+      "method": "POST",
+      "route": "/live/:id/view",
+      "source": "apps/api/src/live/live.controller.ts",
+      "line": 103
+    },
+    {
+      "method": "GET",
+      "route": "/live/:id/chat",
+      "source": "apps/api/src/live/live.controller.ts",
+      "line": 109
+    },
+    {
+      "method": "POST",
+      "route": "/live/:id/chat",
+      "source": "apps/api/src/live/live.controller.ts",
+      "line": 114
+    },
+    {
+      "method": "POST",
+      "route": "/live/:id/like",
+      "source": "apps/api/src/live/live.controller.ts",
+      "line": 122
+    },
+    {
+      "method": "GET",
+      "route": "/media/signed",
+      "source": "apps/api/src/media/media.controller.ts",
+      "line": 41
+    },
+    {
+      "method": "GET",
+      "route": "/media/view",
+      "source": "apps/api/src/media/media.controller.ts",
+      "line": 58
+    },
+    {
+      "method": "GET",
+      "route": "/media/bunny",
+      "source": "apps/api/src/media/media.controller.ts",
+      "line": 121
+    },
+    {
+      "method": "GET",
+      "route": "/media/image",
+      "source": "apps/api/src/media/media.controller.ts",
+      "line": 215
+    },
+    {
+      "method": "POST",
+      "route": "/media/health-check",
+      "source": "apps/api/src/media/media.controller.ts",
+      "line": 276
+    },
+    {
+      "method": "GET",
+      "route": "/messages/contacts",
+      "source": "apps/api/src/messages/messages.controller.ts",
+      "line": 15
+    },
+    {
+      "method": "GET",
+      "route": "/messages/conversations",
+      "source": "apps/api/src/messages/messages.controller.ts",
+      "line": 21
+    },
+    {
+      "method": "POST",
+      "route": "/messages/conversations",
+      "source": "apps/api/src/messages/messages.controller.ts",
+      "line": 27
+    },
+    {
+      "method": "GET",
+      "route": "/messages/conversations/:id/messages",
+      "source": "apps/api/src/messages/messages.controller.ts",
+      "line": 33
+    },
+    {
+      "method": "POST",
+      "route": "/messages/conversations/:id/messages",
+      "source": "apps/api/src/messages/messages.controller.ts",
+      "line": 44
+    },
+    {
+      "method": "POST",
+      "route": "/messages/conversations/:id/read",
+      "source": "apps/api/src/messages/messages.controller.ts",
+      "line": 52
+    },
+    {
+      "method": "GET",
+      "route": "/music/tracks",
+      "source": "apps/api/src/music/music.controller.ts",
+      "line": 24
+    },
+    {
+      "method": "GET",
+      "route": "/music/tracks/:id",
+      "source": "apps/api/src/music/music.controller.ts",
+      "line": 45
+    },
+    {
+      "method": "POST",
+      "route": "/music/upload-audio",
+      "source": "apps/api/src/music/music.controller.ts",
+      "line": 50
+    },
+    {
+      "method": "POST",
+      "route": "/music/tracks",
+      "source": "apps/api/src/music/music.controller.ts",
+      "line": 81
+    },
+    {
+      "method": "PATCH",
+      "route": "/music/tracks/:id",
+      "source": "apps/api/src/music/music.controller.ts",
+      "line": 103
+    },
+    {
+      "method": "DELETE",
+      "route": "/music/tracks/:id",
+      "source": "apps/api/src/music/music.controller.ts",
+      "line": 123
+    },
+    {
+      "method": "POST",
+      "route": "/music/tracks/:id/like",
+      "source": "apps/api/src/music/music.controller.ts",
+      "line": 129
+    },
+    {
+      "method": "POST",
+      "route": "/music/tracks/:id/play",
+      "source": "apps/api/src/music/music.controller.ts",
+      "line": 136
+    },
+    {
+      "method": "POST",
+      "route": "/music/tracks/:id/share",
+      "source": "apps/api/src/music/music.controller.ts",
+      "line": 146
+    },
+    {
+      "method": "GET",
+      "route": "/music/playlists",
+      "source": "apps/api/src/music/music.controller.ts",
+      "line": 152
+    },
+    {
+      "method": "POST",
+      "route": "/music/playlists",
+      "source": "apps/api/src/music/music.controller.ts",
+      "line": 160
+    },
+    {
+      "method": "GET",
+      "route": "/music/playlists/:id",
+      "source": "apps/api/src/music/music.controller.ts",
+      "line": 170
+    },
+    {
+      "method": "POST",
+      "route": "/music/playlists/:id/tracks",
+      "source": "apps/api/src/music/music.controller.ts",
+      "line": 175
+    },
+    {
+      "method": "GET",
+      "route": "/music/studio/analytics",
+      "source": "apps/api/src/music/music.controller.ts",
+      "line": 186
+    },
+    {
+      "method": "GET",
+      "route": "/notifications/vapid-public-key",
+      "source": "apps/api/src/notifications/notifications.controller.ts",
+      "line": 13
+    },
+    {
+      "method": "GET",
+      "route": "/notifications",
+      "source": "apps/api/src/notifications/notifications.controller.ts",
+      "line": 19
+    },
+    {
+      "method": "POST",
+      "route": "/notifications/subscribe",
+      "source": "apps/api/src/notifications/notifications.controller.ts",
+      "line": 25
+    },
+    {
+      "method": "DELETE",
+      "route": "/notifications/subscribe",
+      "source": "apps/api/src/notifications/notifications.controller.ts",
+      "line": 36
+    },
+    {
+      "method": "POST",
+      "route": "/notifications/devices",
+      "source": "apps/api/src/notifications/notifications.controller.ts",
+      "line": 43
+    },
+    {
+      "method": "DELETE",
+      "route": "/notifications/devices",
+      "source": "apps/api/src/notifications/notifications.controller.ts",
+      "line": 53
+    },
+    {
+      "method": "POST",
+      "route": "/notifications/read-all",
+      "source": "apps/api/src/notifications/notifications.controller.ts",
+      "line": 60
+    },
+    {
+      "method": "POST",
+      "route": "/notifications/:id/read",
+      "source": "apps/api/src/notifications/notifications.controller.ts",
+      "line": 66
+    },
+    {
+      "method": "GET",
+      "route": "/notifications/preferences",
+      "source": "apps/api/src/notifications/notifications.controller.ts",
+      "line": 72
+    },
+    {
+      "method": "PATCH",
+      "route": "/notifications/preferences",
+      "source": "apps/api/src/notifications/notifications.controller.ts",
+      "line": 78
+    },
+    {
+      "method": "POST",
+      "route": "/playlists",
+      "source": "apps/api/src/playlists/playlists.controller.ts",
+      "line": 12
+    },
+    {
+      "method": "GET",
+      "route": "/playlists",
+      "source": "apps/api/src/playlists/playlists.controller.ts",
+      "line": 19
+    },
+    {
+      "method": "GET",
+      "route": "/playlists/user/:userId",
+      "source": "apps/api/src/playlists/playlists.controller.ts",
+      "line": 26
+    },
+    {
+      "method": "GET",
+      "route": "/playlists/:id",
+      "source": "apps/api/src/playlists/playlists.controller.ts",
+      "line": 32
+    },
+    {
+      "method": "PATCH",
+      "route": "/playlists/:id",
+      "source": "apps/api/src/playlists/playlists.controller.ts",
+      "line": 37
+    },
+    {
+      "method": "DELETE",
+      "route": "/playlists/:id",
+      "source": "apps/api/src/playlists/playlists.controller.ts",
+      "line": 44
+    },
+    {
+      "method": "POST",
+      "route": "/playlists/:id/items",
+      "source": "apps/api/src/playlists/playlists.controller.ts",
+      "line": 51
+    },
+    {
+      "method": "POST",
+      "route": "/playlists/:id/items/batch",
+      "source": "apps/api/src/playlists/playlists.controller.ts",
+      "line": 57
+    },
+    {
+      "method": "PATCH",
+      "route": "/playlists/:id/reorder",
+      "source": "apps/api/src/playlists/playlists.controller.ts",
+      "line": 63
+    },
+    {
+      "method": "DELETE",
+      "route": "/playlists/:id/items/:videoId",
+      "source": "apps/api/src/playlists/playlists.controller.ts",
+      "line": 69
+    },
+    {
+      "method": "POST",
+      "route": "/reports",
+      "source": "apps/api/src/reports/reports.controller.ts",
+      "line": 14
+    },
+    {
+      "method": "GET",
+      "route": "/reports/mine",
+      "source": "apps/api/src/reports/reports.controller.ts",
+      "line": 19
+    },
+    {
+      "method": "POST",
+      "route": "/saves/:videoId",
+      "source": "apps/api/src/saves/saves.controller.ts",
+      "line": 12
+    },
+    {
+      "method": "GET",
+      "route": "/saves",
+      "source": "apps/api/src/saves/saves.controller.ts",
+      "line": 23
+    },
+    {
+      "method": "GET",
+      "route": "/saves/collections",
+      "source": "apps/api/src/saves/saves.controller.ts",
+      "line": 29
+    },
+    {
+      "method": "POST",
+      "route": "/saves/collections",
+      "source": "apps/api/src/saves/saves.controller.ts",
+      "line": 35
+    },
+    {
+      "method": "PATCH",
+      "route": "/saves/collections/:id",
+      "source": "apps/api/src/saves/saves.controller.ts",
+      "line": 41
+    },
+    {
+      "method": "DELETE",
+      "route": "/saves/collections/:id",
+      "source": "apps/api/src/saves/saves.controller.ts",
+      "line": 47
+    },
+    {
+      "method": "GET",
+      "route": "/search/suggest",
+      "source": "apps/api/src/search/search.controller.ts",
+      "line": 12
+    },
+    {
+      "method": "GET",
+      "route": "/search",
+      "source": "apps/api/src/search/search.controller.ts",
+      "line": 18
+    },
+    {
+      "method": "GET",
+      "route": "/settings/privacy",
+      "source": "apps/api/src/settings/settings.controller.ts",
+      "line": 11
+    },
+    {
+      "method": "PATCH",
+      "route": "/settings/privacy",
+      "source": "apps/api/src/settings/settings.controller.ts",
+      "line": 17
+    },
+    {
+      "method": "GET",
+      "route": "/settings/language",
+      "source": "apps/api/src/settings/settings.controller.ts",
+      "line": 23
+    },
+    {
+      "method": "PATCH",
+      "route": "/settings/language",
+      "source": "apps/api/src/settings/settings.controller.ts",
+      "line": 29
+    },
+    {
+      "method": "GET",
+      "route": "/settings/content",
+      "source": "apps/api/src/settings/settings.controller.ts",
+      "line": 35
+    },
+    {
+      "method": "PATCH",
+      "route": "/settings/content",
+      "source": "apps/api/src/settings/settings.controller.ts",
+      "line": 41
+    },
+    {
+      "method": "POST",
+      "route": "/shares",
+      "source": "apps/api/src/shares/shares.controller.ts",
+      "line": 12
+    },
+    {
+      "method": "GET",
+      "route": "/posts",
+      "source": "apps/api/src/social/social.controller.ts",
+      "line": 17
+    },
+    {
+      "method": "GET",
+      "route": "/posts/video-picker",
+      "source": "apps/api/src/social/social.controller.ts",
+      "line": 37
+    },
+    {
+      "method": "GET",
+      "route": "/posts/studio-summary",
+      "source": "apps/api/src/social/social.controller.ts",
+      "line": 51
+    },
+    {
+      "method": "GET",
+      "route": "/posts/:id",
+      "source": "apps/api/src/social/social.controller.ts",
+      "line": 56
+    },
+    {
+      "method": "POST",
+      "route": "/posts",
+      "source": "apps/api/src/social/social.controller.ts",
+      "line": 65
+    },
+    {
+      "method": "PATCH",
+      "route": "/posts/:id",
+      "source": "apps/api/src/social/social.controller.ts",
+      "line": 70
+    },
+    {
+      "method": "POST",
+      "route": "/posts/:id/archive",
+      "source": "apps/api/src/social/social.controller.ts",
+      "line": 79
+    },
+    {
+      "method": "POST",
+      "route": "/posts/:id/restore",
+      "source": "apps/api/src/social/social.controller.ts",
+      "line": 87
+    },
+    {
+      "method": "PATCH",
+      "route": "/posts/:id/comments-toggle",
+      "source": "apps/api/src/social/social.controller.ts",
+      "line": 95
+    },
+    {
+      "method": "DELETE",
+      "route": "/posts/:id",
+      "source": "apps/api/src/social/social.controller.ts",
+      "line": 104
+    },
+    {
+      "method": "POST",
+      "route": "/posts/:id/view",
+      "source": "apps/api/src/social/social.controller.ts",
+      "line": 112
+    },
+    {
+      "method": "POST",
+      "route": "/posts/:id/like",
+      "source": "apps/api/src/social/social.controller.ts",
+      "line": 118
+    },
+    {
+      "method": "POST",
+      "route": "/posts/:id/save",
+      "source": "apps/api/src/social/social.controller.ts",
+      "line": 123
+    },
+    {
+      "method": "POST",
+      "route": "/posts/:id/share",
+      "source": "apps/api/src/social/social.controller.ts",
+      "line": 128
+    },
+    {
+      "method": "POST",
+      "route": "/posts/:id/attachments/:attachmentId/download",
+      "source": "apps/api/src/social/social.controller.ts",
+      "line": 134
+    },
+    {
+      "method": "GET",
+      "route": "/posts/:id/comments",
+      "source": "apps/api/src/social/social.controller.ts",
+      "line": 150
+    },
+    {
+      "method": "POST",
+      "route": "/posts/:id/comments",
+      "source": "apps/api/src/social/social.controller.ts",
+      "line": 167
+    },
+    {
+      "method": "PATCH",
+      "route": "/posts/:id/comments/:commentId",
+      "source": "apps/api/src/social/social.controller.ts",
+      "line": 176
+    },
+    {
+      "method": "DELETE",
+      "route": "/posts/:id/comments/:commentId",
+      "source": "apps/api/src/social/social.controller.ts",
+      "line": 186
+    },
+    {
+      "method": "POST",
+      "route": "/posts/:id/comments/:commentId/like",
+      "source": "apps/api/src/social/social.controller.ts",
+      "line": 195
+    },
+    {
+      "method": "GET",
+      "route": "/communities",
+      "source": "apps/api/src/social/social.controller.ts",
+      "line": 208
+    },
+    {
+      "method": "GET",
+      "route": "/communities/admin/all",
+      "source": "apps/api/src/social/social.controller.ts",
+      "line": 217
+    },
+    {
+      "method": "POST",
+      "route": "/communities",
+      "source": "apps/api/src/social/social.controller.ts",
+      "line": 222
+    },
+    {
+      "method": "PATCH",
+      "route": "/communities/:id",
+      "source": "apps/api/src/social/social.controller.ts",
+      "line": 227
+    },
+    {
+      "method": "DELETE",
+      "route": "/communities/:id",
+      "source": "apps/api/src/social/social.controller.ts",
+      "line": 236
+    },
+    {
+      "method": "PATCH",
+      "route": "/communities/:id/approval",
+      "source": "apps/api/src/social/social.controller.ts",
+      "line": 244
+    },
+    {
+      "method": "POST",
+      "route": "/communities/:id/join",
+      "source": "apps/api/src/social/social.controller.ts",
+      "line": 257
+    },
+    {
+      "method": "GET",
+      "route": "/communities/:id/members",
+      "source": "apps/api/src/social/social.controller.ts",
+      "line": 268
+    },
+    {
+      "method": "PATCH",
+      "route": "/communities/:id/members/:targetUserId",
+      "source": "apps/api/src/social/social.controller.ts",
+      "line": 274
+    },
+    {
+      "method": "GET",
+      "route": "/communities/:id/analytics",
+      "source": "apps/api/src/social/social.controller.ts",
+      "line": 289
+    },
+    {
+      "method": "GET",
+      "route": "/communities/:id/posts",
+      "source": "apps/api/src/social/social.controller.ts",
+      "line": 295
+    },
+    {
+      "method": "GET",
+      "route": "/communities/:id/feed",
+      "source": "apps/api/src/social/social.controller.ts",
+      "line": 305
+    },
+    {
+      "method": "POST",
+      "route": "/communities/:id/posts",
+      "source": "apps/api/src/social/social.controller.ts",
+      "line": 315
+    },
+    {
+      "method": "PATCH",
+      "route": "/communities/:id/posts/:postId/moderate",
+      "source": "apps/api/src/social/social.controller.ts",
+      "line": 324
+    },
+    {
+      "method": "POST",
+      "route": "/communities/:id/posts/:postId/collab",
+      "source": "apps/api/src/social/social.controller.ts",
+      "line": 339
+    },
+    {
+      "method": "GET",
+      "route": "/communities/:id/chat",
+      "source": "apps/api/src/social/social.controller.ts",
+      "line": 349
+    },
+    {
+      "method": "POST",
+      "route": "/communities/:id/chat",
+      "source": "apps/api/src/social/social.controller.ts",
+      "line": 355
+    },
+    {
+      "method": "POST",
+      "route": "/analytics/link-click",
+      "source": "apps/api/src/social/social.controller.ts",
+      "line": 368
+    },
+    {
+      "method": "GET",
+      "route": "/studio/link-analytics",
+      "source": "apps/api/src/social/social.controller.ts",
+      "line": 374
+    },
+    {
+      "method": "GET",
+      "route": "/sounds",
+      "source": "apps/api/src/sounds/sounds.controller.ts",
+      "line": 16
+    },
+    {
+      "method": "POST",
+      "route": "/sounds/upload-session",
+      "source": "apps/api/src/sounds/sounds.controller.ts",
+      "line": 21
+    },
+    {
+      "method": "POST",
+      "route": "/sounds/:id/upload-binary",
+      "source": "apps/api/src/sounds/sounds.controller.ts",
+      "line": 31
+    },
+    {
+      "method": "GET",
+      "route": "/sounds/:id",
+      "source": "apps/api/src/sounds/sounds.controller.ts",
+      "line": 58
+    },
+    {
+      "method": "GET",
+      "route": "/sounds/:id/videos",
+      "source": "apps/api/src/sounds/sounds.controller.ts",
+      "line": 64
+    },
+    {
+      "method": "GET",
+      "route": "/studio/dashboard",
+      "source": "apps/api/src/studio/studio.controller.ts",
+      "line": 12
+    },
+    {
+      "method": "GET",
+      "route": "/studio/analytics/:videoId",
+      "source": "apps/api/src/studio/studio.controller.ts",
+      "line": 19
+    },
+    {
+      "method": "POST",
+      "route": "/studio/analytics/reset",
+      "source": "apps/api/src/studio/studio.controller.ts",
+      "line": 30
+    },
+    {
+      "method": "GET",
+      "route": "/studio/content",
+      "source": "apps/api/src/studio/studio.controller.ts",
+      "line": 37
+    },
+    {
+      "method": "POST",
+      "route": "/studio/content/bulk",
+      "source": "apps/api/src/studio/studio.controller.ts",
+      "line": 44
+    },
+    {
+      "method": "GET",
+      "route": "/studio/comments",
+      "source": "apps/api/src/studio/studio.controller.ts",
+      "line": 51
+    },
+    {
+      "method": "GET",
+      "route": "/studio/copyright",
+      "source": "apps/api/src/studio/studio.controller.ts",
+      "line": 63
+    },
+    {
+      "method": "POST",
+      "route": "/translate",
+      "source": "apps/api/src/translate/translate.controller.ts",
+      "line": 19
+    },
+    {
+      "method": "GET",
+      "route": "/users/me",
+      "source": "apps/api/src/users/users.controller.ts",
+      "line": 26
+    },
+    {
+      "method": "PATCH",
+      "route": "/users/me",
+      "source": "apps/api/src/users/users.controller.ts",
+      "line": 33
+    },
+    {
+      "method": "GET",
+      "route": "/users/username-availability",
+      "source": "apps/api/src/users/users.controller.ts",
+      "line": 41
+    },
+    {
+      "method": "POST",
+      "route": "/users/block/:id",
+      "source": "apps/api/src/users/users.controller.ts",
+      "line": 47
+    },
+    {
+      "method": "DELETE",
+      "route": "/users/block/:id",
+      "source": "apps/api/src/users/users.controller.ts",
+      "line": 53
+    },
+    {
+      "method": "POST",
+      "route": "/users/mute/:id",
+      "source": "apps/api/src/users/users.controller.ts",
+      "line": 59
+    },
+    {
+      "method": "DELETE",
+      "route": "/users/mute/:id",
+      "source": "apps/api/src/users/users.controller.ts",
+      "line": 65
+    },
+    {
+      "method": "GET",
+      "route": "/users/me/sessions",
+      "source": "apps/api/src/users/users.controller.ts",
+      "line": 71
+    },
+    {
+      "method": "GET",
+      "route": "/users/me/activity",
+      "source": "apps/api/src/users/users.controller.ts",
+      "line": 77
+    },
+    {
+      "method": "POST",
+      "route": "/users/me/history",
+      "source": "apps/api/src/users/users.controller.ts",
+      "line": 84
+    },
+    {
+      "method": "DELETE",
+      "route": "/users/me/history",
+      "source": "apps/api/src/users/users.controller.ts",
+      "line": 94
+    },
+    {
+      "method": "DELETE",
+      "route": "/users/me/history/:videoId",
+      "source": "apps/api/src/users/users.controller.ts",
+      "line": 101
+    },
+    {
+      "method": "DELETE",
+      "route": "/users/me/sessions",
+      "source": "apps/api/src/users/users.controller.ts",
+      "line": 108
+    },
+    {
+      "method": "DELETE",
+      "route": "/users/me/sessions/:id",
+      "source": "apps/api/src/users/users.controller.ts",
+      "line": 114
+    },
+    {
+      "method": "GET",
+      "route": "/users/me/linked-accounts",
+      "source": "apps/api/src/users/users.controller.ts",
+      "line": 120
+    },
+    {
+      "method": "POST",
+      "route": "/users/me/linked-accounts",
+      "source": "apps/api/src/users/users.controller.ts",
+      "line": 126
+    },
+    {
+      "method": "DELETE",
+      "route": "/users/me/linked-accounts/:provider",
+      "source": "apps/api/src/users/users.controller.ts",
+      "line": 135
+    },
+    {
+      "method": "POST",
+      "route": "/users/me/delete-account",
+      "source": "apps/api/src/users/users.controller.ts",
+      "line": 141
+    },
+    {
+      "method": "POST",
+      "route": "/users/:id/follow",
+      "source": "apps/api/src/users/users.controller.ts",
+      "line": 147
+    },
+    {
+      "method": "DELETE",
+      "route": "/users/:id/follow",
+      "source": "apps/api/src/users/users.controller.ts",
+      "line": 154
+    },
+    {
+      "method": "GET",
+      "route": "/users/:id",
+      "source": "apps/api/src/users/users.controller.ts",
+      "line": 161
+    },
+    {
+      "method": "GET",
+      "route": "/videos/:id/download-options",
+      "source": "apps/api/src/videos/video-downloads.controller.ts",
+      "line": 13
+    },
+    {
+      "method": "POST",
+      "route": "/videos/:id/downloads",
+      "source": "apps/api/src/videos/video-downloads.controller.ts",
+      "line": 20
+    },
+    {
+      "method": "GET",
+      "route": "/videos/:id/download",
+      "source": "apps/api/src/videos/video-downloads.controller.ts",
+      "line": 27
+    },
+    {
+      "method": "POST",
+      "route": "/videos/upload-session",
+      "source": "apps/api/src/videos/videos.controller.ts",
+      "line": 29
+    },
+    {
+      "method": "POST",
+      "route": "/videos/:id/upload-binary",
+      "source": "apps/api/src/videos/videos.controller.ts",
+      "line": 36
+    },
+    {
+      "method": "POST",
+      "route": "/videos/:id/thumbnail-binary",
+      "source": "apps/api/src/videos/videos.controller.ts",
+      "line": 62
+    },
+    {
+      "method": "POST",
+      "route": "/videos",
+      "source": "apps/api/src/videos/videos.controller.ts",
+      "line": 88
+    },
+    {
+      "method": "POST",
+      "route": "/videos/:id/publish",
+      "source": "apps/api/src/videos/videos.controller.ts",
+      "line": 95
+    },
+    {
+      "method": "POST",
+      "route": "/videos/:id/publish-now",
+      "source": "apps/api/src/videos/videos.controller.ts",
+      "line": 106
+    },
+    {
+      "method": "GET",
+      "route": "/videos/user/:userId",
+      "source": "apps/api/src/videos/videos.controller.ts",
+      "line": 113
+    },
+    {
+      "method": "GET",
+      "route": "/videos/:id",
+      "source": "apps/api/src/videos/videos.controller.ts",
+      "line": 130
+    },
+    {
+      "method": "POST",
+      "route": "/videos/:id/impression",
+      "source": "apps/api/src/videos/videos.controller.ts",
+      "line": 136
+    },
+    {
+      "method": "POST",
+      "route": "/videos/:id/view",
+      "source": "apps/api/src/videos/videos.controller.ts",
+      "line": 142
+    },
+    {
+      "method": "POST",
+      "route": "/videos/:id/rate",
+      "source": "apps/api/src/videos/videos.controller.ts",
+      "line": 173
+    },
+    {
+      "method": "GET",
+      "route": "/videos/:id/rating",
+      "source": "apps/api/src/videos/videos.controller.ts",
+      "line": 183
+    },
+    {
+      "method": "GET",
+      "route": "/videos/:id/subtitles",
+      "source": "apps/api/src/videos/videos.controller.ts",
+      "line": 189
+    },
+    {
+      "method": "POST",
+      "route": "/videos/:id/subtitles",
+      "source": "apps/api/src/videos/videos.controller.ts",
+      "line": 195
+    },
+    {
+      "method": "GET",
+      "route": "/videos/:id/encoding-status",
+      "source": "apps/api/src/videos/videos.controller.ts",
+      "line": 205
+    },
+    {
+      "method": "POST",
+      "route": "/videos/bunny-webhook",
+      "source": "apps/api/src/videos/videos.controller.ts",
+      "line": 211
+    },
+    {
+      "method": "PATCH",
+      "route": "/videos/:id",
+      "source": "apps/api/src/videos/videos.controller.ts",
+      "line": 217
+    },
+    {
+      "method": "DELETE",
+      "route": "/videos/:id",
+      "source": "apps/api/src/videos/videos.controller.ts",
+      "line": 224
+    },
+    {
+      "method": "GET",
+      "route": "/wallet/payout-policy",
+      "source": "apps/api/src/wallet/wallet.controller.ts",
+      "line": 15
+    },
+    {
+      "method": "GET",
+      "route": "/wallet/packs",
+      "source": "apps/api/src/wallet/wallet.controller.ts",
+      "line": 19
+    },
+    {
+      "method": "GET",
+      "route": "/wallet/gifts",
+      "source": "apps/api/src/wallet/wallet.controller.ts",
+      "line": 26
+    },
+    {
+      "method": "GET",
+      "route": "/wallet",
+      "source": "apps/api/src/wallet/wallet.controller.ts",
+      "line": 32
+    },
+    {
+      "method": "GET",
+      "route": "/wallet/ledger",
+      "source": "apps/api/src/wallet/wallet.controller.ts",
+      "line": 39
+    },
+    {
+      "method": "POST",
+      "route": "/wallet/purchase",
+      "source": "apps/api/src/wallet/wallet.controller.ts",
+      "line": 46
+    },
+    {
+      "method": "POST",
+      "route": "/wallet/payhere/checkout",
+      "source": "apps/api/src/wallet/wallet.controller.ts",
+      "line": 54
+    },
+    {
+      "method": "POST",
+      "route": "/wallet/payhere/confirm",
+      "source": "apps/api/src/wallet/wallet.controller.ts",
+      "line": 62
+    },
+    {
+      "method": "POST",
+      "route": "/wallet/payhere/sandbox-simulate",
+      "source": "apps/api/src/wallet/wallet.controller.ts",
+      "line": 70
+    },
+    {
+      "method": "POST",
+      "route": "/wallet/payhere/notify",
+      "source": "apps/api/src/wallet/wallet.controller.ts",
+      "line": 79
+    },
+    {
+      "method": "GET",
+      "route": "/wallet/payhere/orders",
+      "source": "apps/api/src/wallet/wallet.controller.ts",
+      "line": 86
+    },
+    {
+      "method": "POST",
+      "route": "/wallet/payhere/subscriptions/cancel",
+      "source": "apps/api/src/wallet/wallet.controller.ts",
+      "line": 94
+    },
+    {
+      "method": "POST",
+      "route": "/wallet/gifts",
+      "source": "apps/api/src/wallet/wallet.controller.ts",
+      "line": 102
+    },
+    {
+      "method": "POST",
+      "route": "/wallet/payouts",
+      "source": "apps/api/src/wallet/wallet.controller.ts",
+      "line": 110
+    },
+    {
+      "method": "GET",
+      "route": "/wallet/payouts",
+      "source": "apps/api/src/wallet/wallet.controller.ts",
+      "line": 117
+    }
+  ],
+  "mobile": [
+    {
+      "method": "POST",
+      "route": "/auth/login",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 18,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/auth/login",
+          "source": "apps/api/src/auth/auth.controller.ts",
+          "line": 55
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/auth/signup",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 32,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/auth/signup",
+          "source": "apps/api/src/auth/auth.controller.ts",
+          "line": 48
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/users/me",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 43,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/users/me",
+          "source": "apps/api/src/users/users.controller.ts",
+          "line": 26
+        },
+        {
+          "method": "GET",
+          "route": "/users/:id",
+          "source": "apps/api/src/users/users.controller.ts",
+          "line": 161
+        }
+      ]
+    },
+    {
+      "method": "PATCH",
+      "route": "/users/me",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 70,
+      "matches": [
+        {
+          "method": "PATCH",
+          "route": "/users/me",
+          "source": "apps/api/src/users/users.controller.ts",
+          "line": 33
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/auth/logout",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 76,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/auth/logout",
+          "source": "apps/api/src/auth/auth.controller.ts",
+          "line": 98
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/feed/for-you",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 90,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/feed/for-you",
+          "source": "apps/api/src/discovery/discovery.controller.ts",
+          "line": 51
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/feed/following-unified",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 104,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/feed/following-unified",
+          "source": "apps/api/src/discovery/discovery.controller.ts",
+          "line": 71
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/feed/explore-unified",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 126,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/feed/explore-unified",
+          "source": "apps/api/src/discovery/discovery.controller.ts",
+          "line": 91
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/recommendations/explanation",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 131,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/recommendations/explanation",
+          "source": "apps/api/src/discovery/discovery.controller.ts",
+          "line": 171
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/recommendations/feedback",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 141,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/recommendations/feedback",
+          "source": "apps/api/src/discovery/discovery.controller.ts",
+          "line": 142
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/users/mute/:param",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 150,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/users/mute/:id",
+          "source": "apps/api/src/users/users.controller.ts",
+          "line": 59
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/users/block/:param",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 154,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/users/block/:id",
+          "source": "apps/api/src/users/users.controller.ts",
+          "line": 47
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/reports",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 165,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/reports",
+          "source": "apps/api/src/reports/reports.controller.ts",
+          "line": 14
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/playlists/user/:param",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 179,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/playlists/user/:userId",
+          "source": "apps/api/src/playlists/playlists.controller.ts",
+          "line": 26
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/playlists",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 192,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/playlists",
+          "source": "apps/api/src/playlists/playlists.controller.ts",
+          "line": 19
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/playlists",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 204,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/playlists",
+          "source": "apps/api/src/playlists/playlists.controller.ts",
+          "line": 12
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/videos/:param",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 213,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/videos/:id",
+          "source": "apps/api/src/videos/videos.controller.ts",
+          "line": 130
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/videos/user/:param",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 218,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/videos/user/:userId",
+          "source": "apps/api/src/videos/videos.controller.ts",
+          "line": 113
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/saves",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 232,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/saves",
+          "source": "apps/api/src/saves/saves.controller.ts",
+          "line": 23
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/likes",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 247,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/likes",
+          "source": "apps/api/src/likes/likes.controller.ts",
+          "line": 19
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/likes/:param",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 262,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/likes/:videoId",
+          "source": "apps/api/src/likes/likes.controller.ts",
+          "line": 12
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/saves/:param",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 267,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/saves/:videoId",
+          "source": "apps/api/src/saves/saves.controller.ts",
+          "line": 12
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/shares",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 273,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/shares",
+          "source": "apps/api/src/shares/shares.controller.ts",
+          "line": 12
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/videos/:param/view",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 279,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/videos/:id/view",
+          "source": "apps/api/src/videos/videos.controller.ts",
+          "line": 142
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/telemetry/heartbeat",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 289,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/telemetry/heartbeat",
+          "source": "apps/api/src/admin/telemetry.controller.ts",
+          "line": 12
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/recommendations/events/batch",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 296,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/recommendations/events/batch",
+          "source": "apps/api/src/discovery/discovery.controller.ts",
+          "line": 134
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/videos/:param/subtitles",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 302,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/videos/:id/subtitles",
+          "source": "apps/api/src/videos/videos.controller.ts",
+          "line": 189
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/videos/:param/subtitles",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 320,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/videos/:id/subtitles",
+          "source": "apps/api/src/videos/videos.controller.ts",
+          "line": 195
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/comments",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 330,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/comments",
+          "source": "apps/api/src/comments/comments.controller.ts",
+          "line": 13
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/comments",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 339,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/comments",
+          "source": "apps/api/src/comments/comments.controller.ts",
+          "line": 31
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/videos/upload-session",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 372,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/videos/upload-session",
+          "source": "apps/api/src/videos/videos.controller.ts",
+          "line": 29
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/videos/:param/publish",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 428,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/videos/:id/publish",
+          "source": "apps/api/src/videos/videos.controller.ts",
+          "line": 95
+        }
+      ]
+    },
+    {
+      "method": "PATCH",
+      "route": "/videos/:param",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 448,
+      "matches": [
+        {
+          "method": "PATCH",
+          "route": "/videos/:id",
+          "source": "apps/api/src/videos/videos.controller.ts",
+          "line": 217
+        }
+      ]
+    },
+    {
+      "method": "PATCH",
+      "route": "/videos/:param",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 477,
+      "matches": [
+        {
+          "method": "PATCH",
+          "route": "/videos/:id",
+          "source": "apps/api/src/videos/videos.controller.ts",
+          "line": 217
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/videos/:param/publish-now",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 482,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/videos/:id/publish-now",
+          "source": "apps/api/src/videos/videos.controller.ts",
+          "line": 106
+        }
+      ]
+    },
+    {
+      "method": "DELETE",
+      "route": "/videos/:param",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 486,
+      "matches": [
+        {
+          "method": "DELETE",
+          "route": "/videos/:id",
+          "source": "apps/api/src/videos/videos.controller.ts",
+          "line": 224
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/studio/dashboard",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 494,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/studio/dashboard",
+          "source": "apps/api/src/studio/studio.controller.ts",
+          "line": 12
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/wallet",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 499,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/wallet",
+          "source": "apps/api/src/wallet/wallet.controller.ts",
+          "line": 32
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/wallet/gifts",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 504,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/wallet/gifts",
+          "source": "apps/api/src/wallet/wallet.controller.ts",
+          "line": 26
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/wallet/gifts",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 517,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/wallet/gifts",
+          "source": "apps/api/src/wallet/wallet.controller.ts",
+          "line": 102
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/wallet/ledger",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 526,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/wallet/ledger",
+          "source": "apps/api/src/wallet/wallet.controller.ts",
+          "line": 39
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/posts",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 540,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/posts",
+          "source": "apps/api/src/social/social.controller.ts",
+          "line": 17
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/media/upload",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 556,
+      "matches": []
+    },
+    {
+      "method": "POST",
+      "route": "/posts",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 574,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/posts",
+          "source": "apps/api/src/social/social.controller.ts",
+          "line": 65
+        }
+      ]
+    },
+    {
+      "method": "PATCH",
+      "route": "/posts/:param",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 600,
+      "matches": [
+        {
+          "method": "PATCH",
+          "route": "/posts/:id",
+          "source": "apps/api/src/social/social.controller.ts",
+          "line": 70
+        }
+      ]
+    },
+    {
+      "method": "DELETE",
+      "route": "/posts/:param",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 615,
+      "matches": [
+        {
+          "method": "DELETE",
+          "route": "/posts/:id",
+          "source": "apps/api/src/social/social.controller.ts",
+          "line": 104
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/posts/:param/like",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 619,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/posts/:id/like",
+          "source": "apps/api/src/social/social.controller.ts",
+          "line": 118
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/posts/:param/save",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 623,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/posts/:id/save",
+          "source": "apps/api/src/social/social.controller.ts",
+          "line": 123
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/posts/:param/share",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 628,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/posts/:id/share",
+          "source": "apps/api/src/social/social.controller.ts",
+          "line": 128
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/posts/:param/attachments/:param/download",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 634,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/posts/:id/attachments/:attachmentId/download",
+          "source": "apps/api/src/social/social.controller.ts",
+          "line": 134
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/posts/:param/comments",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 639,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/posts/:id/comments",
+          "source": "apps/api/src/social/social.controller.ts",
+          "line": 150
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/posts/:param/comments",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 648,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/posts/:id/comments",
+          "source": "apps/api/src/social/social.controller.ts",
+          "line": 167
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/communities",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 657,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/communities",
+          "source": "apps/api/src/social/social.controller.ts",
+          "line": 208
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/communities",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 673,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/communities",
+          "source": "apps/api/src/social/social.controller.ts",
+          "line": 222
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/communities/:param/join",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 684,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/communities/:id/join",
+          "source": "apps/api/src/social/social.controller.ts",
+          "line": 257
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/communities/:param/posts",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 689,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/communities/:id/posts",
+          "source": "apps/api/src/social/social.controller.ts",
+          "line": 295
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/communities/:param/chat",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 698,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/communities/:id/chat",
+          "source": "apps/api/src/social/social.controller.ts",
+          "line": 349
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/communities/:param/chat",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 704,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/communities/:id/chat",
+          "source": "apps/api/src/social/social.controller.ts",
+          "line": 355
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/search/suggest",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 716,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/search/suggest",
+          "source": "apps/api/src/search/search.controller.ts",
+          "line": 12
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/search",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 719,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/search",
+          "source": "apps/api/src/search/search.controller.ts",
+          "line": 18
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/users/:param",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 724,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/users/:id",
+          "source": "apps/api/src/users/users.controller.ts",
+          "line": 161
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/users/:param/follow",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 730,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/users/:id/follow",
+          "source": "apps/api/src/users/users.controller.ts",
+          "line": 147
+        }
+      ]
+    },
+    {
+      "method": "DELETE",
+      "route": "/users/:param/follow",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 732,
+      "matches": [
+        {
+          "method": "DELETE",
+          "route": "/users/:id/follow",
+          "source": "apps/api/src/users/users.controller.ts",
+          "line": 154
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/messages/contacts",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 741,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/messages/contacts",
+          "source": "apps/api/src/messages/messages.controller.ts",
+          "line": 15
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/messages/conversations",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 752,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/messages/conversations",
+          "source": "apps/api/src/messages/messages.controller.ts",
+          "line": 21
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/messages/conversations",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 761,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/messages/conversations",
+          "source": "apps/api/src/messages/messages.controller.ts",
+          "line": 27
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/messages/conversations/:param/messages",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 766,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/messages/conversations/:id/messages",
+          "source": "apps/api/src/messages/messages.controller.ts",
+          "line": 33
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/messages/conversations/:param/messages",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 777,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/messages/conversations/:id/messages",
+          "source": "apps/api/src/messages/messages.controller.ts",
+          "line": 44
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/messages/conversations/:param/read",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 783,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/messages/conversations/:id/read",
+          "source": "apps/api/src/messages/messages.controller.ts",
+          "line": 52
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/notifications",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 788,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/notifications",
+          "source": "apps/api/src/notifications/notifications.controller.ts",
+          "line": 19
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/notifications/read-all",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 798,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/notifications/read-all",
+          "source": "apps/api/src/notifications/notifications.controller.ts",
+          "line": 60
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/notifications/devices",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 804,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/notifications/devices",
+          "source": "apps/api/src/notifications/notifications.controller.ts",
+          "line": 43
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/games/catalog",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 833,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/games/catalog",
+          "source": "apps/api/src/games/games.controller.ts",
+          "line": 12
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/games/rooms",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 838,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/games/rooms",
+          "source": "apps/api/src/games/games.controller.ts",
+          "line": 19
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/games/leaderboard",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 845,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/games/leaderboard",
+          "source": "apps/api/src/games/games.controller.ts",
+          "line": 49
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/games/score",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 857,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/games/score",
+          "source": "apps/api/src/games/games.controller.ts",
+          "line": 56
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/music/tracks",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 877,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/music/tracks",
+          "source": "apps/api/src/music/music.controller.ts",
+          "line": 24
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/music/tracks",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 901,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/music/tracks",
+          "source": "apps/api/src/music/music.controller.ts",
+          "line": 81
+        }
+      ]
+    },
+    {
+      "method": "PATCH",
+      "route": "/music/tracks/:param",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 917,
+      "matches": [
+        {
+          "method": "PATCH",
+          "route": "/music/tracks/:id",
+          "source": "apps/api/src/music/music.controller.ts",
+          "line": 103
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/music/tracks/:param/like",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 924,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/music/tracks/:id/like",
+          "source": "apps/api/src/music/music.controller.ts",
+          "line": 129
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/music/tracks/:param/play",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 934,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/music/tracks/:id/play",
+          "source": "apps/api/src/music/music.controller.ts",
+          "line": 136
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/music/tracks/:param/share",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 943,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/music/tracks/:id/share",
+          "source": "apps/api/src/music/music.controller.ts",
+          "line": 146
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/music/playlists",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 948,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/music/playlists",
+          "source": "apps/api/src/music/music.controller.ts",
+          "line": 152
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/music/playlists",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 959,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/music/playlists",
+          "source": "apps/api/src/music/music.controller.ts",
+          "line": 160
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/music/playlists/:param/tracks",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 968,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/music/playlists/:id/tracks",
+          "source": "apps/api/src/music/music.controller.ts",
+          "line": 175
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/music/playlists/:param",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 972,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/music/playlists/:id",
+          "source": "apps/api/src/music/music.controller.ts",
+          "line": 170
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/music/studio/analytics",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 977,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/music/studio/analytics",
+          "source": "apps/api/src/music/music.controller.ts",
+          "line": 186
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/games/rooms/:param",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 989,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/games/rooms/:code",
+          "source": "apps/api/src/games/games.controller.ts",
+          "line": 26
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/videos/:param",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1002,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/videos/:id",
+          "source": "apps/api/src/videos/videos.controller.ts",
+          "line": 130
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/posts/:param",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1012,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/posts/:id",
+          "source": "apps/api/src/social/social.controller.ts",
+          "line": 56
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/users/me/activity",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1021,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/users/me/activity",
+          "source": "apps/api/src/users/users.controller.ts",
+          "line": 77
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/users/me/history",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1032,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/users/me/history",
+          "source": "apps/api/src/users/users.controller.ts",
+          "line": 84
+        }
+      ]
+    },
+    {
+      "method": "DELETE",
+      "route": "/users/me/history/:param",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1042,
+      "matches": [
+        {
+          "method": "DELETE",
+          "route": "/users/me/history/:videoId",
+          "source": "apps/api/src/users/users.controller.ts",
+          "line": 101
+        }
+      ]
+    },
+    {
+      "method": "DELETE",
+      "route": "/users/me/history",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1046,
+      "matches": [
+        {
+          "method": "DELETE",
+          "route": "/users/me/history",
+          "source": "apps/api/src/users/users.controller.ts",
+          "line": 94
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/settings/privacy",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1050,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/settings/privacy",
+          "source": "apps/api/src/settings/settings.controller.ts",
+          "line": 11
+        }
+      ]
+    },
+    {
+      "method": "PATCH",
+      "route": "/settings/privacy",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1055,
+      "matches": [
+        {
+          "method": "PATCH",
+          "route": "/settings/privacy",
+          "source": "apps/api/src/settings/settings.controller.ts",
+          "line": 17
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/settings/language",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1060,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/settings/language",
+          "source": "apps/api/src/settings/settings.controller.ts",
+          "line": 23
+        }
+      ]
+    },
+    {
+      "method": "PATCH",
+      "route": "/settings/language",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1065,
+      "matches": [
+        {
+          "method": "PATCH",
+          "route": "/settings/language",
+          "source": "apps/api/src/settings/settings.controller.ts",
+          "line": 29
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/settings/content",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1070,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/settings/content",
+          "source": "apps/api/src/settings/settings.controller.ts",
+          "line": 35
+        }
+      ]
+    },
+    {
+      "method": "PATCH",
+      "route": "/settings/content",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1075,
+      "matches": [
+        {
+          "method": "PATCH",
+          "route": "/settings/content",
+          "source": "apps/api/src/settings/settings.controller.ts",
+          "line": 41
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/users/me/sessions",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1080,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/users/me/sessions",
+          "source": "apps/api/src/users/users.controller.ts",
+          "line": 71
+        }
+      ]
+    },
+    {
+      "method": "DELETE",
+      "route": "/users/me/sessions/:param",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1085,
+      "matches": [
+        {
+          "method": "DELETE",
+          "route": "/users/me/sessions/:id",
+          "source": "apps/api/src/users/users.controller.ts",
+          "line": 114
+        }
+      ]
+    },
+    {
+      "method": "DELETE",
+      "route": "/users/me/sessions",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1089,
+      "matches": [
+        {
+          "method": "DELETE",
+          "route": "/users/me/sessions",
+          "source": "apps/api/src/users/users.controller.ts",
+          "line": 108
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/users/me/linked-accounts",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1093,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/users/me/linked-accounts",
+          "source": "apps/api/src/users/users.controller.ts",
+          "line": 120
+        }
+      ]
+    },
+    {
+      "method": "DELETE",
+      "route": "/users/block/:param",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1098,
+      "matches": [
+        {
+          "method": "DELETE",
+          "route": "/users/block/:id",
+          "source": "apps/api/src/users/users.controller.ts",
+          "line": 53
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/users/me/delete-account",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1102,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/users/me/delete-account",
+          "source": "apps/api/src/users/users.controller.ts",
+          "line": 141
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/live",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1110,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/live",
+          "source": "apps/api/src/live/live.controller.ts",
+          "line": 30
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/live/categories",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1117,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/live/categories",
+          "source": "apps/api/src/live/live.controller.ts",
+          "line": 24
+        },
+        {
+          "method": "GET",
+          "route": "/live/:id",
+          "source": "apps/api/src/live/live.controller.ts",
+          "line": 76
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/live",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1129,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/live",
+          "source": "apps/api/src/live/live.controller.ts",
+          "line": 35
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/live/:param/go-live",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1137,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/live/:id/go-live",
+          "source": "apps/api/src/live/live.controller.ts",
+          "line": 81
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/live/:param/end",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1144,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/live/:id/end",
+          "source": "apps/api/src/live/live.controller.ts",
+          "line": 88
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/live/:param/chat",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1148,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/live/:id/chat",
+          "source": "apps/api/src/live/live.controller.ts",
+          "line": 109
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/live/:param/chat",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1153,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/live/:id/chat",
+          "source": "apps/api/src/live/live.controller.ts",
+          "line": 114
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/live/:param/like",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1158,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/live/:id/like",
+          "source": "apps/api/src/live/live.controller.ts",
+          "line": 122
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/live/:param/view",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1163,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/live/:id/view",
+          "source": "apps/api/src/live/live.controller.ts",
+          "line": 103
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/wallet/packs",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1172,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/wallet/packs",
+          "source": "apps/api/src/wallet/wallet.controller.ts",
+          "line": 19
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/wallet/payout-policy",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1177,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/wallet/payout-policy",
+          "source": "apps/api/src/wallet/wallet.controller.ts",
+          "line": 15
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/wallet/payouts",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1182,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/wallet/payouts",
+          "source": "apps/api/src/wallet/wallet.controller.ts",
+          "line": 117
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/wallet/payouts",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1192,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/wallet/payouts",
+          "source": "apps/api/src/wallet/wallet.controller.ts",
+          "line": 110
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/wallet/purchase",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1202,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/wallet/purchase",
+          "source": "apps/api/src/wallet/wallet.controller.ts",
+          "line": 46
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/auth/security",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1207,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/auth/security",
+          "source": "apps/api/src/auth/auth.controller.ts",
+          "line": 131
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/auth/2fa/setup",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1212,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/auth/2fa/setup",
+          "source": "apps/api/src/auth/auth.controller.ts",
+          "line": 138
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/auth/2fa/verify",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1217,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/auth/2fa/verify",
+          "source": "apps/api/src/auth/auth.controller.ts",
+          "line": 145
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/auth/2fa/disable",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1221,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/auth/2fa/disable",
+          "source": "apps/api/src/auth/auth.controller.ts",
+          "line": 152
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/users/me/linked-accounts",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1225,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/users/me/linked-accounts",
+          "source": "apps/api/src/users/users.controller.ts",
+          "line": 126
+        }
+      ]
+    },
+    {
+      "method": "DELETE",
+      "route": "/users/me/linked-accounts/:param",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1229,
+      "matches": [
+        {
+          "method": "DELETE",
+          "route": "/users/me/linked-accounts/:provider",
+          "source": "apps/api/src/users/users.controller.ts",
+          "line": 135
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/videos/:param/rate",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1237,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/videos/:id/rate",
+          "source": "apps/api/src/videos/videos.controller.ts",
+          "line": 173
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/videos/:param/rating",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1242,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/videos/:id/rating",
+          "source": "apps/api/src/videos/videos.controller.ts",
+          "line": 183
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/admin/analytics/comprehensive",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1251,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/admin/analytics/comprehensive",
+          "source": "apps/api/src/admin/admin.controller.ts",
+          "line": 25
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/admin/telemetry/visitors",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1256,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/admin/telemetry/visitors",
+          "source": "apps/api/src/admin/admin.controller.ts",
+          "line": 31
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/admin/users",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1261,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/admin/users",
+          "source": "apps/api/src/admin/admin.controller.ts",
+          "line": 128
+        }
+      ]
+    },
+    {
+      "method": "PATCH",
+      "route": "/admin/users/:param/suspend",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1269,
+      "matches": [
+        {
+          "method": "PATCH",
+          "route": "/admin/users/:id/suspend",
+          "source": "apps/api/src/admin/admin.controller.ts",
+          "line": 156
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/admin/users/:param/sessions/kill",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1273,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/admin/users/:id/sessions/kill",
+          "source": "apps/api/src/admin/admin.controller.ts",
+          "line": 163
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/admin/users/:param/strikes",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1277,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/admin/users/:id/strikes",
+          "source": "apps/api/src/admin/admin.controller.ts",
+          "line": 170
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/admin/videos",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1281,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/admin/videos",
+          "source": "apps/api/src/admin/admin.controller.ts",
+          "line": 38
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/admin/videos/sync-b2",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1286,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/admin/videos/sync-b2",
+          "source": "apps/api/src/admin/admin.controller.ts",
+          "line": 44
+        }
+      ]
+    },
+    {
+      "method": "PATCH",
+      "route": "/admin/videos/:param/status",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1291,
+      "matches": [
+        {
+          "method": "PATCH",
+          "route": "/admin/videos/:id/status",
+          "source": "apps/api/src/admin/admin.controller.ts",
+          "line": 51
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/admin/finance",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1295,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/admin/finance",
+          "source": "apps/api/src/admin/admin.controller.ts",
+          "line": 63
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/admin/moderation/reports",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1300,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/admin/moderation/reports",
+          "source": "apps/api/src/admin/admin.controller.ts",
+          "line": 83
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/admin/moderation/reports/:param/resolve",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1305,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/admin/moderation/reports/:id/resolve",
+          "source": "apps/api/src/admin/admin.controller.ts",
+          "line": 89
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/admin/live",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1309,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/admin/live",
+          "source": "apps/api/src/admin/admin.controller.ts",
+          "line": 108
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/admin/live/:param/end",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1314,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/admin/live/:id/end",
+          "source": "apps/api/src/admin/admin.controller.ts",
+          "line": 114
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/admin/announcements",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1318,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/admin/announcements",
+          "source": "apps/api/src/admin/admin.controller.ts",
+          "line": 178
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/admin/announcements",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1323,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/admin/announcements",
+          "source": "apps/api/src/admin/admin.controller.ts",
+          "line": 184
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/admin/feature-flags",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1327,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/admin/feature-flags",
+          "source": "apps/api/src/admin/admin.controller.ts",
+          "line": 193
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "route": "/admin/feature-flags",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1332,
+      "matches": [
+        {
+          "method": "POST",
+          "route": "/admin/feature-flags",
+          "source": "apps/api/src/admin/admin.controller.ts",
+          "line": 199
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "route": "/admin/audit-logs",
+      "source": "apps/mobile/lib/services/xhare_repository.dart",
+      "line": 1336,
+      "matches": [
+        {
+          "method": "GET",
+          "route": "/admin/audit-logs",
+          "source": "apps/api/src/admin/admin.controller.ts",
+          "line": 121
+        }
+      ]
+    }
+  ]
+}

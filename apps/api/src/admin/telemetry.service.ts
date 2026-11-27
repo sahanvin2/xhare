@@ -20,6 +20,8 @@ const heartbeatSchema = z.object({
   ispHint: z.string().max(180).optional().nullable(),
   deviceModel: z.string().optional().nullable(),
   deviceCategory: z.enum(["Desktop", "Mobile", "Tablet"]).optional(),
+  appPlatform: z.enum(["ANDROID_APP", "IOS_APP", "MOBILE_WEB", "DESKTOP_WEB"]).optional().nullable(),
+  appVersion: z.string().max(40).optional().nullable(),
   osName: z.string().optional().nullable(),
   browserName: z.string().optional().nullable(),
   cpuCores: z.number().int().min(1).max(256).optional().nullable(),
@@ -152,11 +154,41 @@ export class TelemetryService implements OnModuleInit {
     const ua = meta.userAgent || "";
     const inferredDevice =
       input.deviceCategory ||
-      (/mobile|iphone|android/i.test(ua) && !/ipad|tablet/i.test(ua)
+      (input.appPlatform === "ANDROID_APP" || input.appPlatform === "IOS_APP"
         ? "Mobile"
-        : /ipad|tablet/i.test(ua)
-          ? "Tablet"
-          : "Desktop");
+        : /mobile|iphone|android/i.test(ua) && !/ipad|tablet/i.test(ua)
+          ? "Mobile"
+          : /ipad|tablet/i.test(ua)
+            ? "Tablet"
+            : "Desktop");
+
+    const resolvedBrowserName =
+      input.browserName ||
+      (input.appPlatform === "ANDROID_APP"
+        ? `XHARE Android App${input.appVersion ? ` v${input.appVersion}` : ""}`
+        : input.appPlatform === "IOS_APP"
+          ? `XHARE iOS App${input.appVersion ? ` v${input.appVersion}` : ""}`
+          : input.appPlatform === "MOBILE_WEB"
+            ? `XHARE Mobile Web (${parseBrowserFromUa(ua)})`
+            : parseBrowserFromUa(ua));
+
+    const resolvedOsName =
+      input.osName ||
+      (input.appPlatform === "ANDROID_APP"
+        ? "Android (Mobile App)"
+        : input.appPlatform === "IOS_APP"
+          ? "iOS (Mobile App)"
+          : parseOsFromUa(ua));
+
+    const resolvedDeviceModel =
+      input.deviceModel ||
+      (input.appPlatform === "ANDROID_APP"
+        ? "Android Phone (XHARE APK)"
+        : input.appPlatform === "IOS_APP"
+          ? "iPhone (XHARE App)"
+          : inferredDevice === "Mobile"
+            ? "Mobile Device"
+            : "PC Workstation (desktop)");
 
     const durationSec = Math.max(
       existing?.durationSec ?? 0,
@@ -184,10 +216,10 @@ export class TelemetryService implements OnModuleInit {
         latitude: geo.latitude,
         longitude: geo.longitude,
         timezone: input.timezone || geo.timezone,
-        deviceModel: input.deviceModel || (inferredDevice === "Mobile" ? "Mobile Device" : "PC Workstation (desktop)"),
+        deviceModel: resolvedDeviceModel,
         deviceCategory: inferredDevice,
-        osName: input.osName ?? parseOsFromUa(ua),
-        browserName: input.browserName ?? parseBrowserFromUa(ua),
+        osName: resolvedOsName,
+        browserName: resolvedBrowserName,
         cpuCores: input.cpuCores ?? null,
         ramGb: input.ramGb ?? null,
         webglGpu: input.webglGpu ?? null,
@@ -220,10 +252,10 @@ export class TelemetryService implements OnModuleInit {
         carrierIsp: geo.carrierIsp,
         asnRouting: geo.asnRouting,
         linkSpeedRtt: input.linkSpeedRtt ?? existing?.linkSpeedRtt,
-        deviceModel: input.deviceModel ?? existing?.deviceModel,
+        deviceModel: input.deviceModel ?? existing?.deviceModel ?? resolvedDeviceModel,
         deviceCategory: inferredDevice,
-        osName: input.osName ?? existing?.osName,
-        browserName: input.browserName ?? existing?.browserName,
+        osName: input.osName ?? existing?.osName ?? resolvedOsName,
+        browserName: input.browserName ?? existing?.browserName ?? resolvedBrowserName,
         cpuCores: input.cpuCores ?? existing?.cpuCores,
         ramGb: input.ramGb ?? existing?.ramGb,
         webglGpu: input.webglGpu ?? existing?.webglGpu,
@@ -262,21 +294,41 @@ export class TelemetryService implements OnModuleInit {
 
     const onlineSessions = sessions.filter((s) => s.lastSeenAt >= cutoffOnline);
     const signedInCount = new Set(sessions.filter((s) => s.userId).map((s) => s.userId)).size;
-    const mobileCount = sessions.filter((s) => s.deviceCategory === "Mobile" || s.deviceCategory === "Tablet").length;
-    const desktopCount = sessions.filter((s) => s.deviceCategory === "Desktop").length;
+    const isAppSession = (s: (typeof sessions)[number]) =>
+      /xhare\s+(android|ios)\s+app/i.test(s.browserName || "") ||
+      /\(mobile app\)|xhare apk/i.test(`${s.osName || ""} ${s.deviceModel || ""}`);
+    const isMobileWebSession = (s: (typeof sessions)[number]) =>
+      !isAppSession(s) && (s.deviceCategory === "Mobile" || s.deviceCategory === "Tablet" || (s.activePage || "").startsWith("/mobile"));
+
+    const mobileAppCount = sessions.filter(isAppSession).length;
+    const mobileWebCount = sessions.filter(isMobileWebSession).length;
+    const mobileCount = sessions.filter((s) => s.deviceCategory === "Mobile" || s.deviceCategory === "Tablet" || isAppSession(s)).length;
+    const desktopCount = sessions.filter((s) => s.deviceCategory === "Desktop" && !isAppSession(s)).length;
     const dualStackCount = sessions.filter((s) => s.stackMode.includes("Dual-Stack")).length;
 
     const ispMap = new Map<string, number>();
     const countryMap = new Map<string, number>();
+    const cityMap = new Map<string, number>();
     const browserMap = new Map<string, number>();
+    const platformMap = new Map<string, number>();
 
     for (const s of sessions) {
       const isp = s.carrierIsp || "Unknown ISP";
       ispMap.set(isp, (ispMap.get(isp) ?? 0) + 1);
       const c = s.country || "Unknown";
       countryMap.set(c, (countryMap.get(c) ?? 0) + 1);
+      const city = (s.city || "Unknown").replace(/\s*\(Localhost Dev\)/i, "");
+      cityMap.set(city, (cityMap.get(city) ?? 0) + 1);
       const b = s.browserName || "Other";
       browserMap.set(b, (browserMap.get(b) ?? 0) + 1);
+      const plat = isAppSession(s)
+        ? "Android / Mobile App"
+        : isMobileWebSession(s)
+          ? "Mobile Web"
+          : s.deviceCategory === "Tablet"
+            ? "Tablet"
+            : "Desktop Web";
+      platformMap.set(plat, (platformMap.get(plat) ?? 0) + 1);
     }
 
     return {
@@ -284,6 +336,8 @@ export class TelemetryService implements OnModuleInit {
         onlineNow: onlineSessions.length,
         totalSessions24h: sessions.length,
         signedInAccounts: signedInCount,
+        mobileAppCount,
+        mobileWebCount,
         mobileCount,
         desktopCount,
         dualStackCount,
@@ -295,6 +349,13 @@ export class TelemetryService implements OnModuleInit {
           .sort((a, b) => b[1] - a[1])
           .slice(0, 6)
           .map(([name, count]) => ({ name, count })),
+        topCities: [...cityMap.entries()]
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 8)
+          .map(([name, count]) => ({ name, count })),
+        platforms: [...platformMap.entries()]
+          .sort((a, b) => b[1] - a[1])
+          .map(([name, count]) => ({ name, count })),
         browsers: [...browserMap.entries()]
           .sort((a, b) => b[1] - a[1])
           .map(([name, count]) => ({ name, count })),
@@ -302,6 +363,11 @@ export class TelemetryService implements OnModuleInit {
       items: sessions.map((s) => ({
         ...s,
         online: s.lastSeenAt >= cutoffOnline,
+        clientPlatform: isAppSession(s)
+          ? "Android App"
+          : isMobileWebSession(s)
+            ? "Mobile Web"
+            : "Desktop Web",
       })),
     };
   }

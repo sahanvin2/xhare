@@ -35,8 +35,18 @@ export async function GET(req: NextRequest) {
     state,
   });
 
+  const nextTarget = req.nextUrl.searchParams.get('next') || '';
   const res = NextResponse.redirect(`https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`);
   const secure = origin.startsWith('https://');
+  if (nextTarget === '/mobile/' || nextTarget === 'mobile' || nextTarget === 'app') {
+    res.cookies.set('xhare_oauth_next', nextTarget, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure,
+      path: '/',
+      maxAge: 600,
+    });
+  }
   res.cookies.set('xhare_oauth_state', state, {
     httpOnly: true,
     sameSite: 'lax',

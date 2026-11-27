@@ -6,7 +6,7 @@ class AppConfig {
 
   static const String _envApiUrl = String.fromEnvironment(
     'XHARE_API_URL',
-    defaultValue: '',
+    defaultValue: 'https://a.xhare.cc/api/v1',
   );
 
   static const String bunnyCdnHost = String.fromEnvironment(
@@ -36,30 +36,55 @@ class AppConfig {
       apiBaseUrl.replaceFirst(RegExp(r'/api/v1/?$'), '');
 
   /// Resolves relative storage keys, local dev origins, bundled assets, and
-  /// hotlink-protected Bunny CDN URLs so images and HLS streams work on Web, Android, and iOS.
-  static String resolveMediaUrl(String? raw, {String fallback = ''}) {
+  /// hotlink-protected Bunny CDN / Backblaze B2 URLs through the server-side
+  /// WebP auto-optimizer & disk cache so all thumbnails (including .avif and
+  /// large raw PNGs/JPGs) load ultra-fast with zero quality drop and low bandwidth.
+  static String resolveMediaUrl(String? raw, {String fallback = '', int maxWidth = 720}) {
     final val = (raw ?? '').trim();
     if (val.isEmpty) return fallback;
     if (val.startsWith('asset:') || val.startsWith('data:')) {
       return val;
     }
 
+    final lowerVal = val.toLowerCase();
+    final isVideoOrAudio = lowerVal.contains('.m3u8') ||
+        lowerVal.contains('.mp4') ||
+        lowerVal.contains('.webm') ||
+        lowerVal.contains('.mov') ||
+        lowerVal.contains('.mp3') ||
+        lowerVal.contains('.wav') ||
+        lowerVal.contains('.ogg') ||
+        lowerVal.contains('/audio');
+
     if (val.startsWith('http://') || val.startsWith('https://')) {
       final parsed = Uri.tryParse(val);
       if (parsed != null) {
-        // Rewrite DB-stored localhost URLs to active API origin (e.g. 10.0.2.2 on Android or xhare.cc in prod)
         if ((parsed.host == 'localhost' || parsed.host == '127.0.0.1') &&
             parsed.port == 3001) {
           final tail = parsed.hasQuery ? '${parsed.path}?${parsed.query}' : parsed.path;
           return '$apiOrigin$tail';
         }
-        // Proxy Bunny CDN assets via `/api/v1/media/bunny` so hotlink Referer & CORS headers work everywhere
         if (proxyBunnyThroughApi &&
             (parsed.host == bunnyCdnHost || parsed.host.endsWith('.b-cdn.net'))) {
+          if (!isVideoOrAudio &&
+              (lowerVal.endsWith('.jpg') ||
+                  lowerVal.endsWith('.jpeg') ||
+                  lowerVal.endsWith('.png') ||
+                  lowerVal.endsWith('.webp') ||
+                  lowerVal.endsWith('.avif'))) {
+            return '$apiBaseUrl/media/image?url=${Uri.encodeComponent(val)}&w=$maxWidth';
+          }
           final cleanPath = parsed.path.replaceFirst(RegExp(r'^/+'), '');
           if (cleanPath.isNotEmpty) {
             return '$apiBaseUrl/media/bunny?path=${Uri.encodeComponent(cleanPath)}';
           }
+        }
+        // Always proxy Backblaze B2 & Google images through our WebP disk-cached proxy
+        // on BOTH Flutter Web and Native Android so .avif and multi-MB images become fast WebP!
+        if (!isVideoOrAudio &&
+            (parsed.host.endsWith('.backblazeb2.com') ||
+                parsed.host.endsWith('.googleusercontent.com'))) {
+          return '$apiBaseUrl/media/image?url=${Uri.encodeComponent(val)}&w=$maxWidth';
         }
       }
       return val;
@@ -69,8 +94,11 @@ class AppConfig {
       if (val == '/icon.png') return 'asset:assets/images/icon.png';
       if (val == '/images/og-image.jpg') return 'asset:assets/images/og_image.jpg';
       if (val == '/images/logo.png') return 'asset:assets/images/logo.png';
-      if (val == '/images/logo-dark.png') return 'asset:assets/images/logo_dark.png';
+      if (val == '/images/logo-dark.png') return 'asset:assets/images/logo-dark.png';
       if (val.startsWith('/api/')) {
+        if (!isVideoOrAudio && val.contains('/media/view?') && !val.contains('&w=')) {
+          return '$apiOrigin$val&w=$maxWidth';
+        }
         return '$apiOrigin$val';
       }
       if (val.endsWith('.mp4')) {
@@ -79,6 +107,9 @@ class AppConfig {
       return fallback;
     }
 
+    if (!isVideoOrAudio) {
+      return '$apiBaseUrl/media/view?key=${Uri.encodeComponent(val)}&w=$maxWidth';
+    }
     return '$apiBaseUrl/media/view?key=${Uri.encodeComponent(val)}';
   }
 }

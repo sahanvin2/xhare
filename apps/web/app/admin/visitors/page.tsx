@@ -50,6 +50,7 @@ interface VisitorRow {
   pagesVisited: VisitorStep[];
   durationSec: number;
   online: boolean;
+  clientPlatform?: string;
   lastSeenAt: string;
 }
 
@@ -58,11 +59,15 @@ interface VisitorsResponse {
     onlineNow: number;
     totalSessions24h: number;
     signedInAccounts: number;
+    mobileAppCount?: number;
+    mobileWebCount?: number;
     mobileCount: number;
     desktopCount: number;
     dualStackCount: number;
     topCarriers: { name: string; count: number }[];
     topCountries: { name: string; count: number }[];
+    topCities?: { name: string; count: number }[];
+    platforms?: { name: string; count: number }[];
     browsers: { name: string; count: number }[];
   };
   items: VisitorRow[];
@@ -148,10 +153,10 @@ export default function LiveVisitorsPage() {
           trend="Authenticated users tracked"
         />
         <StatCard
-          label="Device Breakdown"
-          value={`${s?.mobileCount ?? 0} Mobile · ${s?.desktopCount ?? 0} Desktop`}
+          label="Device & Platform Split"
+          value={`${s?.mobileAppCount ?? 0} App · ${s?.mobileWebCount ?? s?.mobileCount ?? 0} Mob · ${s?.desktopCount ?? 0} Desk`}
           icon="laptop"
-          trend="Viewport & pointer classification"
+          trend="Android APK, Mobile Web & Desktop"
         />
         <StatCard
           label="Dual-Stack IPv4 / IPv6"
@@ -184,11 +189,12 @@ export default function LiveVisitorsPage() {
               items={s.topCarriers.map((c) => ({ label: c.name, value: c.count, subtitle: 'sessions' }))}
             />
             <HorizontalDistributionBars
-              title="Visitor Countries & Browsers"
+              title="Visitor Platforms, Countries & Browsers"
               barClass="bg-accent"
               items={[
-                ...s.topCountries.map((c) => ({ label: `Geo: ${c.name}`, value: c.count })),
-                ...s.browsers.slice(0, 3).map((b) => ({ label: `Browser: ${b.name}`, value: b.count })),
+                ...(s.platforms ?? []).map((p) => ({ label: `Platform: ${p.name}`, value: p.count })),
+                ...s.topCountries.slice(0, 3).map((c) => ({ label: `Geo: ${c.name}`, value: c.count })),
+                ...s.browsers.slice(0, 3).map((b) => ({ label: `Client: ${b.name}`, value: b.count })),
               ]}
             />
           </div>
@@ -232,6 +238,18 @@ export default function LiveVisitorsPage() {
                     <Badge variant={row.userRole === 'SUPER_ADMIN' ? 'creator' : 'default'}>
                       {row.userRole || 'GUEST'}
                     </Badge>
+                    <span
+                      className={cn(
+                        'inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold',
+                        row.clientPlatform === 'Android App'
+                          ? 'bg-accent/15 text-accent'
+                          : row.clientPlatform === 'Mobile Web'
+                            ? 'bg-primary/15 text-primary'
+                            : 'bg-surface-3 text-muted',
+                      )}
+                    >
+                      {row.clientPlatform || row.deviceCategory}
+                    </span>
                     <span className="font-mono text-xs text-muted">{row.ipAddress}</span>
                     {row.ipv6Address && (
                       <span className="font-mono text-[11px] text-accent">+{row.ipv6Address}</span>

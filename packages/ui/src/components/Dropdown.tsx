@@ -89,12 +89,12 @@ export function Dropdown({
             role="menu"
             aria-label={label}
             style={{
-              backgroundColor: 'var(--menu-bg, #0a0a0a)',
-              color: 'var(--menu-text, #ffffff)',
-              borderColor: 'var(--menu-border, rgba(255,255,255,0.2))',
+              backgroundColor: 'var(--surface-1, #121218)',
+              color: 'var(--fg, #ffffff)',
+              borderColor: 'var(--menu-border, rgba(255,255,255,0.18))',
             }}
             className={cn(
-              'absolute z-[240] mt-2 min-w-[220px] overflow-hidden rounded-2xl border p-1.5 shadow-[0_20px_60px_rgba(0,0,0,0.45)]',
+              'absolute z-[240] mt-2 min-w-[220px] overflow-hidden rounded-2xl border bg-[#121218] p-1.5 shadow-[0_20px_60px_rgba(0,0,0,0.75)] backdrop-blur-xl',
               align === 'end' ? 'right-0' : 'left-0',
               menuClassName,
             )}

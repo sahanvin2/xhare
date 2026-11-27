@@ -15,12 +15,13 @@ import { cn } from '@/lib/utils';
 
 const NAV_ITEMS: ReadonlyArray<{ key: string; label: string; icon: IconName; href: string }> = [
   { key: 'for-you', label: 'For You', icon: 'home', href: '/' },
-  { key: 'explore', label: 'Explore', icon: 'explore', href: '/explore' },
+  { key: 'discover', label: 'Discover', icon: 'explore', href: '/explore' },
+  { key: 'games', label: 'Games', icon: 'gamepad', href: '/games' },
+  { key: 'music', label: 'Music', icon: 'headphones', href: '/music' },
   { key: 'following', label: 'Following', icon: 'following', href: '/following' },
   { key: 'friends', label: 'Friends', icon: 'friends', href: '/friends' },
   { key: 'posts', label: 'Posts', icon: 'posts', href: '/posts' },
   { key: 'communities', label: 'Communities', icon: 'communities', href: '/communities' },
-  { key: 'live', label: 'LIVE', icon: 'live', href: '/live' },
   { key: 'profile', label: 'Profile', icon: 'profile', href: '/profile' },
   { key: 'messages', label: 'Messages', icon: 'messages', href: '/messages' },
 ];
@@ -205,9 +206,16 @@ export function LeftSidebar() {
         )}
       </div>
 
-      {/* Bottom Wallet & Legal Footer */}
+      {/* Bottom Wallet, Mobile App & Legal Footer */}
       {!collapsed && (
         <div className="mt-2 shrink-0 space-y-2.5 border-t border-line px-1.5 pt-2.5">
+          <Link
+            href="/app"
+            className="flex w-full items-center justify-center gap-2 rounded-full border border-primary/35 bg-primary/10 px-3 py-1.5 text-xs font-bold text-primary transition-colors hover:bg-primary/20"
+          >
+            <Icon name="mobile" size="sm" />
+            <span>Get Android App (APK)</span>
+          </Link>
           <div className="flex gap-1.5">
             <Link
               href="/wallet"

@@ -14,10 +14,10 @@ void main() {
     expect(find.text('Posts'), findsOneWidget);
     expect(find.text('Community'), findsOneWidget);
 
-    expect(find.text('Home'), findsOneWidget);
-    expect(find.text('Discover'), findsOneWidget);
-    expect(find.text('Messages'), findsOneWidget);
-    expect(find.text('Profile'), findsOneWidget);
+    expect(find.byTooltip('Home'), findsOneWidget);
+    expect(find.byTooltip('Discover'), findsOneWidget);
+    expect(find.byTooltip('Messages'), findsOneWidget);
+    expect(find.byTooltip('Profile'), findsOneWidget);
   });
 
   test('UnifiedFeedEntry parses API post and Bunny HLS video envelopes', () {
@@ -65,7 +65,7 @@ void main() {
     );
     expect(
       AppConfig.resolveMediaUrl('https://vz-06af7a96-1ff.b-cdn.net/abc/thumbnail.jpg'),
-      '${AppConfig.apiBaseUrl}/media/bunny?path=abc%2Fthumbnail.jpg',
+      '${AppConfig.apiBaseUrl}/media/image?url=${Uri.encodeComponent('https://vz-06af7a96-1ff.b-cdn.net/abc/thumbnail.jpg')}&w=720',
     );
     expect(
       AppConfig.resolveMediaUrl('/icon.png'),

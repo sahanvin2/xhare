@@ -10,18 +10,54 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="apple-mobile-web-app-title" content="XHARE">
-  <link rel="apple-touch-icon" href="icons/Icon-192.png">
-  <link rel="icon" type="image/png" href="favicon.png"/>
+  <link rel="apple-touch-icon" href="icons/Icon-192.png?v=3">
+  <link rel="icon" type="image/png" href="favicon.png?v=3"/>
 
   <title>XHARE</title>
   <link rel="manifest" href="manifest.json">
   <style>
     .xhare-web-video::-webkit-media-controls { display: none !important; }
+    .xhare-web-video::cue {
+      background: rgba(0, 0, 0, 0.78);
+      color: #ffffff;
+      font-size: 15px;
+      font-weight: 700;
+      text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
+    }
   </style>
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>
   <script>
     (function () {
       var registry = {};
+
+      function normalizeQualityP(width, height) {
+        var shortSide = (width && height) ? Math.min(width, height) : (height || width || 0);
+        if (!shortSide) return 0;
+        if (shortSide >= 1000) return 1080;
+        if (shortSide >= 680) return 720;
+        if (shortSide >= 440) return 480;
+        if (shortSide >= 320) return 360;
+        return 240;
+      }
+
+      function computeLevels(hls) {
+        if (!hls || !hls.levels) return [];
+        var byP = {};
+        for (var idx = 0; idx < hls.levels.length; idx++) {
+          var lv = hls.levels[idx] || {};
+          var p = normalizeQualityP(lv.width || 0, lv.height || 0);
+          if (!p) continue;
+          if (!byP[p] || (lv.bitrate || 0) > (byP[p].bitrate || 0)) {
+            byP[p] = { index: idx, height: p, label: p + 'p', bitrate: lv.bitrate || 0 };
+          }
+        }
+        return Object.keys(byP)
+          .map(function (k) { return byP[k]; })
+          .sort(function (a, b) { return b.height - a.height; })
+          .map(function (item) {
+            return { index: item.index, height: item.height, label: item.label };
+          });
+      }
 
       function notify(viewId, overrides) {
         var entry = registry[viewId];
@@ -30,10 +66,8 @@
         var currentLevel = -1;
         var levels = [];
         if (entry.hls) {
-          currentLevel = entry.hls.currentLevel;
-          levels = (entry.hls.levels || []).map(function (lv, idx) {
-            return { index: idx, height: lv.height || 0, label: (lv.height ? lv.height + 'p' : ('L' + idx)) };
-          });
+          currentLevel = entry.manualLevel !== undefined ? entry.manualLevel : entry.hls.currentLevel;
+          levels = computeLevels(entry.hls);
         }
         entry.onState(JSON.stringify(Object.assign({
           initialized: !!entry.initialized,
@@ -57,6 +91,7 @@
 
           var v = document.createElement('video');
           v.className = 'xhare-web-video';
+          v.crossOrigin = 'anonymous';
           v.style.cssText = 'width:100%;height:100%;display:block;object-fit:' + (fitMode || 'cover') + ';background:#000;';
           v.playsInline = true;
           v.setAttribute('playsinline', '');
@@ -66,7 +101,17 @@
           if (poster) v.poster = poster;
           wrap.appendChild(v);
 
-          var entry = { video: v, wrapper: wrap, hls: null, initialized: false, buffering: true, error: '', onState: onState };
+          var entry = {
+            video: v,
+            wrapper: wrap,
+            hls: null,
+            manualLevel: -1,
+            trackEl: null,
+            initialized: false,
+            buffering: true,
+            error: '',
+            onState: onState
+          };
           registry[viewId] = entry;
 
           v.addEventListener('loadedmetadata', function () {
@@ -96,7 +141,11 @@
           });
 
           if (src && src.indexOf('.m3u8') !== -1 && window.Hls && window.Hls.isSupported()) {
-            var hls = new window.Hls({ startLevel: -1, capLevelToPlayerSize: true, maxBufferLength: 20 });
+            var hls = new window.Hls({
+              startLevel: -1,
+              capLevelToPlayerSize: false,
+              maxBufferLength: 30
+            });
             entry.hls = hls;
             hls.loadSource(src);
             hls.attachMedia(v);
@@ -148,7 +197,37 @@
             if (isFinite(r) && r > 0) v.playbackRate = r;
             notify(viewId);
           } else if (cmd === 'quality' && entry.hls) {
-            entry.hls.currentLevel = Number(arg);
+            var lv = Number(arg);
+            entry.manualLevel = lv;
+            entry.hls.currentLevel = lv;
+            entry.hls.nextLevel = lv;
+            notify(viewId);
+          } else if (cmd === 'subtitle') {
+            if (entry.trackEl && entry.trackEl.parentNode) {
+              entry.trackEl.parentNode.removeChild(entry.trackEl);
+              entry.trackEl = null;
+            }
+            if (v.textTracks) {
+              for (var i = 0; i < v.textTracks.length; i++) {
+                v.textTracks[i].mode = 'disabled';
+              }
+            }
+            var subUrl = (arg || '').toString().trim();
+            if (subUrl) {
+              var track = document.createElement('track');
+              track.kind = 'subtitles';
+              track.label = 'CC';
+              track.srclang = 'en';
+              track.src = subUrl;
+              track.default = true;
+              v.appendChild(track);
+              entry.trackEl = track;
+              setTimeout(function () {
+                if (v.textTracks && v.textTracks.length > 0) {
+                  v.textTracks[v.textTracks.length - 1].mode = 'showing';
+                }
+              }, 80);
+            }
             notify(viewId);
           }
         },
@@ -160,6 +239,103 @@
           delete registry[viewId];
         }
       };
+
+      window.XhareWebNative = {
+        share: function (title, text, url) {
+          try {
+            if (navigator.share) {
+              navigator.share({ title: title || 'XHARE', text: text || '', url: url || '' }).catch(function () {});
+              return true;
+            }
+          } catch (e) {}
+          try {
+            if (navigator.clipboard && url) {
+              navigator.clipboard.writeText(url).catch(function () {});
+            }
+          } catch (e) {}
+          return false;
+        },
+        getClientTelemetry: function () {
+          try {
+            var nav = navigator || {};
+            var ua = nav.userAgent || '';
+            var isMobile = /android|iphone|ipod|mobile/i.test(ua);
+            var isTablet = /ipad|tablet/i.test(ua);
+            var touch = window.matchMedia && !window.matchMedia('(pointer: fine)').matches;
+            var tz = (Intl && Intl.DateTimeFormat && Intl.DateTimeFormat().resolvedOptions().timeZone) || 'UTC';
+            return JSON.stringify({
+              deviceCategory: isTablet ? 'Tablet' : (isMobile || touch ? 'Mobile' : 'Desktop'),
+              appPlatform: (isMobile || touch) ? 'MOBILE_WEB' : 'DESKTOP_WEB',
+              cpuCores: nav.hardwareConcurrency || null,
+              ramGb: nav.deviceMemory || null,
+              timezone: tz,
+              displayInfo: window.screen.width + 'x' + window.screen.height + ' @' + (window.devicePixelRatio || 1) + 'x · ' + (touch ? 'Touch Screen' : 'Mouse / Trackpad')
+            });
+          } catch (e) {
+            return '{}';
+          }
+        }
+      };
+
+      (function () {
+        var audioEl = null;
+        var stateCb = null;
+        function ensureAudio() {
+          if (audioEl) return audioEl;
+          audioEl = new Audio();
+          audioEl.crossOrigin = 'anonymous';
+          var push = function (ended) {
+            if (typeof stateCb !== 'function') return;
+            stateCb(JSON.stringify({
+              playing: !audioEl.paused && !audioEl.ended,
+              posSec: audioEl.currentTime || 0,
+              durSec: isFinite(audioEl.duration) ? audioEl.duration : 0,
+              ended: !!ended
+            }));
+          };
+          audioEl.addEventListener('timeupdate', function () { push(false); });
+          audioEl.addEventListener('loadedmetadata', function () { push(false); });
+          audioEl.addEventListener('play', function () { push(false); });
+          audioEl.addEventListener('pause', function () { push(false); });
+          audioEl.addEventListener('ended', function () { push(true); });
+          return audioEl;
+        }
+        window.XhareWebAudio = {
+          play: function (url, onState) {
+            var a = ensureAudio();
+            stateCb = onState;
+            if (a.src !== url) {
+              a.src = url;
+              a.load();
+            }
+            a.play().catch(function () {});
+          },
+          pause: function () { if (audioEl) audioEl.pause(); },
+          resume: function () { if (audioEl) audioEl.play().catch(function () {}); },
+          seek: function (sec) { if (audioEl && isFinite(sec)) audioEl.currentTime = Math.max(0, sec); },
+          stop: function () { if (audioEl) { audioEl.pause(); audioEl.currentTime = 0; } },
+          pickAudio: function (onDone) {
+            var inp = document.createElement('input');
+            inp.type = 'file';
+            inp.accept = 'audio/*,.mp3,.m4a,.wav,.ogg';
+            inp.onchange = function () {
+              var file = inp.files && inp.files[0];
+              if (!file) { onDone(''); return; }
+              var reader = new FileReader();
+              reader.onload = function () {
+                onDone(JSON.stringify({
+                  filename: file.name,
+                  mimeType: file.type || 'audio/mpeg',
+                  dataUri: reader.result || ''
+                }));
+              };
+              reader.onerror = function () { onDone(''); };
+              reader.readAsDataURL(file);
+            };
+            inp.click();
+          }
+        };
+      })();
     })();
   </script>
 </head>

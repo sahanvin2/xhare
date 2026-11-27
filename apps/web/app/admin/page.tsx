@@ -35,7 +35,30 @@ interface OverviewResponse {
     openAppeals: number;
     openDmca: number;
     onlineVisitors: number;
+    totalArticleDownloads?: number;
+    totalVideoDownloads?: number;
   };
+  recentDownloads?: Array<{
+    id: string;
+    type: string;
+    targetId: string;
+    title: string;
+    label: string;
+    provider: string;
+    username: string;
+    displayName: string;
+    deviceType: string;
+    createdAt: string;
+  }>;
+  recentSignups?: Array<{
+    id: string;
+    username: string;
+    displayName: string;
+    email: string;
+    location: string;
+    createdAt: string;
+    lastLoginAt: string | null;
+  }>;
   dailySeries: DailyPoint[];
   ratingHistogram: Record<number, number>;
   mostWatchedVideos: Array<{
@@ -71,6 +94,27 @@ interface OverviewResponse {
     entityType: string;
     createdAt: string;
   }>;
+  visitorTelemetry?: {
+    mobileAppCount: number;
+    mobileWebCount: number;
+    desktopCount: number;
+    platforms: Array<{ name: string; count: number }>;
+    topCities: Array<{ name: string; count: number }>;
+    topCountries: Array<{ name: string; count: number }>;
+    recentVisitors: Array<{
+      sessionId: string;
+      userDisplayName: string;
+      city: string;
+      country: string;
+      deviceModel: string;
+      osName: string;
+      browserName: string;
+      clientPlatform: string;
+      activePage: string;
+      online: boolean;
+      lastSeenAt: string;
+    }>;
+  } | null;
 }
 
 export default function AdminDashboardPage() {
@@ -173,6 +217,67 @@ export default function AdminDashboardPage() {
         />
       </div>
 
+      {/* Download & Signup Tracking Row */}
+      {data && (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <section className="rounded-xl border border-line bg-surface-1 p-4">
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-fg">
+                Article File &amp; Video Downloads ({(k?.totalArticleDownloads ?? 0) + (k?.totalVideoDownloads ?? 0)} tracked)
+              </h2>
+              <span className="text-xs text-muted">
+                {k?.totalArticleDownloads ?? 0} article files · {k?.totalVideoDownloads ?? 0} videos
+              </span>
+            </div>
+            <div className="space-y-2">
+              {!data.recentDownloads || data.recentDownloads.length === 0 ? (
+                <p className="text-xs text-muted">Download events from articles and videos appear here in real time.</p>
+              ) : (
+                data.recentDownloads.slice(0, 6).map((d) => (
+                  <div key={d.id} className="flex items-center justify-between gap-2 rounded-lg bg-surface-2 px-3 py-2">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-fg">{d.title}</p>
+                      <p className="truncate text-xs text-muted">
+                        @{d.username} · {d.label} ({d.provider}) · {d.deviceType}
+                      </p>
+                    </div>
+                    <Badge variant={d.type === 'VIDEO' ? 'creator' : 'default'}>
+                      {d.type === 'VIDEO' ? 'VIDEO' : 'ARTICLE'}
+                    </Badge>
+                  </div>
+                ))
+              )}
+            </div>
+          </section>
+
+          <section className="rounded-xl border border-line bg-surface-1 p-4">
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-fg">Recent Signups &amp; Logins ({k?.totalUsers ?? 0} total)</h2>
+              <Link href="/admin/users" className="text-xs font-semibold text-accent hover:underline">
+                All users
+              </Link>
+            </div>
+            <div className="space-y-2">
+              {(data.recentSignups ?? []).slice(0, 6).map((u) => (
+                <div key={u.id} className="flex items-center justify-between gap-2 rounded-lg bg-surface-2 px-3 py-2">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold text-fg">
+                      {u.displayName} <span className="text-xs font-normal text-muted">@{u.username}</span>
+                    </p>
+                    <p className="truncate text-xs text-muted">
+                      {u.email} · {u.location} · Joined {new Date(u.createdAt).toLocaleDateString()}
+                    </p>
+                  </div>
+                  <span className="shrink-0 text-[11px] font-semibold text-accent">
+                    {u.lastLoginAt ? `Active ${new Date(u.lastLoginAt).toLocaleDateString()}` : 'Signed up'}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+      )}
+
       {/* Charts Row */}
       {data && (
         <div className="grid gap-4 lg:grid-cols-2">
@@ -191,6 +296,62 @@ export default function AdminDashboardPage() {
               { label: 'Platform Revenue (40%)', value: k?.platformShareCoins ?? 0, color: '#fe2c55' },
             ]}
           />
+        </div>
+      )}
+
+      {/* Live Visitor Locations & Device Platforms (Web + Android Mobile App) */}
+      {data?.visitorTelemetry && (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <HorizontalDistributionBars
+            title="Active Platforms & Top Locations (Web + Mobile App)"
+            barClass="bg-accent"
+            items={[
+              ...(data.visitorTelemetry.platforms ?? []).map((p) => ({
+                label: `Device: ${p.name}`,
+                value: p.count,
+                subtitle: 'sessions',
+              })),
+              ...(data.visitorTelemetry.topCities ?? []).slice(0, 4).map((c) => ({
+                label: `City: ${c.name}`,
+                value: c.count,
+                subtitle: 'sessions',
+              })),
+            ]}
+          />
+
+          <section className="rounded-xl border border-line bg-surface-1 p-4">
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-fg">
+                Live Users by Location &amp; Device ({data.visitorTelemetry.mobileAppCount} App ·{' '}
+                {data.visitorTelemetry.mobileWebCount} Mobile Web · {data.visitorTelemetry.desktopCount} Desktop)
+              </h2>
+              <Link href="/admin/visitors" className="text-xs font-semibold text-accent hover:underline">
+                Full live map
+              </Link>
+            </div>
+            <div className="space-y-2">
+              {data.visitorTelemetry.recentVisitors.length === 0 ? (
+                <p className="text-xs text-muted">Waiting for live sessions from Web or Android App...</p>
+              ) : (
+                data.visitorTelemetry.recentVisitors.slice(0, 5).map((v) => (
+                  <div key={v.sessionId} className="flex items-center justify-between gap-2 rounded-lg bg-surface-2 px-3 py-2">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-fg">
+                        {v.online ? '🟢 ' : '⚪ '}
+                        {v.userDisplayName}
+                      </p>
+                      <p className="truncate text-xs text-muted">
+                        {v.city}, {v.country} · {v.deviceModel} · {v.osName}
+                      </p>
+                    </div>
+                    <Badge variant={v.clientPlatform === 'Android App' ? 'creator' : 'default'}>
+                      {v.clientPlatform}
+                    </Badge>
+                  </div>
+                ))
+              )}
+            </div>
+          </section>
         </div>
       )}
 

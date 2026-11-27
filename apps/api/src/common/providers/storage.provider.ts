@@ -3,6 +3,7 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { Injectable, Logger, OnModuleInit } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
+import { optimizeImageBuffer } from "../image-optimizer";
 
 /** DI token for the object-storage & Bunny Stream abstraction. */
 export const STORAGE_PROVIDER = "STORAGE_PROVIDER";
@@ -451,11 +452,22 @@ export class S3StorageProvider implements StorageProvider, OnModuleInit {
     body: Buffer | Uint8Array,
     contentType: string,
   ): Promise<void> {
+    let finalBody: Buffer | Uint8Array = body;
+    let finalType = contentType;
+    if ((contentType || "").toLowerCase().startsWith("image/") && !contentType.toLowerCase().includes("svg")) {
+      const isAvatarOrCover = key.includes("avatar") || key.includes("music/covers");
+      const opt = await optimizeImageBuffer(body, contentType, {
+        maxWidth: isAvatarOrCover ? 640 : 1280,
+        quality: 84,
+      });
+      finalBody = opt.buffer;
+      finalType = opt.contentType;
+    }
     const filePath = this.resolveCacheFilePath(key);
     await fs.mkdir(path.dirname(filePath), { recursive: true });
-    await fs.writeFile(filePath, body);
+    await fs.writeFile(filePath, finalBody);
     await fs
-      .writeFile(`${filePath}.meta.json`, JSON.stringify({ contentType, size: body.length }), "utf8")
+      .writeFile(`${filePath}.meta.json`, JSON.stringify({ contentType: finalType, size: finalBody.length }), "utf8")
       .catch(() => {});
   }
 

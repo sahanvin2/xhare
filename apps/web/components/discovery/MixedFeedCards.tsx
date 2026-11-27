@@ -446,24 +446,9 @@ export function MixedArticleFeedCard({
                 href={detailHref}
                 className="inline-block text-sm font-bold text-primary hover:underline"
               >
-                {plainBodyLen > 180 ? 'Read more' : 'Read more'}
+                Read more
               </Link>
             </div>
-
-            {post.attachments && post.attachments.length > 0 && (
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                {post.attachments.slice(0, 3).map((att) => (
-                  <span
-                    key={att.id}
-                    className="inline-flex items-center gap-1 rounded-lg border border-line bg-surface-1 px-2.5 py-1 text-xs font-semibold text-accent"
-                  >
-                    <Icon name="download" size={12} />
-                    {att.label}
-                    {att.fileSize ? ` (${att.fileSize})` : ''}
-                  </span>
-                ))}
-              </div>
-            )}
           </div>
 
           {/* Compact Media Section (Smaller so Content Remains Most Important!) */}
@@ -483,9 +468,14 @@ export function MixedArticleFeedCard({
                   className="block overflow-hidden rounded-2xl border border-line bg-black"
                 >
                   <img
-                    src={post.coverUrl}
+                    src={
+                      post.coverUrl.includes('.backblazeb2.com') || post.coverUrl.includes('.b-cdn.net')
+                        ? `${getApiBase()}/media/image?url=${encodeURIComponent(post.coverUrl)}&w=800`
+                        : post.coverUrl
+                    }
                     alt={post.title}
                     loading="eager"
+                    decoding="async"
                     className="aspect-[16/10] w-full object-cover transition-transform duration-300 hover:scale-[1.02]"
                   />
                 </Link>

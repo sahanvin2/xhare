@@ -1,12 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 import '../../core/theme/xhare_icons.dart';
 import '../../core/theme/xhare_theme.dart';
+import '../../services/xhare_telemetry_service.dart';
 import '../../state/app_state.dart';
 import '../../widgets/xhare_widgets.dart';
 import '../create/create_sheet.dart';
 import '../discover/discover_screen.dart';
 import '../feed/home_hub_screen.dart';
 import '../messages/messages_screen.dart';
+import '../music/music_hub_screen.dart';
 import '../profile/notifications_screen.dart';
 import '../profile/profile_screen.dart';
 
@@ -21,10 +23,42 @@ class XhareShellScreen extends StatefulWidget {
 
 class _XhareShellScreenState extends State<XhareShellScreen> {
   int _tabIndex = 0; // 0 Home, 1 Discover, 2 Messages, 3 Profile
+  String? _promptedOnboardingForUserId;
+  final ValueNotifier<HomeSection> _homeSectionCtrl = ValueNotifier<HomeSection>(HomeSection.all);
+
+  @override
+  void dispose() {
+    _homeSectionCtrl.dispose();
+    super.dispose();
+  }
+
+  static const _tabPaths = [
+    '/mobile/home',
+    '/mobile/discover',
+    '/mobile/messages',
+    '/mobile/profile',
+  ];
+
+  void _maybePromptOnboarding(XhareAppState appState) {
+    final me = appState.me;
+    if (me == null) {
+      _promptedOnboardingForUserId = null;
+      return;
+    }
+    if (appState.needsProfileOnboarding && _promptedOnboardingForUserId != me.id) {
+      _promptedOnboardingForUserId = me.id;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          showXhareCompleteProfileDialog(context);
+        }
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final appState = XhareStateScope.of(context);
+    _maybePromptOnboarding(appState);
     return Scaffold(
       body: SafeArea(
         bottom: false,
@@ -81,21 +115,38 @@ class _XhareShellScreenState extends State<XhareShellScreen> {
             Expanded(
               child: IndexedStack(
                 index: _tabIndex,
-                children: const [
-                  HomeHubScreen(),
-                  DiscoverScreen(),
-                  MessagesScreen(),
-                  ProfileScreen(),
+                children: [
+                  HomeHubScreen(sectionController: _homeSectionCtrl),
+                  DiscoverScreen(
+                    onNavigateHomeSection: (sec) {
+                      _homeSectionCtrl.value = sec;
+                      setState(() => _tabIndex = 0);
+                      XhareTelemetryService.instance.trackPage('/mobile/home');
+                    },
+                  ),
+                  const MessagesScreen(),
+                  const ProfileScreen(),
                 ],
               ),
             ),
           ],
         ),
       ),
-      bottomNavigationBar: _XhareBottomNav(
-        currentIndex: _tabIndex,
-        onSelect: (idx) => setState(() => _tabIndex = idx),
-        onCreateTap: () => showCreateActionSheet(context),
+      bottomNavigationBar: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const XhareMiniMusicPlayer(),
+          _XhareBottomNav(
+            currentIndex: _tabIndex,
+            onSelect: (idx) {
+              setState(() => _tabIndex = idx);
+              if (idx >= 0 && idx < _tabPaths.length) {
+                XhareTelemetryService.instance.trackPage(_tabPaths[idx]);
+              }
+            },
+            onCreateTap: () => showCreateActionSheet(context),
+          ),
+        ],
       ),
     );
   }
@@ -115,17 +166,16 @@ class _XhareBottomNav extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final me = XhareStateScope.of(context).me;
-    final bg = Theme.of(context).scaffoldBackgroundColor;
 
     return Container(
-      height: 70 + MediaQuery.of(context).padding.bottom,
+      height: 62 + MediaQuery.of(context).padding.bottom,
       padding: EdgeInsets.only(bottom: MediaQuery.of(context).padding.bottom),
       decoration: BoxDecoration(
-        color: bg.withValues(alpha: 0.96),
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-        border: const Border(top: BorderSide(color: XhareColors.darkBorder)),
+        color: const Color(0xFF15161D),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+        border: Border(top: BorderSide(color: Colors.white.withValues(alpha: 0.06))),
         boxShadow: const [
-          BoxShadow(color: Colors.black54, blurRadius: 20, offset: Offset(0, -6)),
+          BoxShadow(color: Colors.black87, blurRadius: 24, offset: Offset(0, -6)),
         ],
       ),
       child: Stack(
@@ -147,9 +197,9 @@ class _XhareBottomNav extends StatelessWidget {
                 active: currentIndex == 1,
                 onTap: () => onSelect(1),
               ),
-              const SizedBox(width: 72),
+              const SizedBox(width: 74),
               _NavItem(
-                icon: currentIndex == 2 ? XhareIcons.paperPlaneSolid : XhareIcons.paperPlane,
+                icon: currentIndex == 2 ? XhareIcons.commentSolid : XhareIcons.comments,
                 label: 'Messages',
                 active: currentIndex == 2,
                 onTap: () => onSelect(2),
@@ -165,25 +215,25 @@ class _XhareBottomNav extends StatelessWidget {
             ],
           ),
           Positioned(
-            top: -16,
+            top: -18,
             child: GestureDetector(
               onTap: onCreateTap,
               child: Container(
-                width: 54,
-                height: 54,
+                width: 56,
+                height: 56,
                 decoration: BoxDecoration(
-                  gradient: XhareColors.brandGradient,
+                  color: const Color(0xFFFE2C55),
                   shape: BoxShape.circle,
-                  border: Border.all(color: bg, width: 3.5),
+                  border: Border.all(color: const Color(0xFF15161D), width: 3.5),
                   boxShadow: [
                     BoxShadow(
-                      color: XhareColors.primary.withValues(alpha: 0.45),
-                      blurRadius: 16,
+                      color: const Color(0xFFFE2C55).withValues(alpha: 0.50),
+                      blurRadius: 18,
                       offset: const Offset(0, 4),
                     ),
                   ],
                 ),
-                child: const Icon(XhareIcons.plus, color: Colors.white, size: 22),
+                child: const Icon(XhareIcons.plus, color: Colors.white, size: 24),
               ),
             ),
           ),
@@ -214,37 +264,28 @@ class _NavItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = active ? XhareColors.primary : XhareColors.darkTextMuted;
+    final color = active ? const Color(0xFFFE2C55) : Colors.white.withValues(alpha: 0.72);
     return Expanded(
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-              decoration: BoxDecoration(
-                color: active ? XhareColors.primary.withValues(alpha: 0.14) : Colors.transparent,
-                borderRadius: BorderRadius.circular(14),
-              ),
+      child: Tooltip(
+        message: label,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(16),
+          child: SizedBox(
+            height: 54,
+            child: Center(
               child: avatarUrl != null && avatarUrl!.isNotEmpty
                   ? XhareAvatar(
                       imageUrl: avatarUrl!,
                       name: displayName ?? 'U',
-                      radius: 11,
+                      radius: 13,
                       ring: active,
                     )
                   : maskAsset != null
-                      ? XhareMaskIcon(assetPath: maskAsset!, size: 20, color: color)
-                      : Icon(icon, color: color, size: 20),
+                      ? XhareMaskIcon(assetPath: maskAsset!, size: 23, color: color)
+                      : Icon(icon, color: color, size: 23),
             ),
-            const SizedBox(height: 2),
-            Text(
-              label,
-              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: color),
-            ),
-          ],
+          ),
         ),
       ),
     );

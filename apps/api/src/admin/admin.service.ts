@@ -369,8 +369,8 @@ export class AdminService {
       paidOrders.filter((o) => o.currency === "LKR").reduce((acc, o) => acc + o.amount, 0).toFixed(2),
     );
 
-    // Search query & live geographic breakdown
-    const [recentSearches, countryViews, cityViews] = await Promise.all([
+    // Search query, live geographic breakdown, 24h device/platform telemetry, and user download events
+    const [recentSearches, countryViews, cityViews, liveTelemetry, recentDownloadRows, recentUsersRows] = await Promise.all([
       this.prisma.client.searchQueryLog.findMany({
         orderBy: { createdAt: "desc" },
         take: 25,
@@ -387,7 +387,54 @@ export class AdminService {
         orderBy: { _count: { id: "desc" } },
         take: 25,
       }),
+      this.telemetry.getLiveTelemetry().catch(() => null),
+      this.prisma.client
+        .$queryRawUnsafe<
+          Array<{
+            id: string;
+            target_type: string;
+            target_id: string;
+            title: string;
+            label: string;
+            provider: string;
+            username: string;
+            display_name: string;
+            device_type: string;
+            created_at: Date;
+          }>
+        >(
+          `SELECT id, target_type, target_id, title, label, provider, username, display_name, device_type, created_at
+           FROM xhare_download_events
+           ORDER BY created_at DESC LIMIT 25`,
+        )
+        .catch(() => []),
+      this.prisma.client.user.findMany({
+        where: { deletedAt: null },
+        orderBy: { createdAt: "desc" },
+        take: 15,
+        select: {
+          id: true,
+          username: true,
+          displayName: true,
+          email: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+      }),
     ]);
+
+    const totalArticleDownloads = await this.prisma.client
+      .$queryRawUnsafe<Array<{ total: number }>>(
+        `SELECT COUNT(*)::int AS total FROM xhare_download_events WHERE target_type = 'ARTICLE_FILE'`,
+      )
+      .then((r) => Number(r[0]?.total) || 0)
+      .catch(() => 0);
+    const totalVideoDownloads = await this.prisma.client
+      .$queryRawUnsafe<Array<{ total: number }>>(
+        `SELECT COUNT(*)::int AS total FROM xhare_download_events WHERE target_type = 'VIDEO'`,
+      )
+      .then((r) => Number(r[0]?.total) || 0)
+      .catch(() => 0);
 
     return {
       kpis: {
@@ -411,7 +458,53 @@ export class AdminService {
         openAppeals,
         openDmca,
         onlineVisitors,
+        totalArticleDownloads,
+        totalVideoDownloads,
       },
+      recentDownloads: recentDownloadRows.map((d) => ({
+        id: d.id,
+        type: d.target_type,
+        targetId: d.target_id,
+        title: d.title,
+        label: d.label,
+        provider: d.provider,
+        username: d.username,
+        displayName: d.display_name,
+        deviceType: d.device_type,
+        createdAt: d.created_at instanceof Date ? d.created_at.toISOString() : String(d.created_at),
+      })),
+      recentSignups: recentUsersRows.map((u) => ({
+        id: u.id,
+        username: u.username,
+        displayName: u.displayName,
+        email: maskEmail(u.email),
+        location: "Sri Lanka",
+        createdAt: u.createdAt.toISOString(),
+        lastLoginAt: u.updatedAt ? u.updatedAt.toISOString() : null,
+      })),
+      visitorTelemetry: liveTelemetry
+        ? {
+            mobileAppCount: liveTelemetry.summary.mobileAppCount ?? 0,
+            mobileWebCount: liveTelemetry.summary.mobileWebCount ?? 0,
+            desktopCount: liveTelemetry.summary.desktopCount ?? 0,
+            platforms: liveTelemetry.summary.platforms ?? [],
+            topCities: liveTelemetry.summary.topCities ?? [],
+            topCountries: liveTelemetry.summary.topCountries ?? [],
+            recentVisitors: liveTelemetry.items.slice(0, 8).map((v) => ({
+              sessionId: v.sessionId,
+              userDisplayName: v.userDisplayName || "Guest Visitor",
+              city: (v.city || "Unknown").replace(/\s*\(Localhost Dev\)/i, ""),
+              country: v.country || "Unknown",
+              deviceModel: v.deviceModel || v.deviceCategory,
+              osName: v.osName || "Unknown",
+              browserName: v.browserName || "Client",
+              clientPlatform: v.clientPlatform || v.deviceCategory,
+              activePage: v.activePage,
+              online: v.online,
+              lastSeenAt: v.lastSeenAt,
+            })),
+          }
+        : null,
       countryTraffic: countryViews.map((c) => ({
         name: c.country || "Sri Lanka (LK)",
         views: c._count.id,

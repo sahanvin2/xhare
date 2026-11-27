@@ -10,6 +10,7 @@ import { CommentsPanel } from './CommentsPanel';
 import { CompleteProfileModal } from './CompleteProfileModal';
 import { LeftSidebar } from './LeftSidebar';
 import { MobileBottomBar } from './MobileBottomBar';
+import { MusicPlayerBar } from './MusicPlayerBar';
 import { TelemetryTracker } from './TelemetryTracker';
 import { TopBar } from './TopBar';
 import { getApiBase } from '@/lib/api-base';
@@ -224,6 +225,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {children}
       </main>
       <MobileBottomBar />
+      <MusicPlayerBar />
       <CommentsPanel />
       <GlobalShareSheet />
       <GlobalReportDialog />

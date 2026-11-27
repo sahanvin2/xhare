@@ -1,0 +1,528 @@
+[
+  {
+    "route": "/2fa",
+    "source": "apps/web/app/2fa/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/404",
+    "source": "apps/web/app/404/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/about/credits",
+    "source": "apps/web/app/about/credits/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/about",
+    "source": "apps/web/app/about/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/admin/ads",
+    "source": "apps/web/app/admin/ads/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/admin/analytics",
+    "source": "apps/web/app/admin/analytics/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/admin/announcements",
+    "source": "apps/web/app/admin/announcements/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/admin/appeals",
+    "source": "apps/web/app/admin/appeals/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/admin/audit-logs",
+    "source": "apps/web/app/admin/audit-logs/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/admin/communities",
+    "source": "apps/web/app/admin/communities/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/admin/discovery",
+    "source": "apps/web/app/admin/discovery/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/admin/dmca",
+    "source": "apps/web/app/admin/dmca/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/admin/finance",
+    "source": "apps/web/app/admin/finance/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/admin/flags",
+    "source": "apps/web/app/admin/flags/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/admin/geo",
+    "source": "apps/web/app/admin/geo/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/admin/hashtags",
+    "source": "apps/web/app/admin/hashtags/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/admin/health",
+    "source": "apps/web/app/admin/health/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/admin/live",
+    "source": "apps/web/app/admin/live/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/admin",
+    "source": "apps/web/app/admin/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/admin/reports",
+    "source": "apps/web/app/admin/reports/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/admin/sounds",
+    "source": "apps/web/app/admin/sounds/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/admin/transparency",
+    "source": "apps/web/app/admin/transparency/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/admin/users",
+    "source": "apps/web/app/admin/users/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/admin/videos",
+    "source": "apps/web/app/admin/videos/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/admin/visitors",
+    "source": "apps/web/app/admin/visitors/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/app",
+    "source": "apps/web/app/app/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/auth/callback",
+    "source": "apps/web/app/auth/callback/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/bazaar",
+    "source": "apps/web/app/bazaar/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/careers",
+    "source": "apps/web/app/careers/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/communities",
+    "source": "apps/web/app/communities/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/community",
+    "source": "apps/web/app/community/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/contact",
+    "source": "apps/web/app/contact/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/dmca",
+    "source": "apps/web/app/dmca/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/download/bvid_09c4ea4a4053852c",
+    "source": "apps/web/app/download/[id]/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/embed/bvid_8341beb7a2e1ac78",
+    "source": "apps/web/app/embed/[id]/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/explore",
+    "source": "apps/web/app/explore/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/following",
+    "source": "apps/web/app/following/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/forgot-password",
+    "source": "apps/web/app/forgot-password/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/friends",
+    "source": "apps/web/app/friends/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/games",
+    "source": "apps/web/app/games/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/help/getting-started",
+    "source": "apps/web/app/help/[article]/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/help",
+    "source": "apps/web/app/help/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/history",
+    "source": "apps/web/app/history/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/inbox",
+    "source": "apps/web/app/inbox/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/legal/accessibility",
+    "source": "apps/web/app/legal/accessibility/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/legal/advertising-policy",
+    "source": "apps/web/app/legal/advertising-policy/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/legal/community-guidelines",
+    "source": "apps/web/app/legal/community-guidelines/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/legal/cookie-policy",
+    "source": "apps/web/app/legal/cookie-policy/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/legal/copyright",
+    "source": "apps/web/app/legal/copyright/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/legal/dmca",
+    "source": "apps/web/app/legal/dmca/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/legal/ip-policy",
+    "source": "apps/web/app/legal/ip-policy/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/legal/ip-report",
+    "source": "apps/web/app/legal/ip-report/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/legal/law-enforcement",
+    "source": "apps/web/app/legal/law-enforcement/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/legal/live-terms",
+    "source": "apps/web/app/legal/live-terms/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/legal/minor-safety",
+    "source": "apps/web/app/legal/minor-safety/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/legal/monetization-terms",
+    "source": "apps/web/app/legal/monetization-terms/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/legal",
+    "source": "apps/web/app/legal/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/legal/privacy",
+    "source": "apps/web/app/legal/privacy/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/legal/refund-policy",
+    "source": "apps/web/app/legal/refund-policy/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/legal/terms",
+    "source": "apps/web/app/legal/terms/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/legal/transparency",
+    "source": "apps/web/app/legal/transparency/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/legal/virtual-items",
+    "source": "apps/web/app/legal/virtual-items/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/liked",
+    "source": "apps/web/app/liked/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/live/[id]",
+    "source": "apps/web/app/live/[id]/page.tsx",
+    "dynamic_unresolved": true
+  },
+  {
+    "route": "/live",
+    "source": "apps/web/app/live/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/login/2fa",
+    "source": "apps/web/app/login/2fa/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/login",
+    "source": "apps/web/app/login/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/maintenance",
+    "source": "apps/web/app/maintenance/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/messages",
+    "source": "apps/web/app/messages/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/music",
+    "source": "apps/web/app/music/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/",
+    "source": "apps/web/app/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/playlists/[id]",
+    "source": "apps/web/app/playlists/[id]/page.tsx",
+    "dynamic_unresolved": true
+  },
+  {
+    "route": "/posts/legf_f792d64d0d918dd1",
+    "source": "apps/web/app/posts/[id]/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/posts",
+    "source": "apps/web/app/posts/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/privacy",
+    "source": "apps/web/app/privacy/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/profile/sahan",
+    "source": "apps/web/app/profile/[username]/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/profile",
+    "source": "apps/web/app/profile/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/safety",
+    "source": "apps/web/app/safety/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/saved",
+    "source": "apps/web/app/saved/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/search",
+    "source": "apps/web/app/search/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/server-error",
+    "source": "apps/web/app/server-error/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/settings/account",
+    "source": "apps/web/app/settings/account/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/settings/activity",
+    "source": "apps/web/app/settings/activity/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/settings/content",
+    "source": "apps/web/app/settings/content/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/settings/data",
+    "source": "apps/web/app/settings/data/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/settings/delete",
+    "source": "apps/web/app/settings/delete/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/settings/language",
+    "source": "apps/web/app/settings/language/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/settings/linked",
+    "source": "apps/web/app/settings/linked/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/settings/notifications",
+    "source": "apps/web/app/settings/notifications/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/settings",
+    "source": "apps/web/app/settings/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/settings/privacy",
+    "source": "apps/web/app/settings/privacy/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/settings/security",
+    "source": "apps/web/app/settings/security/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/signup",
+    "source": "apps/web/app/signup/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/sound/[id]",
+    "source": "apps/web/app/sound/[id]/page.tsx",
+    "dynamic_unresolved": true
+  },
+  {
+    "route": "/studio",
+    "source": "apps/web/app/studio/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/tag/tech",
+    "source": "apps/web/app/tag/[name]/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/terms",
+    "source": "apps/web/app/terms/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/upload",
+    "source": "apps/web/app/upload/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/verify-email",
+    "source": "apps/web/app/verify-email/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/video/bvid_8341beb7a2e1ac78",
+    "source": "apps/web/app/video/[id]/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/wallet",
+    "source": "apps/web/app/wallet/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/watch/bvid_09c4ea4a4053852c",
+    "source": "apps/web/app/watch/[id]/page.tsx",
+    "dynamic_unresolved": false
+  },
+  {
+    "route": "/?tab=all",
+    "source": "apps/web/components/Feed.tsx"
+  },
+  {
+    "route": "/?tab=videos",
+    "source": "apps/web/components/Feed.tsx"
+  },
+  {
+    "route": "/@sahan",
+    "source": "apps/web/next.config.mjs"
+  },
+  {
+    "route": "/mobile/",
+    "source": "apps/mobile/web/index.html"
+  }
+]

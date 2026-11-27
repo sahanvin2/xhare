@@ -10,6 +10,7 @@ import { RoleKey } from '@xhare/config';
 import { Logo } from './Logo';
 import { MobileSearchModal } from './MobileSearchModal';
 import { useAuth, useTheme, useUI } from '@/lib/store';
+import { getApiBase } from '@/lib/api-base';
 import { useLanguage } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
@@ -48,6 +49,26 @@ export function TopBar() {
   useEffect(() => {
     setMounted(true);
   }, []);
+
+  useEffect(() => {
+    if (!mounted || !isLoggedIn || !me) return;
+    let active = true;
+    const token = useAuth.getState().accessToken;
+    fetch(`${getApiBase()}/notifications?limit=15`, {
+      credentials: 'include',
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((raw) => {
+        if (!active || !raw) return;
+        const rows = (raw?.data?.items || raw?.items || []) as Array<{ read?: boolean }>;
+        useUI.getState().setHasUnreadNotifications(rows.some((n) => !n.read));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [mounted, isLoggedIn, me]);
 
   const otherAccounts = (accounts || []).filter((a) => a.id !== me?.id && a.username !== me?.username);
   const STAFF_ROLES = new Set<string>([
@@ -226,19 +247,28 @@ export function TopBar() {
         {actionControls}
       </div>
 
-      {/* Mobile: Comfortable safe-spaced borderless top bar with Logo & Search */}
+      {/* Mobile: Comfortable safe-spaced borderless top bar with Logo, Get App & Search */}
       <header className="fixed inset-x-0 top-0 z-[110] flex min-h-[68px] items-end justify-between bg-bg/95 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2 backdrop-blur-xl md:hidden">
         <Link href="/" aria-label="Xhare home" className="flex h-10 shrink-0 items-center">
           <Logo showIcon={true} size={27} />
         </Link>
-        <button
-          type="button"
-          onClick={() => setMobileSearchOpen(true)}
-          aria-label="Search Xhare"
-          className="flex h-10 w-10 items-center justify-center rounded-full bg-surface-2 text-fg hover:bg-surface-3 transition-colors active:scale-95"
-        >
-          <Icon name="search" size="md" />
-        </button>
+        <div className="flex items-center gap-2">
+          <Link
+            href="/app"
+            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-primary/40 bg-primary/15 px-3 text-xs font-bold text-primary transition-colors hover:bg-primary/25 active:scale-95"
+          >
+            <Icon name="download" size={13} />
+            <span>Get App</span>
+          </Link>
+          <button
+            type="button"
+            onClick={() => setMobileSearchOpen(true)}
+            aria-label="Search Xhare"
+            className="flex h-10 w-10 items-center justify-center rounded-full bg-surface-2 text-fg hover:bg-surface-3 transition-colors active:scale-95"
+          >
+            <Icon name="search" size="md" />
+          </button>
+        </div>
       </header>
 
       {/* Full-screen Mobile Search Overlay */}

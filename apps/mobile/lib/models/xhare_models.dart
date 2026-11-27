@@ -21,6 +21,7 @@ class XhareAuthor {
   final String avatarUrl;
   final bool verified;
   final int followerCount;
+  final bool following;
 
   const XhareAuthor({
     required this.id,
@@ -29,9 +30,11 @@ class XhareAuthor {
     this.avatarUrl = '',
     this.verified = false,
     this.followerCount = 0,
+    this.following = false,
   });
 
   factory XhareAuthor.fromJson(Map<String, dynamic> json) {
+    final counts = json['_count'] is Map ? Map<String, dynamic>.from(json['_count'] as Map) : null;
     final rawAvatar = (json['avatarUrl'] ?? json['avatarKey'] ?? json['avatar_url'])?.toString();
     return XhareAuthor(
       id: (json['id'] ?? '').toString(),
@@ -39,7 +42,8 @@ class XhareAuthor {
       displayName: (json['displayName'] ?? json['display_name'] ?? json['username'] ?? 'Xhare Creator').toString(),
       avatarUrl: AppConfig.resolveMediaUrl(rawAvatar),
       verified: _asBool(json['verified'] ?? json['isVerified']),
-      followerCount: _asInt(json['followerCount']),
+      followerCount: _asInt(json['followerCount'] ?? counts?['followers']),
+      following: _asBool(json['following'] ?? json['isFollowing']),
     );
   }
 }
@@ -50,9 +54,15 @@ class XhareUser {
   final String displayName;
   final String? email;
   final String bio;
+  final String websiteUrl;
+  final String location;
+  final String occupation;
+  final String gender;
+  final String birthday;
   final String avatarUrl;
   final String bannerUrl;
   final bool verified;
+  final bool isFollowing;
   final int followerCount;
   final int followingCount;
   final int videoCount;
@@ -65,9 +75,15 @@ class XhareUser {
     required this.displayName,
     this.email,
     this.bio = '',
+    this.websiteUrl = '',
+    this.location = '',
+    this.occupation = '',
+    this.gender = '',
+    this.birthday = '',
     this.avatarUrl = '',
     this.bannerUrl = '',
     this.verified = false,
+    this.isFollowing = false,
     this.followerCount = 0,
     this.followingCount = 0,
     this.videoCount = 0,
@@ -80,15 +96,23 @@ class XhareUser {
     final counts = json['_count'] is Map ? Map<String, dynamic>.from(json['_count'] as Map) : null;
     final rawAvatar = (json['avatarUrl'] ?? json['avatarKey'])?.toString();
     final rawBanner = (json['bannerUrl'] ?? json['bannerKey'])?.toString();
+    final rawDob = (profile?['birthday'] ?? json['birthday'] ?? '').toString();
+    final cleanDob = rawDob.length >= 10 ? rawDob.substring(0, 10) : rawDob;
     return XhareUser(
       id: (json['id'] ?? '').toString(),
       username: (json['username'] ?? 'user').toString(),
       displayName: (json['displayName'] ?? json['username'] ?? 'Xhare User').toString(),
       email: json['email']?.toString(),
       bio: (profile?['bio'] ?? json['bio'] ?? '').toString(),
+      websiteUrl: (profile?['websiteUrl'] ?? json['websiteUrl'] ?? '').toString(),
+      location: (profile?['location'] ?? json['location'] ?? '').toString(),
+      occupation: (profile?['occupation'] ?? json['occupation'] ?? '').toString(),
+      gender: (profile?['pronoun'] ?? json['gender'] ?? '').toString(),
+      birthday: cleanDob,
       avatarUrl: AppConfig.resolveMediaUrl(rawAvatar),
       bannerUrl: AppConfig.resolveMediaUrl(rawBanner),
       verified: _asBool(json['verified'] ?? json['isVerified']),
+      isFollowing: _asBool(json['isFollowing'] ?? json['following']),
       followerCount: _asInt(json['followerCount'] ?? counts?['followers']),
       followingCount: _asInt(json['followingCount'] ?? counts?['following']),
       videoCount: _asInt(json['videoCount'] ?? counts?['videos']),
@@ -103,9 +127,15 @@ class XhareUser {
         'displayName': displayName,
         'email': email,
         'bio': bio,
+        'websiteUrl': websiteUrl,
+        'location': location,
+        'occupation': occupation,
+        'gender': gender,
+        'birthday': birthday,
         'avatarUrl': avatarUrl,
         'bannerUrl': bannerUrl,
         'verified': verified,
+        'isFollowing': isFollowing,
         'followerCount': followerCount,
         'followingCount': followingCount,
         'videoCount': videoCount,
@@ -114,14 +144,46 @@ class XhareUser {
       };
 }
 
+class XhareSubtitleTrack {
+  final String id;
+  final String videoId;
+  final String lang;
+  final String label;
+  final String uploaderName;
+  final String url;
+
+  const XhareSubtitleTrack({
+    required this.id,
+    required this.videoId,
+    required this.lang,
+    required this.label,
+    required this.uploaderName,
+    required this.url,
+  });
+
+  factory XhareSubtitleTrack.fromJson(Map<String, dynamic> json) => XhareSubtitleTrack(
+        id: (json['id'] ?? '').toString(),
+        videoId: (json['videoId'] ?? '').toString(),
+        lang: (json['lang'] ?? 'en').toString(),
+        label: (json['label'] ?? 'Subtitles').toString(),
+        uploaderName: (json['uploaderName'] ?? 'Community').toString(),
+        url: AppConfig.resolveMediaUrl((json['url'] ?? '').toString()),
+      );
+}
+
 class XhareVideo {
   final String id;
   final String authorId;
   final String kind;
+  final String status;
+  final String visibility;
+  final String? scheduledAt;
+  final String? categoryName;
   final String title;
   final String caption;
   final String thumbUrl;
   final String videoUrl;
+  final Map<String, String> qualityStreams;
   final int durationMs;
   final int viewCount;
   final int likeCount;
@@ -130,6 +192,7 @@ class XhareVideo {
   final int saveCount;
   final bool liked;
   final bool saved;
+  final bool isPinned;
   final XhareAuthor author;
   final String publishedAt;
   final List<String> hashtags;
@@ -138,10 +201,15 @@ class XhareVideo {
     required this.id,
     required this.authorId,
     required this.kind,
+    this.status = 'PUBLISHED',
+    this.visibility = 'PUBLIC',
+    this.scheduledAt,
+    this.categoryName,
     required this.title,
     required this.caption,
     required this.thumbUrl,
     required this.videoUrl,
+    this.qualityStreams = const {},
     required this.durationMs,
     required this.viewCount,
     required this.likeCount,
@@ -150,6 +218,7 @@ class XhareVideo {
     required this.saveCount,
     required this.liked,
     required this.saved,
+    this.isPinned = false,
     required this.author,
     required this.publishedAt,
     this.hashtags = const [],
@@ -161,23 +230,36 @@ class XhareVideo {
     int? likeCount,
     int? saveCount,
     int? commentCount,
+    int? shareCount,
+    int? viewCount,
+    String? title,
+    String? caption,
+    String? status,
+    String? visibility,
+    String? scheduledAt,
   }) =>
       XhareVideo(
         id: id,
         authorId: authorId,
         kind: kind,
-        title: title,
-        caption: caption,
+        status: status ?? this.status,
+        visibility: visibility ?? this.visibility,
+        scheduledAt: scheduledAt ?? this.scheduledAt,
+        categoryName: categoryName,
+        title: title ?? this.title,
+        caption: caption ?? this.caption,
         thumbUrl: thumbUrl,
         videoUrl: videoUrl,
+        qualityStreams: qualityStreams,
         durationMs: durationMs,
-        viewCount: viewCount,
+        viewCount: viewCount ?? this.viewCount,
         likeCount: likeCount ?? this.likeCount,
         commentCount: commentCount ?? this.commentCount,
-        shareCount: shareCount,
+        shareCount: shareCount ?? this.shareCount,
         saveCount: saveCount ?? this.saveCount,
         liked: liked ?? this.liked,
         saved: saved ?? this.saved,
+        isPinned: isPinned,
         author: author,
         publishedAt: publishedAt,
         hashtags: hashtags,
@@ -191,13 +273,27 @@ class XhareVideo {
     final stats = json['stats'] is Map ? Map<String, dynamic>.from(json['stats'] as Map) : null;
     final assets = (json['assets'] is List) ? (json['assets'] as List) : const [];
     String resolvedVideo = '';
+    final qualityMap = <String, String>{};
     for (final rawAsset in assets) {
       if (rawAsset is Map) {
         final u = (rawAsset['url'] ?? '').toString();
         final t = (rawAsset['type'] ?? '').toString().toLowerCase();
-        if (u.contains('.m3u8') || t == 'hls') {
+        if (t.startsWith('hls_') && u.isNotEmpty) {
+          final label = t.replaceFirst('hls_', '');
+          qualityMap[label] = AppConfig.resolveMediaUrl(u);
+        } else if ((t == 'hls' || u.contains('playlist.m3u8')) && resolvedVideo.isEmpty) {
           resolvedVideo = u;
-          break;
+        }
+      }
+    }
+    if (resolvedVideo.isEmpty) {
+      for (final rawAsset in assets) {
+        if (rawAsset is Map) {
+          final u = (rawAsset['url'] ?? '').toString();
+          if (u.contains('.m3u8') || u.endsWith('.mp4')) {
+            resolvedVideo = u;
+            break;
+          }
         }
       }
     }
@@ -227,15 +323,21 @@ class XhareVideo {
         }
       }
     }
+    final catMap = json['category'] is Map ? Map<String, dynamic>.from(json['category'] as Map) : null;
 
     return XhareVideo(
       id: (json['id'] ?? '').toString(),
       authorId: (json['authorId'] ?? authorJson['id'] ?? '').toString(),
       kind: (json['kind'] ?? 'SHORT').toString(),
+      status: (json['status'] ?? 'PUBLISHED').toString(),
+      visibility: (json['visibility'] ?? 'PUBLIC').toString(),
+      scheduledAt: json['scheduledAt']?.toString(),
+      categoryName: catMap?['name']?.toString() ?? json['categoryName']?.toString(),
       title: (json['title'] ?? 'Untitled Video').toString(),
       caption: (json['caption'] ?? json['description'] ?? '').toString(),
       thumbUrl: AppConfig.resolveMediaUrl(thumbRaw),
       videoUrl: resolvedVideo,
+      qualityStreams: qualityMap,
       durationMs: _asInt(json['durationMs']),
       viewCount: _asInt(json['viewCount'] ?? stats?['viewCount'] ?? json['views']),
       likeCount: _asInt(json['likeCount'] ?? stats?['likeCount']),
@@ -244,11 +346,101 @@ class XhareVideo {
       saveCount: _asInt(json['saveCount'] ?? stats?['saveCount']),
       liked: likedOverride ?? _asBool(json['liked']),
       saved: savedOverride ?? _asBool(json['saved']),
+      isPinned: _asBool(json['isPinned']),
       author: XhareAuthor.fromJson(authorJson),
       publishedAt: (json['publishedAt'] ?? json['createdAt'] ?? DateTime.now().toIso8601String()).toString(),
       hashtags: tags.where((e) => e.isNotEmpty).toList(),
     );
   }
+}
+
+class XharePlaylist {
+  final String id;
+  final String title;
+  final String description;
+  final String visibility;
+  final int itemCount;
+  final String coverUrl;
+  final List<XhareVideo> videos;
+
+  const XharePlaylist({
+    required this.id,
+    required this.title,
+    this.description = '',
+    this.visibility = 'PUBLIC',
+    this.itemCount = 0,
+    this.coverUrl = '',
+    this.videos = const [],
+  });
+
+  factory XharePlaylist.fromJson(Map<String, dynamic> json) {
+    final rawItems = (json['items'] is List) ? json['items'] as List : const [];
+    final vids = <XhareVideo>[];
+    for (final item in rawItems) {
+      if (item is Map) {
+        final vMap = item['video'] is Map ? Map<String, dynamic>.from(item['video'] as Map) : Map<String, dynamic>.from(item);
+        if ((vMap['id'] ?? '').toString().isNotEmpty) {
+          vids.add(XhareVideo.fromJson(vMap));
+        }
+      }
+    }
+    final counts = json['_count'] is Map ? Map<String, dynamic>.from(json['_count'] as Map) : null;
+    final cover = (json['coverUrl'] ?? json['thumbKey'] ?? (vids.isNotEmpty ? vids.first.thumbUrl : '')).toString();
+    return XharePlaylist(
+      id: (json['id'] ?? '').toString(),
+      title: (json['title'] ?? 'Playlist').toString(),
+      description: (json['description'] ?? '').toString(),
+      visibility: (json['visibility'] ?? 'PUBLIC').toString(),
+      itemCount: _asInt(json['itemCount'] ?? counts?['items'], vids.length),
+      coverUrl: cover.startsWith('http') || cover.startsWith('asset:') ? cover : AppConfig.resolveMediaUrl(cover),
+      videos: vids,
+    );
+  }
+}
+
+class XhareGift {
+  final String id;
+  final String name;
+  final String iconKey;
+  final int priceCoins;
+  final int creatorCoins;
+
+  const XhareGift({
+    required this.id,
+    required this.name,
+    required this.iconKey,
+    required this.priceCoins,
+    required this.creatorCoins,
+  });
+
+  factory XhareGift.fromJson(Map<String, dynamic> json) => XhareGift(
+        id: (json['id'] ?? '').toString(),
+        name: (json['name'] ?? 'Gift').toString(),
+        iconKey: (json['iconKey'] ?? json['emoji'] ?? '🎁').toString(),
+        priceCoins: _asInt(json['priceCoins'], 10),
+        creatorCoins: _asInt(json['creatorCoins'], 6),
+      );
+}
+
+class XhareWallet {
+  final int balanceCoins;
+  final int totalEarnedCoins;
+  final int withdrawableEarnedCoins;
+  final String currency;
+
+  const XhareWallet({
+    this.balanceCoins = 0,
+    this.totalEarnedCoins = 0,
+    this.withdrawableEarnedCoins = 0,
+    this.currency = 'USD',
+  });
+
+  factory XhareWallet.fromJson(Map<String, dynamic> json) => XhareWallet(
+        balanceCoins: _asInt(json['balanceCoins']),
+        totalEarnedCoins: _asInt(json['totalEarnedCoins']),
+        withdrawableEarnedCoins: _asInt(json['withdrawableEarnedCoins']),
+        currency: (json['currency'] ?? 'USD').toString(),
+      );
 }
 
 class XharePostAttachment {
@@ -340,9 +532,15 @@ class XharePost {
     int? likeCount,
     int? saveCount,
     int? commentCount,
+    int? shareCount,
+    String? kind,
     String? title,
     String? subtitle,
     String? body,
+    String? category,
+    String? coverUrl,
+    bool? commentsDisabled,
+    List<XharePostAttachment>? attachments,
   }) =>
       XharePost(
         id: id,
@@ -351,12 +549,12 @@ class XharePost {
         communityId: communityId,
         communityName: communityName,
         communitySlug: communitySlug,
-        kind: kind,
+        kind: kind ?? this.kind,
         title: title ?? this.title,
         subtitle: subtitle ?? this.subtitle,
         body: body ?? this.body,
-        category: category,
-        coverUrl: coverUrl,
+        category: category ?? this.category,
+        coverUrl: coverUrl ?? this.coverUrl,
         videoId: videoId,
         videoUrl: videoUrl,
         videoTitle: videoTitle,
@@ -365,12 +563,12 @@ class XharePost {
         viewCount: viewCount,
         likeCount: likeCount ?? this.likeCount,
         commentCount: commentCount ?? this.commentCount,
-        shareCount: shareCount,
+        shareCount: shareCount ?? this.shareCount,
         saveCount: saveCount ?? this.saveCount,
         liked: liked ?? this.liked,
         saved: saved ?? this.saved,
-        commentsDisabled: commentsDisabled,
-        attachments: attachments,
+        commentsDisabled: commentsDisabled ?? this.commentsDisabled,
+        attachments: attachments ?? this.attachments,
         createdAt: createdAt,
       );
 

@@ -7,18 +7,22 @@ import { Button, EmptyState, IconButton, useToast } from '@xhare/ui';
 
 import { PageShell } from '@/components/PageShell';
 import { Toggle } from '@/components/Toggle';
+import { getApiBase } from '@/lib/api-base';
 import { DATA_LAYER, getForYouFeed, getUserById } from '@/lib/mock/db';
 import type { VideoView } from '@/lib/mock/types';
+import { useAuth } from '@/lib/store';
 import { formatCount, timeAgo } from '@/lib/utils';
 
 const HISTORY_STORAGE_KEY = 'xhare_watch_history_v1';
 
 /**
- * Watch history with pause toggle and clear action. Reads real watch history
- * entries in API mode and never seeds fake mock videos when NEXT_PUBLIC_DATA_LAYER=api.
+ * Watch history synced with PostgreSQL (`/users/me/activity` + `/users/me/history`)
+ * with localStorage fallback for guests.
  */
 export default function HistoryPage() {
   const toast = useToast();
+  const accessToken = useAuth((s) => s.accessToken);
+  const isLoggedIn = useAuth((s) => s.isLoggedIn);
   const [paused, setPaused] = useState(false);
   const [items, setItems] = useState<VideoView[]>(() =>
     DATA_LAYER === 'api' ? [] : getForYouFeed().items.slice(0, 10),
@@ -26,15 +30,53 @@ export default function HistoryPage() {
 
   useEffect(() => {
     if (DATA_LAYER !== 'api') return;
+    let localItems: VideoView[] = [];
     try {
       const saved = JSON.parse(localStorage.getItem(HISTORY_STORAGE_KEY) || '[]') as VideoView[];
-      if (Array.isArray(saved)) setItems(saved);
-    } catch {
-      setItems([]);
+      if (Array.isArray(saved)) localItems = saved;
+    } catch {}
+
+    if (!isLoggedIn) {
+      setItems(localItems);
+      return;
     }
-  }, []);
+
+    fetch(`${getApiBase()}/users/me/activity`, {
+      credentials: 'include',
+      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        const payload = json?.data ?? json;
+        const rows = Array.isArray(payload?.watchHistory) ? payload.watchHistory : [];
+        const serverItems: VideoView[] = rows.map((h: any) => ({
+          id: h.video.id,
+          title: h.video.title || 'Untitled Video',
+          thumbUrl: h.video.thumbUrl?.startsWith('http') || h.video.thumbUrl?.startsWith('/')
+            ? h.video.thumbUrl
+            : h.video.thumbUrl
+              ? `${getApiBase()}/media/view?key=${encodeURIComponent(h.video.thumbUrl)}&w=400`
+              : '/images/og-image.jpg',
+          viewCount: Number(h.video.viewCount) || 0,
+          publishedAt: h.watchedAt || h.video.createdAt || new Date().toISOString(),
+          authorId: h.video.author?.id || '',
+          author: h.video.author || undefined,
+        })) as VideoView[];
+        const seen = new Set(serverItems.map((v) => v.id));
+        const merged = [...serverItems, ...localItems.filter((v) => !seen.has(v.id))];
+        setItems(merged);
+      })
+      .catch(() => setItems(localItems));
+  }, [accessToken, isLoggedIn]);
 
   const remove = (id: string) => {
+    if (isLoggedIn) {
+      fetch(`${getApiBase()}/users/me/history/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        credentials: 'include',
+        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
+      }).catch(() => {});
+    }
     setItems((prev) => {
       const next = prev.filter((video) => video.id !== id);
       if (DATA_LAYER === 'api') {
@@ -61,6 +103,13 @@ export default function HistoryPage() {
             leftIcon="trash"
             disabled={items.length === 0}
             onClick={() => {
+              if (isLoggedIn) {
+                fetch(`${getApiBase()}/users/me/history`, {
+                  method: 'DELETE',
+                  credentials: 'include',
+                  headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
+                }).catch(() => {});
+              }
               setItems([]);
               if (DATA_LAYER === 'api') {
                 try {

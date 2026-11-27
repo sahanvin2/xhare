@@ -6,6 +6,8 @@ import {
 } from "@nestjs/common";
 import { z } from "zod";
 import { RESERVED_USERNAMES, USERNAME_REGEX } from "@xhare/config";
+import { AgeGroup } from "@xhare/db";
+import { optimizeDataUriToWebp } from "../common/image-optimizer";
 import { PrismaService } from "../prisma/prisma.service";
 
 /** Local zod schema for self-service profile updates. */
@@ -64,6 +66,12 @@ export class UsersService {
     }
 
     const { websiteUrl, location, occupation, pronoun, gender, birthday, ...userFields } = input;
+    if (userFields.avatarKey && userFields.avatarKey.startsWith("data:image/")) {
+      userFields.avatarKey = await optimizeDataUriToWebp(userFields.avatarKey, 512, 84);
+    }
+    if (userFields.bannerKey && userFields.bannerKey.startsWith("data:image/")) {
+      userFields.bannerKey = await optimizeDataUriToWebp(userFields.bannerKey, 1280, 84);
+    }
     const resolvedGender = gender !== undefined ? gender : pronoun;
     const parsedBirthday =
       birthday && birthday.trim()
@@ -75,15 +83,35 @@ export class UsersService {
           ? null
           : undefined;
 
+    let computedAgeGroup: AgeGroup | undefined;
+    if (parsedBirthday instanceof Date) {
+      const now = new Date();
+      let age = now.getUTCFullYear() - parsedBirthday.getUTCFullYear();
+      const monthDiff = now.getUTCMonth() - parsedBirthday.getUTCMonth();
+      if (monthDiff < 0 || (monthDiff === 0 && now.getUTCDate() < parsedBirthday.getUTCDate())) {
+        age -= 1;
+      }
+      if (age < 13) {
+        throw new BadRequestException("You must be at least 13 years old to use XHARE.");
+      }
+      computedAgeGroup = age <= 17 ? AgeGroup.TEEN : AgeGroup.ADULT;
+    }
+
     const updatedUser = await this.prisma.client.user.update({
       where: { id: userId },
-      data: userFields,
+      data: {
+        ...userFields,
+        ...(parsedBirthday !== undefined ? { dateOfBirth: parsedBirthday } : {}),
+        ...(computedAgeGroup !== undefined ? { ageGroup: computedAgeGroup } : {}),
+      },
       select: {
         id: true,
         username: true,
         displayName: true,
         bio: true,
         phone: true,
+        dateOfBirth: true,
+        ageGroup: true,
         avatarKey: true,
         bannerKey: true,
         isVerified: true,
@@ -300,6 +328,357 @@ export class UsersService {
       where: { userId, provider: provider.trim().toLowerCase() },
     });
     return this.linkedAccounts(userId);
+  }
+
+  async recordWatchHistory(
+    userId: string,
+    body: { videoId: string; watchDurationMs?: number; progress?: number; completed?: boolean },
+  ) {
+    const videoId = (body?.videoId || "").trim();
+    if (!videoId) throw new BadRequestException("videoId is required.");
+    const exists = await this.prisma.client.video.findUnique({ where: { id: videoId }, select: { id: true } });
+    if (!exists) return { ok: false, skipped: true };
+    const watchDurationMs = Math.max(0, Math.round(Number(body.watchDurationMs) || 0));
+    const progress = Math.min(1, Math.max(0, Number(body.progress) || 0));
+    const completed = Boolean(body.completed || progress >= 0.85);
+    await this.prisma.client.watchHistory.upsert({
+      where: { userId_videoId: { userId, videoId } },
+      create: {
+        userId,
+        videoId,
+        watchedAt: new Date(),
+        watchDurationMs,
+        progress,
+        completed,
+      },
+      update: {
+        watchedAt: new Date(),
+        watchDurationMs: watchDurationMs > 0 ? watchDurationMs : undefined,
+        progress: progress > 0 ? progress : undefined,
+        completed: completed ? true : undefined,
+      },
+    });
+    return { ok: true };
+  }
+
+  async removeWatchHistoryItem(userId: string, videoId: string) {
+    await this.prisma.client.watchHistory.deleteMany({
+      where: { userId, videoId },
+    });
+    return { ok: true };
+  }
+
+  async clearWatchHistory(userId: string) {
+    await this.prisma.client.watchHistory.deleteMany({
+      where: { userId },
+    });
+    return { ok: true };
+  }
+
+  async getMyActivity(userId: string) {
+    const user = await this.prisma.client.user.findUnique({
+      where: { id: userId },
+      select: { id: true, username: true, displayName: true, email: true, createdAt: true },
+    });
+    if (!user) throw new NotFoundException("User not found.");
+
+    const [
+      watchHistoryRows,
+      reportRows,
+      likedVideoRows,
+      savedVideoRows,
+      commentRows,
+      blockRows,
+      sessionRows,
+      likedPostsRows,
+      savedPostsRows,
+      postCommentRows,
+      likedMusicRows,
+      gameScoreRows,
+    ] = await Promise.all([
+      this.prisma.client.watchHistory.findMany({
+        where: { userId },
+        orderBy: { watchedAt: "desc" },
+        take: 60,
+        include: {
+          video: {
+            select: {
+              id: true,
+              title: true,
+              caption: true,
+              thumbKey: true,
+              hlsKey: true,
+              durationMs: true,
+              kind: true,
+              createdAt: true,
+              author: { select: { id: true, username: true, displayName: true, avatarKey: true, isVerified: true } },
+              stats: { select: { viewCount: true, likeCount: true, commentCount: true } },
+            },
+          },
+        },
+      }),
+      this.prisma.client.report.findMany({
+        where: { reportedById: userId },
+        orderBy: { createdAt: "desc" },
+        take: 50,
+      }),
+      this.prisma.client.like.findMany({
+        where: { userId },
+        orderBy: { createdAt: "desc" },
+        take: 40,
+        include: {
+          video: {
+            select: {
+              id: true,
+              title: true,
+              caption: true,
+              thumbKey: true,
+              hlsKey: true,
+              durationMs: true,
+              kind: true,
+              createdAt: true,
+              author: { select: { id: true, username: true, displayName: true, avatarKey: true, isVerified: true } },
+              stats: { select: { viewCount: true, likeCount: true, commentCount: true } },
+            },
+          },
+        },
+      }),
+      this.prisma.client.save.findMany({
+        where: { userId },
+        orderBy: { createdAt: "desc" },
+        take: 40,
+        include: {
+          video: {
+            select: {
+              id: true,
+              title: true,
+              caption: true,
+              thumbKey: true,
+              hlsKey: true,
+              durationMs: true,
+              kind: true,
+              createdAt: true,
+              author: { select: { id: true, username: true, displayName: true, avatarKey: true, isVerified: true } },
+              stats: { select: { viewCount: true, likeCount: true, commentCount: true } },
+            },
+          },
+        },
+      }),
+      this.prisma.client.comment.findMany({
+        where: { authorId: userId, deletedAt: null },
+        orderBy: { createdAt: "desc" },
+        take: 40,
+        include: {
+          video: { select: { id: true, title: true, caption: true, thumbKey: true } },
+        },
+      }),
+      this.prisma.client.block.findMany({
+        where: { blockerId: userId },
+        orderBy: { createdAt: "desc" },
+        take: 50,
+        include: {
+          blocked: { select: { id: true, username: true, displayName: true, avatarKey: true } },
+        },
+      }),
+      this.sessions(userId),
+      this.prisma.client
+        .$queryRawUnsafe<
+          Array<{ id: string; title: string; category: string; cover_url: string | null; author_username: string; liked_at: Date }>
+        >(
+          `SELECT p.id, p.title, p.category, p.cover_url, p.author_username, l.created_at AS liked_at
+           FROM xhare_post_likes l
+           JOIN xhare_posts p ON p.id = l.post_id
+           WHERE l.user_id = $1 AND p.deleted_at IS NULL
+           ORDER BY l.created_at DESC LIMIT 40`,
+          userId,
+        )
+        .catch(() => []),
+      this.prisma.client
+        .$queryRawUnsafe<
+          Array<{ id: string; title: string; category: string; cover_url: string | null; author_username: string; saved_at: Date }>
+        >(
+          `SELECT p.id, p.title, p.category, p.cover_url, p.author_username, s.created_at AS saved_at
+           FROM xhare_post_saves s
+           JOIN xhare_posts p ON p.id = s.post_id
+           WHERE s.user_id = $1 AND p.deleted_at IS NULL
+           ORDER BY s.created_at DESC LIMIT 40`,
+          userId,
+        )
+        .catch(() => []),
+      this.prisma.client
+        .$queryRawUnsafe<
+          Array<{ id: string; post_id: string; post_title: string; body: string; created_at: Date }>
+        >(
+          `SELECT c.id, c.post_id, COALESCE(p.title, 'Post') AS post_title, c.body, c.created_at
+           FROM xhare_post_comments c
+           LEFT JOIN xhare_posts p ON p.id = c.post_id
+           WHERE c.author_id = $1
+           ORDER BY c.created_at DESC LIMIT 40`,
+          userId,
+        )
+        .catch(() => []),
+      this.prisma.client
+        .$queryRawUnsafe<
+          Array<{ id: string; title: string; artist_name: string; cover_url: string | null; genre: string; liked_at: Date }>
+        >(
+          `SELECT t.id, t.title, t.artist_name, t.cover_url, t.genre, l.created_at AS liked_at
+           FROM xhare_music_likes l
+           JOIN xhare_music_tracks t ON t.id = l.track_id
+           WHERE l.user_id = $1
+           ORDER BY l.created_at DESC LIMIT 40`,
+          userId,
+        )
+        .catch(() => []),
+      this.prisma.client
+        .$queryRawUnsafe<
+          Array<{ id: string; game_id: string; score: number; won: boolean; mode: string; team: string | null; created_at: Date }>
+        >(
+          `SELECT id, game_id, score, won, mode, team, created_at
+           FROM xhare_game_scores
+           WHERE user_id = $1 OR LOWER(username) = LOWER($2)
+           ORDER BY created_at DESC LIMIT 50`,
+          userId,
+          user.username,
+        )
+        .catch(() => []),
+    ]);
+
+    const formatVideo = (v: any) => ({
+      id: v.id,
+      title: v.title || v.caption || "Untitled Video",
+      thumbUrl: v.thumbKey || "",
+      hlsUrl: v.hlsKey || "",
+      durationMs: Number(v.durationMs) || 0,
+      kind: v.kind || "SHORT",
+      viewCount: Number(v.stats?.viewCount) || 0,
+      likeCount: Number(v.stats?.likeCount) || 0,
+      commentCount: Number(v.stats?.commentCount) || 0,
+      author: v.author
+        ? {
+            id: v.author.id,
+            username: v.author.username,
+            displayName: v.author.displayName,
+            avatarUrl: v.author.avatarKey || "",
+            verified: Boolean(v.author.isVerified),
+          }
+        : null,
+      createdAt: v.createdAt,
+    });
+
+    const watchHistory = watchHistoryRows
+      .filter((r) => Boolean(r.video))
+      .map((r) => ({
+        id: r.id,
+        videoId: r.videoId,
+        watchedAt: r.watchedAt,
+        watchDurationMs: r.watchDurationMs,
+        progress: r.progress,
+        completed: r.completed,
+        video: formatVideo(r.video),
+      }));
+
+    const reports = reportRows.map((r) => ({
+      id: r.id,
+      targetType: r.targetType,
+      targetId: r.targetId,
+      category: r.category,
+      reason: r.reason,
+      details: r.details,
+      status: r.status,
+      priority: r.priority,
+      createdAt: r.createdAt,
+      updatedAt: r.updatedAt,
+    }));
+
+    const likedVideos = likedVideoRows
+      .filter((r) => Boolean(r.video))
+      .map((r) => ({ likedAt: r.createdAt, video: formatVideo(r.video) }));
+
+    const savedVideos = savedVideoRows
+      .filter((r) => Boolean(r.video))
+      .map((r) => ({ savedAt: r.createdAt, video: formatVideo(r.video) }));
+
+    const comments = [
+      ...commentRows.map((c) => ({
+        id: c.id,
+        kind: "VIDEO" as const,
+        targetId: c.videoId,
+        targetTitle: c.video?.title || c.video?.caption || "Video",
+        body: c.body,
+        createdAt: c.createdAt,
+      })),
+      ...postCommentRows.map((c) => ({
+        id: c.id,
+        kind: "POST" as const,
+        targetId: c.post_id,
+        targetTitle: c.post_title,
+        body: c.body,
+        createdAt: c.created_at,
+      })),
+    ].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
+    const blockedUsers = blockRows.map((b) => ({
+      id: b.blocked.id,
+      username: b.blocked.username,
+      displayName: b.blocked.displayName,
+      avatarUrl: b.blocked.avatarKey || "",
+      reason: b.reason,
+      blockedAt: b.createdAt,
+    }));
+
+    return {
+      user,
+      watchHistory,
+      reports,
+      likedVideos,
+      likedPosts: likedPostsRows.map((p) => ({
+        id: p.id,
+        title: p.title,
+        category: p.category,
+        coverUrl: p.cover_url || "",
+        authorUsername: p.author_username,
+        likedAt: p.liked_at,
+      })),
+      likedSongs: likedMusicRows.map((m) => ({
+        id: m.id,
+        title: m.title,
+        artistName: m.artist_name,
+        coverUrl: m.cover_url || "",
+        genre: m.genre,
+        likedAt: m.liked_at,
+      })),
+      savedVideos,
+      savedPosts: savedPostsRows.map((p) => ({
+        id: p.id,
+        title: p.title,
+        category: p.category,
+        coverUrl: p.cover_url || "",
+        authorUsername: p.author_username,
+        savedAt: p.saved_at,
+      })),
+      comments,
+      gameRecords: gameScoreRows.map((g) => ({
+        id: g.id,
+        gameId: g.game_id,
+        score: Number(g.score) || 0,
+        won: Boolean(g.won),
+        mode: g.mode,
+        team: g.team,
+        playedAt: g.created_at,
+      })),
+      blockedUsers,
+      sessions: sessionRows,
+      stats: {
+        totalWatched: watchHistory.length,
+        totalReports: reports.length,
+        totalLiked: likedVideos.length + likedPostsRows.length + likedMusicRows.length,
+        totalSaved: savedVideos.length + savedPostsRows.length,
+        totalComments: comments.length,
+        totalGames: gameScoreRows.length,
+        totalBlocked: blockedUsers.length,
+        totalSessions: sessionRows.length,
+      },
+    };
   }
 
   async deleteAccount(userId: string, reason?: string) {

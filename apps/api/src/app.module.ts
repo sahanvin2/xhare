@@ -38,6 +38,8 @@ import { MediaModule } from "./media/media.module";
 import { TranslateModule } from "./translate/translate.module";
 import { SocialModule } from "./social/social.module";
 import { DiscoveryModule } from "./discovery/discovery.module";
+import { GamesModule } from "./games/games.module";
+import { MusicModule } from "./music/music.module";
 import { JwtAuthGuard } from "./common/guards/jwt-auth.guard";
 import { RolesGuard } from "./common/guards/roles.guard";
 import { PermissionsGuard } from "./common/guards/permissions.guard";
@@ -89,6 +91,8 @@ import { RedisRateLimiter } from "./common/rate-limit/redis-rate-limiter";
     TranslateModule,
     SocialModule,
     DiscoveryModule,
+    GamesModule,
+    MusicModule,
   ],
   providers: [
     RedisRateLimiter,

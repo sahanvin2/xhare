@@ -38,9 +38,20 @@ export async function GET(req: NextRequest) {
       return NextResponse.redirect(`${origin}/login?error=google_exchange_failed`);
     }
 
-    const res = NextResponse.redirect(`${origin}/auth/callback`);
+    const oauthNext = req.cookies.get('xhare_oauth_next')?.value || '';
+    const isMobileWeb = oauthNext === '/mobile/' || oauthNext === 'mobile';
+    const isNativeApp = oauthNext === 'app';
+
+    const targetRedirect = isMobileWeb
+      ? `${origin}/mobile/?oauth_token=${encodeURIComponent(payload.accessToken ?? '')}&oauth_refresh=${encodeURIComponent(payload.refreshToken ?? '')}`
+      : isNativeApp
+        ? `xhare://auth/callback?accessToken=${encodeURIComponent(payload.accessToken ?? '')}&refreshToken=${encodeURIComponent(payload.refreshToken ?? '')}`
+        : `${origin}/auth/callback`;
+
+    const res = NextResponse.redirect(targetRedirect);
     res.cookies.delete('xhare_oauth_state');
     res.cookies.delete('xhare_oauth_redirect_uri');
+    res.cookies.delete('xhare_oauth_next');
 
     if (payload.accessToken) {
       res.cookies.set('access_token', payload.accessToken, {

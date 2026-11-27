@@ -1,0 +1,529 @@
+{
+  "screens": [
+    {
+      "name": "home",
+      "text": "",
+      "nodes": [
+        {
+          "role": "button",
+          "label": "Enable accessibility",
+          "text": "",
+          "x": -1,
+          "y": -1,
+          "w": 1,
+          "h": 1
+        }
+      ],
+      "screenshot": "mobile-deep-home.png",
+      "errors": [],
+      "bad": []
+    },
+    {
+      "name": "settings-entry-not-found",
+      "text": "",
+      "nodes": [
+        {
+          "role": "button",
+          "label": "Enable accessibility",
+          "text": "",
+          "x": -1,
+          "y": -1,
+          "w": 1,
+          "h": 1
+        }
+      ],
+      "screenshot": "mobile-deep-settings-entry-not-found.png",
+      "errors": [],
+      "bad": []
+    },
+    {
+      "name": "studio",
+      "text": "Creator Studio\nUpload\nExport CSV\n0\n0\n0\n0\nViews (28d)\nLikes\nFollowers\nCoins",
+      "nodes": [
+        {
+          "role": "button",
+          "label": null,
+          "text": "",
+          "x": 8,
+          "y": 8,
+          "w": 40,
+          "h": 40
+        },
+        {
+          "role": "button",
+          "label": null,
+          "text": "Upload",
+          "x": 296,
+          "y": 12,
+          "w": 84,
+          "h": 32
+        },
+        {
+          "role": "group",
+          "label": null,
+          "text": "",
+          "x": 0,
+          "y": 56,
+          "w": 390,
+          "h": 48
+        },
+        {
+          "role": "tablist",
+          "label": null,
+          "text": "",
+          "x": 0,
+          "y": 56,
+          "w": 390,
+          "h": 48
+        },
+        {
+          "role": "tab",
+          "label": "Videos (0)",
+          "text": "",
+          "x": 0,
+          "y": 56,
+          "w": 97,
+          "h": 48
+        },
+        {
+          "role": "tab",
+          "label": "Scheduled (0)",
+          "text": "",
+          "x": 97,
+          "y": 56,
+          "w": 119,
+          "h": 48
+        },
+        {
+          "role": "tab",
+          "label": "Posts (10)",
+          "text": "",
+          "x": 216,
+          "y": 56,
+          "w": 98,
+          "h": 48
+        },
+        {
+          "role": "tab",
+          "label": "Music (0)",
+          "text": "",
+          "x": 314,
+          "y": 56,
+          "w": 76,
+          "h": 48
+        },
+        {
+          "role": "checkbox",
+          "label": "7d",
+          "text": "",
+          "x": 12,
+          "y": 115,
+          "w": 47,
+          "h": 30
+        },
+        {
+          "role": "checkbox",
+          "label": "28d",
+          "text": "",
+          "x": 65,
+          "y": 115,
+          "w": 70,
+          "h": 30
+        },
+        {
+          "role": "checkbox",
+          "label": "90d",
+          "text": "",
+          "x": 141,
+          "y": 115,
+          "w": 54,
+          "h": 30
+        },
+        {
+          "role": "button",
+          "label": null,
+          "text": "Export CSV",
+          "x": 258,
+          "y": 114,
+          "w": 120,
+          "h": 32
+        },
+        {
+          "role": "tabpanel",
+          "label": "No videos uploaded yet.",
+          "text": "",
+          "x": 0,
+          "y": 221,
+          "w": 390,
+          "h": 623
+        }
+      ],
+      "screenshot": "mobile-deep-studio.png",
+      "errors": [],
+      "bad": []
+    },
+    {
+      "name": "studio-schedule",
+      "text": "Creator Studio\nUpload\nExport CSV\n0\n0\n0\n0\nViews (28d)\nLikes\nFollowers\nCoins",
+      "nodes": [
+        {
+          "role": "button",
+          "label": null,
+          "text": "",
+          "x": 8,
+          "y": 8,
+          "w": 40,
+          "h": 40
+        },
+        {
+          "role": "button",
+          "label": null,
+          "text": "Upload",
+          "x": 296,
+          "y": 12,
+          "w": 84,
+          "h": 32
+        },
+        {
+          "role": "group",
+          "label": null,
+          "text": "",
+          "x": 0,
+          "y": 56,
+          "w": 390,
+          "h": 48
+        },
+        {
+          "role": "tablist",
+          "label": null,
+          "text": "",
+          "x": 0,
+          "y": 56,
+          "w": 390,
+          "h": 48
+        },
+        {
+          "role": "tab",
+          "label": "Videos (0)",
+          "text": "",
+          "x": 0,
+          "y": 56,
+          "w": 97,
+          "h": 48
+        },
+        {
+          "role": "tab",
+          "label": "Scheduled (0)",
+          "text": "",
+          "x": 97,
+          "y": 56,
+          "w": 119,
+          "h": 48
+        },
+        {
+          "role": "tab",
+          "label": "Posts (10)",
+          "text": "",
+          "x": 216,
+          "y": 56,
+          "w": 98,
+          "h": 48
+        },
+        {
+          "role": "tab",
+          "label": "Music (0)",
+          "text": "",
+          "x": 314,
+          "y": 56,
+          "w": 76,
+          "h": 48
+        },
+        {
+          "role": "checkbox",
+          "label": "7d",
+          "text": "",
+          "x": 12,
+          "y": 115,
+          "w": 47,
+          "h": 30
+        },
+        {
+          "role": "checkbox",
+          "label": "28d",
+          "text": "",
+          "x": 65,
+          "y": 115,
+          "w": 70,
+          "h": 30
+        },
+        {
+          "role": "checkbox",
+          "label": "90d",
+          "text": "",
+          "x": 141,
+          "y": 115,
+          "w": 54,
+          "h": 30
+        },
+        {
+          "role": "button",
+          "label": null,
+          "text": "Export CSV",
+          "x": 258,
+          "y": 114,
+          "w": 120,
+          "h": 32
+        },
+        {
+          "role": "tabpanel",
+          "label": "No scheduled videos. Use Upload -> Schedule to queue releases!",
+          "text": "",
+          "x": 0,
+          "y": 221,
+          "w": 390,
+          "h": 623
+        }
+      ],
+      "screenshot": "mobile-deep-studio-schedule.png",
+      "errors": [],
+      "bad": []
+    },
+    {
+      "name": "studio-music",
+      "text": "Creator Studio\nUpload\nExport CSV\n0\n0\n0\n0\nViews (28d)\nLikes\nFollowers\nCoins\n0 Streams 0.0 Listen Min 0% Completion 0 Likes/Shares\n14-Day Free Streaming Trend\nMusic Hub\nNo songs uploaded yet. Open XHARE Music to upload free tracks and view live streaming analytics here!",
+      "nodes": [
+        {
+          "role": "button",
+          "label": null,
+          "text": "",
+          "x": 8,
+          "y": 8,
+          "w": 40,
+          "h": 40
+        },
+        {
+          "role": "button",
+          "label": null,
+          "text": "Upload",
+          "x": 296,
+          "y": 12,
+          "w": 84,
+          "h": 32
+        },
+        {
+          "role": "group",
+          "label": null,
+          "text": "",
+          "x": 0,
+          "y": 56,
+          "w": 390,
+          "h": 48
+        },
+        {
+          "role": "tablist",
+          "label": null,
+          "text": "",
+          "x": 0,
+          "y": 56,
+          "w": 390,
+          "h": 48
+        },
+        {
+          "role": "tab",
+          "label": "Videos (0)",
+          "text": "",
+          "x": 0,
+          "y": 56,
+          "w": 81,
+          "h": 48
+        },
+        {
+          "role": "tab",
+          "label": "Scheduled (0)",
+          "text": "",
+          "x": 81,
+          "y": 56,
+          "w": 119,
+          "h": 48
+        },
+        {
+          "role": "tab",
+          "label": "Posts (10)",
+          "text": "",
+          "x": 201,
+          "y": 56,
+          "w": 98,
+          "h": 48
+        },
+        {
+          "role": "tab",
+          "label": "Music (0)",
+          "text": "",
+          "x": 298,
+          "y": 56,
+          "w": 92,
+          "h": 48
+        },
+        {
+          "role": "checkbox",
+          "label": "7d",
+          "text": "",
+          "x": 12,
+          "y": 115,
+          "w": 47,
+          "h": 30
+        },
+        {
+          "role": "checkbox",
+          "label": "28d",
+          "text": "",
+          "x": 65,
+          "y": 115,
+          "w": 70,
+          "h": 30
+        },
+        {
+          "role": "checkbox",
+          "label": "90d",
+          "text": "",
+          "x": 141,
+          "y": 115,
+          "w": 54,
+          "h": 30
+        },
+        {
+          "role": "button",
+          "label": null,
+          "text": "Export CSV",
+          "x": 258,
+          "y": 114,
+          "w": 120,
+          "h": 32
+        },
+        {
+          "role": "tabpanel",
+          "label": null,
+          "text": "0\nStreams\n0.0\nListen Min\n0%\nCompletion\n0\nLikes/Shares14-Day Free Streaming TrendMusic HubNo songs uploaded yet. Open XHARE Music to upload free tracks and view live streaming analy",
+          "x": 0,
+          "y": 221,
+          "w": 390,
+          "h": 623
+        },
+        {
+          "role": "group",
+          "label": null,
+          "text": "0\nStreams\n0.0\nListen Min\n0%\nCompletion\n0\nLikes/Shares14-Day Free Streaming TrendMusic HubNo songs uploaded yet. Open XHARE Music to upload free tracks and view live streaming analy",
+          "x": 0,
+          "y": 221,
+          "w": 390,
+          "h": 623
+        },
+        {
+          "role": "group",
+          "label": "Your Published Songs",
+          "text": "Music Hub",
+          "x": 12,
+          "y": 449,
+          "w": 366,
+          "h": 21
+        },
+        {
+          "role": "button",
+          "label": null,
+          "text": "Music Hub",
+          "x": 277,
+          "y": 452,
+          "w": 101,
+          "h": 16
+        }
+      ],
+      "screenshot": "mobile-deep-studio-music.png",
+      "errors": [],
+      "bad": []
+    },
+    {
+      "name": "wallet",
+      "text": "Wallet & Coins\nRecharge Coins\nWithdraw\nRECENT TRANSACTIONS\nNo wallet transactions yet.",
+      "nodes": [
+        {
+          "role": "button",
+          "label": null,
+          "text": "",
+          "x": 8,
+          "y": 8,
+          "w": 40,
+          "h": 40
+        },
+        {
+          "role": "group",
+          "label": null,
+          "text": "Recharge CoinsWithdrawRECENT TRANSACTIONSNo wallet transactions yet.",
+          "x": 0,
+          "y": 56,
+          "w": 390,
+          "h": 788
+        },
+        {
+          "role": "group",
+          "label": "XHARE COIN BALANCE\n0 Coins\nCreator Earned: 0 Coins · Withdrawable: 0",
+          "text": "Recharge CoinsWithdraw",
+          "x": 16,
+          "y": 72,
+          "w": 358,
+          "h": 179
+        },
+        {
+          "role": "button",
+          "label": null,
+          "text": "Recharge Coins",
+          "x": 57,
+          "y": 198,
+          "w": 151,
+          "h": 32
+        },
+        {
+          "role": "button",
+          "label": null,
+          "text": "Withdraw",
+          "x": 218,
+          "y": 198,
+          "w": 115,
+          "h": 32
+        }
+      ],
+      "screenshot": "mobile-deep-wallet.png",
+      "errors": [],
+      "bad": []
+    },
+    {
+      "name": "admin-entry-not-found",
+      "text": "",
+      "nodes": [
+        {
+          "role": "button",
+          "label": "Enable accessibility",
+          "text": "",
+          "x": -1,
+          "y": -1,
+          "w": 1,
+          "h": 1
+        }
+      ],
+      "screenshot": "mobile-deep-admin-entry-not-found.png",
+      "errors": [
+        "Failed to load resource: net::ERR_QUIC_PROTOCOL_ERROR.QUIC_TOO_MANY_RTOS",
+        "Failed to load resource: net::ERR_QUIC_PROTOCOL_ERROR.QUIC_TOO_MANY_RTOS",
+        "Failed to load resource: net::ERR_QUIC_PROTOCOL_ERROR.QUIC_TOO_MANY_RTOS",
+        "Failed to load resource: net::ERR_NAME_NOT_RESOLVED",
+        "Failed to load resource: net::ERR_NAME_NOT_RESOLVED",
+        "Failed to load resource: net::ERR_NAME_NOT_RESOLVED",
+        "Failed to load resource: net::ERR_NAME_NOT_RESOLVED",
+        "Failed to load resource: net::ERR_NAME_NOT_RESOLVED",
+        "Failed to load resource: net::ERR_NAME_NOT_RESOLVED",
+        "Failed to load resource: net::ERR_NAME_NOT_RESOLVED"
+      ],
+      "bad": []
+    }
+  ],
+  "blocked_writes": []
+}

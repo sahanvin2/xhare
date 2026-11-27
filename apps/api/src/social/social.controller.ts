@@ -1,4 +1,5 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Ip, Param, Patch, Post, Query, Req } from "@nestjs/common";
+import type { Request } from "express";
 import { ApiTags } from "@nestjs/swagger";
 import { CurrentUser } from "../common/decorators/current-user.decorator";
 import { Public } from "../common/decorators/public.decorator";
@@ -135,8 +136,15 @@ export class SocialController {
   recordAttachmentDownload(
     @Param("id") id: string,
     @Param("attachmentId") attachmentId: string,
+    @CurrentUser("id") userId: string | undefined,
+    @Ip() ip: string,
+    @Req() req: Request,
   ) {
-    return this.social.recordAttachmentDownload(id, attachmentId);
+    return this.social.recordAttachmentDownload(id, attachmentId, {
+      userId,
+      ip,
+      userAgent: req.get("user-agent"),
+    });
   }
 
   @Get("posts/:id/comments")

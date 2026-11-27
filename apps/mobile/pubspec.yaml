@@ -70,17 +70,18 @@ flutter:
   assets:
     - assets/images/
     - assets/icons/
+    - assets/logos/
 
   fonts:
     - family: FlaticonRR
       fonts:
-        - asset: assets/fonts/uicons_regular_rounded.ttf
+        - asset: assets/fonts/uicons_rr_v3.ttf
     - family: FlaticonSR
       fonts:
-        - asset: assets/fonts/uicons_solid_rounded.ttf
+        - asset: assets/fonts/uicons_sr_v3.ttf
     - family: FlaticonBrands
       fonts:
-        - asset: assets/fonts/uicons_brands.ttf
+        - asset: assets/fonts/uicons_brands_v3.ttf
 
   # To add assets to your application, add an assets section, like this:
   # assets:

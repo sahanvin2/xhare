@@ -475,18 +475,18 @@ export function WatchView({ id }: WatchViewProps) {
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar sm:gap-2">
               <button
                 type="button"
                 onClick={toggleLike}
                 className={cn(
-                  'inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-all',
+                  'inline-flex h-8 shrink-0 items-center gap-1 rounded-full border px-2.5 text-[11.5px] font-semibold transition-all sm:h-9 sm:gap-1.5 sm:px-3.5 sm:text-xs',
                   liked
                     ? 'border-primary/40 bg-primary/15 text-primary'
                     : 'border-line bg-surface-1 text-fg hover:bg-surface-2',
                 )}
               >
-                <Icon name="heart" solid={liked} size="sm" />
+                <Icon name="heart" solid={liked} size={13} />
                 <span className="tabular-nums">{formatCount(totalLikes)}</span>
               </button>
 
@@ -494,79 +494,53 @@ export function WatchView({ id }: WatchViewProps) {
                 type="button"
                 onClick={toggleSave}
                 className={cn(
-                  'inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-all',
+                  'inline-flex h-8 shrink-0 items-center gap-1 rounded-full border px-2.5 text-[11.5px] font-semibold transition-all sm:h-9 sm:gap-1.5 sm:px-3.5 sm:text-xs',
                   saved
                     ? 'border-accent/40 bg-accent/15 text-accent'
                     : 'border-line bg-surface-1 text-fg hover:bg-surface-2',
                 )}
               >
-                <Icon name="save" solid={saved} size="sm" />
+                <Icon name="save" solid={saved} size={13} />
                 {saved ? 'Saved' : 'Save'}
               </button>
 
               {!isOwner && (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  leftIcon="gift"
-                  className="rounded-full"
+                <button
+                  type="button"
                   onClick={() => setGiftOpen(true)}
+                  className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-line bg-surface-1 px-2.5 text-[11.5px] font-semibold text-fg transition-all hover:bg-surface-2 sm:h-9 sm:gap-1.5 sm:px-3.5 sm:text-xs"
                 >
+                  <Icon name="gift" size={13} />
                   Gift
-                </Button>
+                </button>
               )}
 
-              <Button
-                size="sm"
-                variant="secondary"
-                leftIcon="share"
-                className="rounded-full"
+              <button
+                type="button"
                 onClick={() => setShareVideo(video.id)}
+                className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-line bg-surface-1 px-2.5 text-[11.5px] font-semibold text-fg transition-all hover:bg-surface-2 sm:h-9 sm:gap-1.5 sm:px-3.5 sm:text-xs"
               >
+                <Icon name="share" size={13} />
                 Share
-              </Button>
+              </button>
 
-              {canPlay && video.allowDownload !== false && (
-                <Link href={`/download/${encodeURIComponent(video.id)}`}>
-                  <Button size="sm" variant="secondary" leftIcon="download" className="rounded-full">
-                    Download
-                  </Button>
-                </Link>
-              )}
-
-              {isOwner ? (
+              {isOwner && (
                 <>
                   <Button
                     size="sm"
                     variant="primary"
                     leftIcon="edit"
-                    className="rounded-full"
+                    className="h-8 shrink-0 rounded-full px-3 text-xs sm:h-9"
                     onClick={() => setEditOpen(true)}
                   >
                     Edit
                   </Button>
                   <Link href={`/studio?video=${encodeURIComponent(video.id)}`}>
-                    <Button size="sm" variant="secondary" leftIcon="analytics" className="rounded-full">
+                    <Button size="sm" variant="secondary" leftIcon="analytics" className="h-8 shrink-0 rounded-full px-3 text-xs sm:h-9">
                       Analytics
                     </Button>
                   </Link>
                 </>
-              ) : (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  leftIcon="flag"
-                  className="rounded-full"
-                  onClick={() =>
-                    setReportTarget({
-                      type: 'video',
-                      id: video.id,
-                      label: video.title || 'this video',
-                    })
-                  }
-                >
-                  Report
-                </Button>
               )}
             </div>
           </div>

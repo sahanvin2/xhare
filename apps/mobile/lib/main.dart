@@ -5,6 +5,9 @@ import 'state/app_state.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  // Keep decoded WebP thumbnails hot in memory for instant scroll-back without re-fetching.
+  PaintingBinding.instance.imageCache.maximumSize = 350;
+  PaintingBinding.instance.imageCache.maximumSizeBytes = 128 << 20;
   runApp(const XhareMobileApp());
 }
 

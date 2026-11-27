@@ -9,6 +9,7 @@ import {
 import { ConfigService } from "@nestjs/config";
 import { JwtService } from "@nestjs/jwt";
 import * as argon2 from "argon2";
+import * as bcrypt from "bcryptjs";
 import { createHash, randomBytes, randomInt, randomUUID } from "crypto";
 import type Redis from "ioredis";
 import {
@@ -177,7 +178,25 @@ export class AuthService {
       throw new UnauthorizedException("Invalid credentials.");
     }
 
-    const valid = await argon2.verify(user.passwordHash, input.password);
+    let valid = false;
+    const isLegacyBcrypt =
+      user.passwordHash.startsWith("$2a$") ||
+      user.passwordHash.startsWith("$2b$") ||
+      user.passwordHash.startsWith("$2y$");
+    if (isLegacyBcrypt) {
+      valid = await bcrypt.compare(input.password, user.passwordHash);
+      if (valid) {
+        // Transparently upgrade migrated xhare.cc bcrypt hash to Argon2id on first sign-in
+        const upgraded = await argon2.hash(input.password, { type: argon2.argon2id }).catch(() => null);
+        if (upgraded) {
+          await this.prisma.client.user
+            .update({ where: { id: user.id }, data: { passwordHash: upgraded } })
+            .catch(() => {});
+        }
+      }
+    } else {
+      valid = await argon2.verify(user.passwordHash, input.password).catch(() => false);
+    }
     if (!valid) throw new UnauthorizedException("Invalid credentials.");
 
     if (user.isSuspended) throw new ForbiddenException("Account suspended.");

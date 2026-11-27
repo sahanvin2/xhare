@@ -540,12 +540,7 @@ interface UIState {
 const NOTIFS_READ_KEY = 'xhare-notifications-read';
 
 function getInitialHasUnreadNotifications(): boolean {
-  if (typeof window === 'undefined') return true;
-  try {
-    return localStorage.getItem(NOTIFS_READ_KEY) !== 'true';
-  } catch {
-    return true;
-  }
+  return false;
 }
 
 export const useUI = create<UIState>()((set) => ({
