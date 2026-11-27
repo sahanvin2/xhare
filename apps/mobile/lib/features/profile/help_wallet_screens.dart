@@ -1,5 +1,4 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../../core/theme/xhare_icons.dart';
 import '../../core/theme/xhare_theme.dart';
 import '../../models/xhare_models.dart';
@@ -18,8 +17,8 @@ class _WalletScreenState extends State<WalletScreen> {
   final _repo = XhareRepository.instance;
   XhareWallet? _wallet;
   List<Map<String, dynamic>> _ledger = [];
+  List<Map<String, dynamic>> _packs = [];
   List<Map<String, dynamic>> _payouts = [];
-  Map<String, dynamic> _payoutPolicy = {};
   bool _loading = true;
 
   @override
@@ -35,14 +34,14 @@ class _WalletScreenState extends State<WalletScreen> {
         _repo.fetchWallet(),
         _repo.fetchWalletLedger().catchError((_) => <Map<String, dynamic>>[]),
         _repo.fetchPayouts().catchError((_) => <Map<String, dynamic>>[]),
-        _repo.fetchPayoutPolicy().catchError((_) => <String, dynamic>{}),
+        _repo.fetchWalletPacks().catchError((_) => <Map<String, dynamic>>[]),
       ]);
       if (mounted) {
         setState(() {
           _wallet = results[0] as XhareWallet;
           _ledger = results[1] as List<Map<String, dynamic>>;
           _payouts = results[2] as List<Map<String, dynamic>>;
-          _payoutPolicy = results[3] as Map<String, dynamic>;
+          _packs = results[3] as List<Map<String, dynamic>>;
           _loading = false;
         });
       }
@@ -51,134 +50,242 @@ class _WalletScreenState extends State<WalletScreen> {
     }
   }
 
-  void _showPayoutRequestSheet() {
-    final coinsCtrl = TextEditingController(text: '${_wallet?.withdrawableEarnedCoins ?? 0}');
-    final bankCtrl = TextEditingController();
-    final acctCtrl = TextEditingController();
-    final nameCtrl = TextEditingController();
-    bool submitting = false;
-    final minCoins = (_payoutPolicy['minCoins'] as num?)?.toInt() ?? 500;
-
-    showModalBottomSheet<void>(
+  void _showPurchaseUnavailableDialog() {
+    showDialog<void>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: const Color(0xFF121218),
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheetState) {
-          final bottom = MediaQuery.of(ctx).viewInsets.bottom;
-          return Padding(
-            padding: EdgeInsets.fromLTRB(18, 16, 18, 24 + bottom),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Text('Request Creator Payout', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
-                  const SizedBox(height: 4),
-                  Text('Minimum withdrawable: $minCoins Coins · Bank Transfer (LKR)',
-                      style: const TextStyle(fontSize: 12, color: XhareColors.darkTextMuted)),
-                  const SizedBox(height: 12),
-                  TextField(controller: coinsCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Coins to Withdraw *', isDense: true)),
-                  const SizedBox(height: 8),
-                  TextField(controller: bankCtrl, decoration: const InputDecoration(labelText: 'Bank Name (e.g. Commercial Bank) *', isDense: true)),
-                  const SizedBox(height: 8),
-                  TextField(controller: acctCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Account Number *', isDense: true)),
-                  const SizedBox(height: 8),
-                  TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Account Holder Name *', isDense: true)),
-                  const SizedBox(height: 14),
-                  FilledButton(
-                    style: FilledButton.styleFrom(backgroundColor: XhareColors.accent, foregroundColor: Colors.black, padding: const EdgeInsets.symmetric(vertical: 12)),
-                    onPressed: submitting
-                        ? null
-                        : () async {
-                            final coins = int.tryParse(coinsCtrl.text.trim()) ?? 0;
-                            if (coins < minCoins || bankCtrl.text.trim().isEmpty || acctCtrl.text.trim().isEmpty || nameCtrl.text.trim().isEmpty) {
-                              showXhareToast(context, 'Enter valid payout details (min $minCoins coins).', isError: true);
-                              return;
-                            }
-                            setSheetState(() => submitting = true);
-                            try {
-                              await _repo.requestPayout(
-                                coins: coins,
-                                bankName: bankCtrl.text.trim(),
-                                accountNumber: acctCtrl.text.trim(),
-                                accountName: nameCtrl.text.trim(),
-                              );
-                              if (ctx.mounted) Navigator.of(ctx).pop();
-                              if (mounted) {
-                                showXhareToast(context, 'Payout request submitted!');
-                                _load();
-                              }
-                            } catch (e) {
-                              if (mounted) showXhareToast(context, e.toString(), isError: true);
-                            } finally {
-                              if (ctx.mounted) setSheetState(() => submitting = false);
-                            }
-                          },
-                    child: Text(submitting ? 'Submitting...' : 'Submit Payout Request', style: const TextStyle(fontWeight: FontWeight.w900)),
-                  ),
-                ],
-              ),
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF121218),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(22),
+          side: const BorderSide(color: XhareColors.darkBorder),
+        ),
+        icon: Container(
+          width: 54,
+          height: 54,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: const LinearGradient(
+              colors: [Color(0x33FFB020), Color(0x1125F4EE)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
             ),
-          );
-        },
+            border: Border.all(color: XhareColors.darkBorder),
+          ),
+          child: const Icon(XhareIcons.wallet, color: XhareColors.warning, size: 24),
+        ),
+        title: const Text(
+          'Coming soon',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
+        ),
+        content: const Text(
+          'Coin purchases are not available yet \u2014 PayHere checkout is coming soon.',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 13.5, height: 1.5, color: XhareColors.darkTextMuted),
+        ),
+        actionsAlignment: MainAxisAlignment.center,
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            style: FilledButton.styleFrom(
+              backgroundColor: XhareColors.primary,
+              foregroundColor: Colors.white,
+              shape: const StadiumBorder(),
+              padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 10),
+            ),
+            child: const Text('OK', style: TextStyle(fontWeight: FontWeight.w900)),
+          ),
+        ],
       ),
     );
   }
 
-  void _showRechargePacksSheet() {
-    const packs = [
-      (100, 'LKR 350', 'Starter Pack'),
-      (500, 'LKR 1,650', 'Popular'),
-      (1200, 'LKR 3,800', 'Creator Supporter'),
-      (3500, 'LKR 10,500', 'VIP Bundle'),
-    ];
-    showModalBottomSheet<void>(
+  void _showPayoutUnavailableDialog() {
+    showDialog<void>(
       context: context,
-      backgroundColor: const Color(0xFF121218),
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.fromLTRB(18, 16, 18, 28),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Row(
-              children: [
-                Icon(XhareIcons.wallet, color: XhareColors.warning, size: 18),
-                SizedBox(width: 8),
-                Text('Select Coin Pack (PayHere)', style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w900)),
-              ],
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF121218),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(22),
+          side: const BorderSide(color: XhareColors.darkBorder),
+        ),
+        icon: Container(
+          width: 54,
+          height: 54,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: const LinearGradient(
+              colors: [Color(0x3325F4EE), Color(0x11FF2C55)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
             ),
-            const SizedBox(height: 6),
-            const Text('VISA, Mastercard & LankaQR secure checkout.', style: TextStyle(fontSize: 12, color: XhareColors.darkTextMuted)),
-            const SizedBox(height: 12),
-            ...packs.map((p) => Container(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF191922),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+            border: Border.all(color: XhareColors.darkBorder),
+          ),
+          child: const Icon(XhareIcons.paperPlane, color: XhareColors.accent, size: 22),
+        ),
+        title: const Text(
+          'Creator payouts are coming soon',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
+        ),
+        content: const Text(
+          'Creator payouts are not available yet. We are finalizing the payout provider \u2014 your earned coins stay safe in your wallet.',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 13.5, height: 1.5, color: XhareColors.darkTextMuted),
+        ),
+        actionsAlignment: MainAxisAlignment.center,
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            style: FilledButton.styleFrom(
+              backgroundColor: XhareColors.accent,
+              foregroundColor: Colors.black,
+              shape: const StadiumBorder(),
+              padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 10),
+            ),
+            child: const Text('OK', style: TextStyle(fontWeight: FontWeight.w900)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCoinPacksPreview() {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFF16121C), Color(0xFF10161A)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: XhareColors.darkBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(XhareIcons.wallet, size: 16, color: XhareColors.warning),
+              const SizedBox(width: 8),
+              const Text('COIN PACKS',
+                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: XhareColors.darkTextMuted)),
+              const Spacer(),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                decoration: BoxDecoration(
+                  color: XhareColors.warning.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: XhareColors.warning.withValues(alpha: 0.35)),
+                ),
+                child: const Text(
+                  'PREVIEW',
+                  style: TextStyle(fontSize: 9, fontWeight: FontWeight.w900, letterSpacing: 1.1, color: XhareColors.warning),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Checkout is coming soon. Pack prices are previews and cannot be purchased yet.',
+            style: TextStyle(fontSize: 12, height: 1.4, color: XhareColors.darkTextMuted),
+          ),
+          const SizedBox(height: 12),
+          if (_packs.isEmpty)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+              decoration: BoxDecoration(
+                color: XhareColors.darkSurface1,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: XhareColors.darkBorder),
+              ),
+              child: const Row(
+                children: [
+                  Icon(XhareIcons.info, size: 15, color: XhareColors.darkTextMuted),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text('Coin pack previews are unavailable right now.',
+                        style: TextStyle(fontSize: 12, color: XhareColors.darkTextMuted)),
                   ),
-                  child: ListTile(
-                    title: Text('${p.$1} XHARE Coins', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
-                    subtitle: Text(p.$3, style: const TextStyle(fontSize: 11.5, color: XhareColors.accent)),
-                    trailing: FilledButton(
-                      style: FilledButton.styleFrom(backgroundColor: XhareColors.primary, shape: const StadiumBorder()),
-                      onPressed: () {
-                        Navigator.of(ctx).pop();
-                        final uri = Uri.tryParse(xhareWebLink('/wallet?pack=${p.$1}'));
-                        if (uri != null) launchUrl(uri, mode: LaunchMode.externalApplication);
-                      },
-                      child: Text(p.$2, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12)),
-                    ),
-                  ),
-                )),
+                ],
+              ),
+            )
+          else
+            ..._packs.map(_buildCoinPackTile),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCoinPackTile(Map<String, dynamic> pack) {
+    final base = (pack['coins'] as num?)?.toInt() ?? 0;
+    final bonus = (pack['bonusCoins'] as num?)?.toInt() ?? 0;
+    final total = base + bonus;
+    final price = (pack['priceLkr'] as num?)?.toInt() ?? 0;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFF1C1924), Color(0xFF14141C)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: XhareColors.darkBorder),
+      ),
+      child: ListTile(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        onTap: _showPurchaseUnavailableDialog,
+        leading: Container(
+          width: 38,
+          height: 38,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: XhareColors.warning.withValues(alpha: 0.12),
+            border: Border.all(color: XhareColors.warning.withValues(alpha: 0.3)),
+          ),
+          child: const Icon(XhareIcons.sparkles, size: 16, color: XhareColors.warning),
+        ),
+        title: Text(
+          total > 0 ? '${_formatThousands(total)} Coins' : 'Coin Pack',
+          style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14.5),
+        ),
+        subtitle: Padding(
+          padding: const EdgeInsets.only(top: 2),
+          child: Text(
+            bonus > 0
+                ? '${_formatThousands(base)} base + ${_formatThousands(bonus)} bonus'
+                : 'Preview coin pack',
+            style: const TextStyle(fontSize: 11.5, color: XhareColors.accent),
+          ),
+        ),
+        trailing: Column(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Text(
+              price > 0 ? 'LKR ${_formatThousands(price)}' : 'LKR \u2014',
+              style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13.5),
+            ),
+            const SizedBox(height: 2),
+            const Text('Preview only', style: TextStyle(fontSize: 9.5, color: XhareColors.darkTextMuted)),
           ],
         ),
       ),
     );
+  }
+
+  String _formatThousands(int value) {
+    final digits = value.abs().toString();
+    final buffer = StringBuffer();
+    for (var i = 0; i < digits.length; i++) {
+      if (i > 0 && (digits.length - i) % 3 == 0) buffer.write(',');
+      buffer.write(digits[i]);
+    }
+    return value < 0 ? '-$buffer' : buffer.toString();
   }
 
   @override
@@ -225,33 +332,40 @@ class _WalletScreenState extends State<WalletScreen> {
                           style: const TextStyle(fontSize: 12.5, color: XhareColors.accent),
                         ),
                         const SizedBox(height: 16),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            FilledButton.icon(
-                              onPressed: _showRechargePacksSheet,
-                              style: FilledButton.styleFrom(
-                                backgroundColor: XhareColors.primary,
-                                shape: const StadiumBorder(),
+                        Center(
+                          child: Wrap(
+                            alignment: WrapAlignment.center,
+                            spacing: 10,
+                            runSpacing: 10,
+                            children: [
+                              FilledButton.icon(
+                                onPressed: _showPurchaseUnavailableDialog,
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: XhareColors.primary,
+                                  shape: const StadiumBorder(),
+                                ),
+                                icon: const Icon(XhareIcons.wallet, size: 15),
+                                label: const Text('Recharge Coins \u00b7 Soon',
+                                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5)),
                               ),
-                              icon: const Icon(XhareIcons.wallet, size: 15),
-                              label: const Text('Recharge Coins', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5)),
-                            ),
-                            const SizedBox(width: 10),
-                            OutlinedButton.icon(
-                              onPressed: _showPayoutRequestSheet,
-                              style: OutlinedButton.styleFrom(
-                                shape: const StadiumBorder(),
-                                side: const BorderSide(color: XhareColors.accent),
+                              OutlinedButton.icon(
+                                onPressed: _showPayoutUnavailableDialog,
+                                style: OutlinedButton.styleFrom(
+                                  shape: const StadiumBorder(),
+                                  side: const BorderSide(color: XhareColors.accent),
+                                ),
+                                icon: const Icon(XhareIcons.paperPlane, size: 14, color: XhareColors.accent),
+                                label: const Text('Withdraw \u00b7 Soon',
+                                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5, color: XhareColors.accent)),
                               ),
-                              icon: const Icon(XhareIcons.paperPlane, size: 14, color: XhareColors.accent),
-                              label: const Text('Withdraw', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5, color: XhareColors.accent)),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ],
                     ),
                   ),
+                  const SizedBox(height: 18),
+                  _buildCoinPacksPreview(),
                   if (_payouts.isNotEmpty) ...[
                     const SizedBox(height: 18),
                     const Text('CREATOR PAYOUTS',
@@ -503,15 +617,15 @@ class _HelpCenterScreenState extends State<HelpCenterScreen> {
       slug: 'coins-payouts',
       title: 'Coins, gifts, and creator payouts',
       category: 'Payments',
-      summary: 'Buy Xhare Coins via PayHere, send gifts to creators (60/40), and request creator payouts.',
+      summary: 'Send gifts with your existing Coin balance (60/40). Coin purchases and creator payouts are coming soon.',
       sections: [
         (
           'Sending gifts & 60/40 split',
-          'Tap Gift on any video or creator profile to send virtual gifts. Creators earn 60% of the coin value and 40% supports platform infrastructure & Bunny CDN streaming.'
+          'Tap Gift on any video or creator profile to send virtual gifts using your existing Xhare Coin balance. Creators earn 60% of the coin value and 40% supports platform infrastructure & Bunny CDN streaming.'
         ),
         (
-          'Recharging & payouts',
-          'Recharge Coins via PayHere (VISA, Mastercard, LankaQR) inside Wallet & Coins, and track earned coins and payout history.'
+          'Recharging & payouts \u2014 coming soon',
+          'Coin purchases and creator payouts are not available yet \u2014 PayHere checkout and the payout provider are coming soon. Your existing Coin balance keeps working for gifts, and wallet activity remains visible in Wallet & Coins.'
         ),
       ],
     ),

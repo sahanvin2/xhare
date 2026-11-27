@@ -10,6 +10,7 @@ import { CommentsPanel } from './CommentsPanel';
 import { CompleteProfileModal } from './CompleteProfileModal';
 import { LeftSidebar } from './LeftSidebar';
 import { MobileBottomBar } from './MobileBottomBar';
+import { SiteFooter } from './SiteFooter';
 import { MusicPlayerBar } from './MusicPlayerBar';
 import { TelemetryTracker } from './TelemetryTracker';
 import { TopBar } from './TopBar';
@@ -223,6 +224,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <LeftSidebar />
       <main className={cn('min-h-[100dvh] pt-[68px] md:pt-0', collapsed ? 'md:pl-[76px]' : 'md:pl-[240px]')}>
         {children}
+        <SiteFooter />
       </main>
       <MobileBottomBar />
       <MusicPlayerBar />

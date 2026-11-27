@@ -41,7 +41,21 @@ export function MobileBottomBar() {
 
   const tabs: TabItem[] = [
     { key: 'home', label: t('nav.home', 'Home'), icon: 'home', href: '/', match: (p) => p === '/' || p.startsWith('/following') || p.startsWith('/friends') },
-    { key: 'discover', label: t('nav.discover', 'Discover'), icon: 'discover', href: '/explore', match: (p) => p.startsWith('/explore') },
+    {
+      key: 'discover',
+      label: t('nav.discover', 'Discover'),
+      icon: 'discover',
+      href: '/explore',
+      match: (p) =>
+        p.startsWith('/explore') ||
+        p.startsWith('/games') ||
+        p.startsWith('/music') ||
+        p.startsWith('/live') ||
+        p.startsWith('/communities') ||
+        p.startsWith('/community') ||
+        p.startsWith('/bazaar') ||
+        p.startsWith('/posts'),
+    },
     {
       key: 'messages',
       label: t('nav.messages', 'Messages'),
@@ -92,6 +106,7 @@ function TabButton({ tab, active }: { tab: TabItem; active: boolean }) {
     <Link
       href={tab.href}
       aria-label={tab.label}
+      aria-current={active ? 'page' : undefined}
       className={cn(
         'flex flex-1 flex-col items-center justify-center gap-1 rounded-xl text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
         active ? 'text-primary' : 'text-muted hover:text-fg',
@@ -111,7 +126,7 @@ function TabButton({ tab, active }: { tab: TabItem; active: boolean }) {
             className={cn('h-6 w-6 ring-1', active ? 'ring-primary' : 'ring-line')}
           />
         ) : (
-          <Icon name={tab.icon} size="lg" />
+          <Icon name={tab.icon} size="lg" filled={active} />
         )}
         {tab.hasUnread && (
           <span className="absolute right-1.5 top-0.5 h-2 w-2 rounded-full bg-primary ring-2 ring-bg" />

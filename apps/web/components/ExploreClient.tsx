@@ -281,13 +281,13 @@ export function ExploreClient() {
           <div className="min-w-0">
             <h1 className="text-2xl font-bold tracking-tight text-fg">Discover Xhare</h1>
             <p className="text-xs text-muted">
-              Play multiplayer games with friends, stream free music, browse communities, movies, articles &amp; rising creators
+              Play multiplayer games with friends, stream free music, watch live rooms, browse communities, movies, articles &amp; rising creators
             </p>
           </div>
         </div>
 
         {/* Clean Borderless 6-Hub Discover Launcher Strip (Big Custom Neon Logo + Larger Bold Name) */}
-        <div className="grid grid-cols-3 gap-4 sm:grid-cols-6">
+        <div className="grid grid-cols-3 gap-4 sm:grid-cols-4 xl:grid-cols-7">
           {[
             { label: 'Games', href: '/games', logo: '/logos/hub_games.webp' },
             { label: 'Music', href: '/music', logo: '/logos/hub_music.webp' },
@@ -295,6 +295,7 @@ export function ExploreClient() {
             { label: 'Videos', href: '/?tab=videos', logo: '/logos/hub_videos.webp' },
             { label: 'Posts', href: '/posts', logo: '/logos/hub_posts.webp' },
             { label: 'Bazaar', href: '/bazaar', logo: '/logos/hub_bazaar.webp' },
+            { label: 'Live', href: '/live', logo: '/logos/hub_videos.webp' },
           ].map((tile) => (
             <Link
               key={tile.label}

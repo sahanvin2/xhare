@@ -10,6 +10,9 @@ import '../posts/post_detail_screen.dart';
 import '../studio/studio_screen.dart';
 import '../videos/video_watch_screen.dart';
 import 'help_wallet_screens.dart';
+import 'content_preferences_screen.dart';
+import 'data_export_screen.dart';
+import 'notification_settings_screen.dart';
 import 'notifications_screen.dart';
 
 /// Complete Native Profile Settings & Personal Activity Hub:
@@ -23,8 +26,9 @@ import 'notifications_screen.dart';
 /// - Native Privacy, Language, Content Preferences, Linked Accounts & Account Deletion
 class SettingsActivityScreen extends StatefulWidget {
   final int initialTab;
+  final int? initialSection;
 
-  const SettingsActivityScreen({super.key, this.initialTab = 0});
+  const SettingsActivityScreen({super.key, this.initialTab = -1, this.initialSection});
 
   @override
   State<SettingsActivityScreen> createState() => _SettingsActivityScreenState();
@@ -37,15 +41,14 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
   bool _loading = true;
   Map<String, dynamic> _activity = {};
   Map<String, dynamic> _privacy = {};
-  Map<String, dynamic> _content = {};
-  Map<String, dynamic> _language = {};
   List<Map<String, dynamic>> _linked = [];
+  String _deleteReason = 'break';
   int _activityFilter = 0; // 0 History, 1 Reports, 2 Liked, 3 Saved, 4 Comments, 5 Games, 6 Blocked
 
   @override
   void initState() {
     super.initState();
-    _tabs = TabController(length: 2, vsync: this, initialIndex: widget.initialTab.clamp(0, 1));
+    _tabs = TabController(length: 9, vsync: this, initialIndex: _resolveInitialTab());
     XhareTelemetryService.instance.trackPage('/mobile/settings');
     _loadAll();
   }
@@ -62,17 +65,13 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
       final results = await Future.wait([
         _repo.fetchMyActivity().catchError((_) => <String, dynamic>{}),
         _repo.fetchPrivacySettings().catchError((_) => <String, dynamic>{}),
-        _repo.fetchContentSettings().catchError((_) => <String, dynamic>{}),
-        _repo.fetchLanguageSettings().catchError((_) => <String, dynamic>{}),
         _repo.fetchLinkedAccounts().catchError((_) => <Map<String, dynamic>>[]),
       ]);
       if (mounted) {
         setState(() {
           _activity = results[0] as Map<String, dynamic>;
           _privacy = results[1] as Map<String, dynamic>;
-          _content = results[2] as Map<String, dynamic>;
-          _language = results[3] as Map<String, dynamic>;
-          _linked = results[4] as List<Map<String, dynamic>>;
+          _linked = results[2] as List<Map<String, dynamic>>;
           _loading = false;
         });
       }
@@ -113,89 +112,6 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
       }
     } catch (_) {
       if (mounted) showXhareToast(context, 'Could not open post', isError: true);
-    }
-  }
-
-  Future<void> _savePrivacy(Map<String, dynamic> patch) async {
-    final next = {..._privacy, ...patch};
-    setState(() => _privacy = next);
-    try {
-      await _repo.updatePrivacySettings(next);
-      if (mounted) showXhareToast(context, 'Privacy setting saved');
-    } catch (e) {
-      if (mounted) showXhareToast(context, e.toString(), isError: true);
-    }
-  }
-
-  Future<void> _saveContent(Map<String, dynamic> patch) async {
-    final next = {..._content, ...patch};
-    setState(() => _content = next);
-    try {
-      await _repo.updateContentSettings(next);
-      if (mounted) showXhareToast(context, 'Preference saved');
-    } catch (e) {
-      if (mounted) showXhareToast(context, e.toString(), isError: true);
-    }
-  }
-
-  Future<void> _saveLanguage(Map<String, dynamic> patch) async {
-    final next = {..._language, ...patch};
-    setState(() => _language = next);
-    try {
-      await _repo.updateLanguageSettings(next);
-      if (mounted) showXhareToast(context, 'Language preference saved');
-    } catch (e) {
-      if (mounted) showXhareToast(context, e.toString(), isError: true);
-    }
-  }
-
-  Future<void> _confirmDeleteAccount() async {
-    final reasonCtrl = TextEditingController();
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF141418),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-          side: const BorderSide(color: XhareColors.darkBorder),
-        ),
-        title: const Text('Schedule Account Deletion', style: TextStyle(fontWeight: FontWeight.w900)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Your account will be deactivated immediately with a 30-day recovery grace period before permanent deletion.',
-              style: TextStyle(fontSize: 13, color: XhareColors.darkTextMuted, height: 1.4),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: reasonCtrl,
-              decoration: const InputDecoration(hintText: 'Reason (optional)'),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: XhareColors.danger),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Delete Account'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed == true && mounted) {
-      try {
-        await _repo.requestDeleteAccount(reasonCtrl.text.trim());
-        if (mounted) {
-          showXhareToast(context, 'Account scheduled for deletion (30-day grace period).');
-          await XhareStateScope.of(context).logout();
-          if (mounted) Navigator.of(context).pop();
-        }
-      } catch (e) {
-        if (mounted) showXhareToast(context, e.toString(), isError: true);
-      }
     }
   }
 
@@ -709,19 +625,91 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
     webCtrl.dispose();
   }
 
-  Widget _buildSettingsTab() {
-    final state = XhareStateScope.of(context);
-    final sessions = _listOf('sessions');
-    final isPrivate = (_privacy['profileVisibility'] ?? 'PUBLIC').toString().toUpperCase() == 'PRIVATE';
-    final allowComments = _privacy['allowComments'] != false;
-    final allowDownload = _privacy['allowDownload'] != false;
-    final showLiked = _privacy['showLikedVideos'] != false;
-    final autoplay = _content['autoplay'] != false;
-    final restricted = _content['restrictedMode'] == true;
-    final quality = (_content['videoQuality'] ?? 'auto').toString();
-    final autoTranslate = _language['autoTranslate'] == true;
-    final bilingualSubs = _language['bilingualSubs'] != false;
+  static const int _tabActivity = 0;
+  static const int _tabAccount = 1;
+  static const int _tabPrivacy = 2;
+  static const int _tabSecurity = 3;
+  static const int _tabNotifications = 4;
+  static const int _tabContent = 5;
+  static const int _tabLinked = 6;
+  static const int _tabData = 7;
+  static const int _tabDelete = 8;
 
+  static const List<(String, String, String)> _deleteReasons = [
+    ('break', 'Taking a break', 'I need time away from XHARE'),
+    ('privacy', 'Privacy concerns', 'I am uncomfortable with how my data is used'),
+    ('distracting', 'Too distracting', 'It takes too much of my time'),
+    ('second_account', 'Second account', 'I have another account I use instead'),
+    ('content', 'Content I do not want to see', 'The content on my feed is not for me'),
+    ('other', 'Other', 'Another reason'),
+  ];
+
+  int _resolveInitialTab() {
+    final section = widget.initialSection;
+    if (section != null) {
+      if (section >= _tabActivity && section <= _tabDelete) return section;
+      return _tabActivity;
+    }
+    return switch (widget.initialTab) {
+      0 => _tabAccount,
+      1 => _tabPrivacy,
+      2 => _tabContent,
+      3 => _tabNotifications,
+      4 => _tabAccount,
+      5 => _tabSecurity,
+      6 => _tabLinked,
+      7 => _tabData,
+      8 => _tabDelete,
+      _ => _tabActivity,
+    };
+  }
+
+  bool _pBool(String key, bool fallback) {
+    final raw = _privacy[key];
+    return raw is bool ? raw : fallback;
+  }
+
+  String _pChoice(String key, List<String> allowed, String fallback) {
+    final raw = (_privacy[key] ?? '').toString().toUpperCase();
+    return allowed.contains(raw) ? raw : fallback;
+  }
+
+  Future<void> _savePrivacy(Map<String, dynamic> patch) async {
+    final previous = _privacy;
+    final next = <String, dynamic>{
+      'profileVisibility': _pChoice('profileVisibility', const ['PUBLIC', 'FRIENDS', 'PRIVATE'], 'PUBLIC'),
+      'allowComments': _pBool('allowComments', true),
+      'commentPermission': _pChoice('commentPermission', const ['EVERYONE', 'FOLLOWERS', 'NO_ONE'], 'EVERYONE'),
+      'allowDuet': _pBool('allowDuet', true),
+      'allowStitch': _pBool('allowStitch', true),
+      'allowDownload': _pBool('allowDownload', true),
+      'allowFindByPhone': _pBool('allowFindByPhone', false),
+      'allowFindByEmail': _pBool('allowFindByEmail', false),
+      'showLikedVideos': _pBool('showLikedVideos', true),
+      'showFollowing': _pBool('showFollowing', true),
+      'directMessages': _pChoice('directMessages', const ['EVERYONE', 'FOLLOWERS', 'NO_ONE'], 'EVERYONE'),
+      ...patch,
+    };
+    if (patch.containsKey('commentPermission')) {
+      next['allowComments'] = patch['commentPermission'] != 'NO_ONE';
+    }
+    if (patch['allowComments'] == true && next['commentPermission'] == 'NO_ONE') {
+      next['commentPermission'] = 'EVERYONE';
+    }
+    setState(() => _privacy = next);
+    try {
+      final saved = await _repo.updatePrivacySettings(next);
+      if (mounted) setState(() => _privacy = {...next, ...saved});
+    } catch (e) {
+      if (mounted) {
+        setState(() => _privacy = previous);
+        showXhareToast(context, e.toString(), isError: true);
+      }
+    }
+  }
+
+  Widget _buildAccountTab() {
+    final state = XhareStateScope.of(context);
     return RefreshIndicator(
       onRefresh: _loadAll,
       child: ListView(
@@ -732,9 +720,12 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
             _SettingsCard(children: [
               ListTile(
                 leading: const Icon(XhareIcons.user, size: 17, color: XhareColors.primary),
-                title: Text('${state.me!.displayName} (@${state.me!.username})', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
+                title: Text('${state.me!.displayName} (@${state.me!.username})',
+                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
                 subtitle: Text(
-                  '${state.me!.location.isNotEmpty ? state.me!.location : "Location unset"} · ${state.me!.birthday.isNotEmpty ? state.me!.birthday : "DOB unset"} · ${state.me!.gender.isNotEmpty ? state.me!.gender : "Gender unset"}',
+                  '${state.me!.location.isNotEmpty ? state.me!.location : "Location unset"} · ${state.me!.occupation.isNotEmpty ? state.me!.occupation : "Occupation unset"}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted),
                 ),
                 trailing: const Text('Edit', style: TextStyle(color: XhareColors.accent, fontWeight: FontWeight.w800, fontSize: 12)),
@@ -743,9 +734,16 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
             ]),
             const SizedBox(height: 16),
           ],
-
-          const _SectionHeader('QUICK SHORTCUTS'),
+          const _SectionHeader('CREATOR, WALLET & NOTIFICATIONS'),
           _SettingsCard(children: [
+            ListTile(
+              leading: const Icon(XhareIcons.wallet, size: 17, color: XhareColors.warning),
+              title: const Text('Wallet & Coins', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+              subtitle: const Text('Balance, payouts, gifts and creator earnings', style: TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted)),
+              trailing: const Icon(XhareIcons.angleRight, size: 14, color: XhareColors.darkTextMuted),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const WalletScreen())),
+            ),
+            const Divider(height: 1, color: Color(0xFF1F1F28)),
             ListTile(
               leading: const Icon(XhareIcons.chart, size: 17, color: XhareColors.primary),
               title: const Text('Creator Studio & Analytics', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
@@ -754,19 +752,33 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
             ),
             const Divider(height: 1, color: Color(0xFF1F1F28)),
             ListTile(
-              leading: const Icon(XhareIcons.wallet, size: 17, color: XhareColors.warning),
-              title: const Text('Wallet & Coins', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+              leading: const Icon(XhareIcons.bell, size: 17, color: XhareColors.accent),
+              title: const Text('Notification preferences', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+              subtitle: const Text('Likes, comments, followers, messages and email', style: TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted)),
               trailing: const Icon(XhareIcons.angleRight, size: 14, color: XhareColors.darkTextMuted),
-              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const WalletScreen())),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NotificationSettingsScreen())),
             ),
             const Divider(height: 1, color: Color(0xFF1F1F28)),
             ListTile(
-              leading: const Icon(XhareIcons.bell, size: 17, color: XhareColors.accent),
+              leading: const Icon(XhareIcons.envelope, size: 17, color: XhareColors.accent),
               title: const Text('Notifications & Inbox', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
               trailing: const Icon(XhareIcons.angleRight, size: 14, color: XhareColors.darkTextMuted),
               onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NotificationsScreen())),
             ),
-            const Divider(height: 1, color: Color(0xFF1F1F28)),
+          ]),
+          const SizedBox(height: 16),
+          const _SectionHeader('APPEARANCE'),
+          _SettingsCard(children: [
+            SwitchListTile(
+              value: state.isDark,
+              title: const Text('Dark appearance', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+              subtitle: const Text('AMOLED black theme tuned for XHARE', style: TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted)),
+              onChanged: (_) => state.toggleTheme(),
+            ),
+          ]),
+          const SizedBox(height: 16),
+          const _SectionHeader('HELP & LEGAL'),
+          _SettingsCard(children: [
             ListTile(
               leading: const Icon(XhareIcons.interrogation, size: 17, color: Colors.white70),
               title: const Text('Help Center, Support & Legal', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
@@ -775,88 +787,183 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
             ),
           ]),
           const SizedBox(height: 16),
-
-          const _SectionHeader('PRIVACY & SAFETY'),
+          const _SectionHeader('ACCOUNT ACTIONS'),
           _SettingsCard(children: [
-            SwitchListTile(
-              value: isPrivate,
-              title: const Text('Private Account', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-              subtitle: const Text('Only approved followers can view your posts and videos', style: TextStyle(fontSize: 12, color: XhareColors.darkTextMuted)),
-              onChanged: (v) => _savePrivacy({'profileVisibility': v ? 'PRIVATE' : 'PUBLIC'}),
+            ListTile(
+              leading: const Icon(XhareIcons.logout, size: 17, color: XhareColors.warning),
+              title: const Text('Log Out', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
+              onTap: () async {
+                await state.logout();
+                if (mounted) Navigator.of(context).pop();
+              },
             ),
-            const Divider(height: 1, color: Color(0xFF1F1F28)),
-            SwitchListTile(
-              value: allowComments,
-              title: const Text('Allow Comments', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-              onChanged: (v) => _savePrivacy({'allowComments': v}),
+          ]),
+        ],
+      ),
+    );
+  }
+  Widget _buildPrivacyTab() {
+    final visibility = _pChoice('profileVisibility', const ['PUBLIC', 'FRIENDS', 'PRIVATE'], 'PUBLIC');
+    final commentPermission = _pChoice('commentPermission', const ['EVERYONE', 'FOLLOWERS', 'NO_ONE'], 'EVERYONE');
+    final directMessages = _pChoice('directMessages', const ['EVERYONE', 'FOLLOWERS', 'NO_ONE'], 'EVERYONE');
+
+    Widget choice(String value, String label, IconData icon) {
+      final active = visibility == value;
+      return ChoiceChip(
+        label: Text(label),
+        avatar: Icon(icon, size: 14, color: active ? Colors.white : XhareColors.darkTextMuted),
+        selected: active,
+        selectedColor: XhareColors.primary.withValues(alpha: 0.26),
+        onSelected: (_) => _savePrivacy({'profileVisibility': value}),
+      );
+    }
+
+    return RefreshIndicator(
+      onRefresh: _loadAll,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 48),
+        children: [
+          const _SectionHeader('PROFILE VISIBILITY'),
+          _SettingsCard(children: [
+            const ListTile(
+              leading: Icon(XhareIcons.lock, size: 17, color: XhareColors.accent),
+              title: Text('Who can see your profile', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
+              subtitle: Text('Public, mutual friends, or approved followers only', style: TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted)),
             ),
-            const Divider(height: 1, color: Color(0xFF1F1F28)),
-            SwitchListTile(
-              value: allowDownload,
-              title: const Text('Allow Video Downloads', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-              onChanged: (v) => _savePrivacy({'allowDownload': v}),
-            ),
-            const Divider(height: 1, color: Color(0xFF1F1F28)),
-            SwitchListTile(
-              value: showLiked,
-              title: const Text('Show Liked Videos on Profile', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-              onChanged: (v) => _savePrivacy({'showLikedVideos': v}),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  choice('PUBLIC', 'Public', XhareIcons.globe),
+                  choice('FRIENDS', 'Friends', XhareIcons.users),
+                  choice('PRIVATE', 'Private', XhareIcons.lock),
+                ],
+              ),
             ),
           ]),
           const SizedBox(height: 16),
-
-          const _SectionHeader('PLAYBACK, QUALITY & LANGUAGE'),
+          const _SectionHeader('PROFILE CONTENT'),
           _SettingsCard(children: [
             SwitchListTile(
-              value: autoplay,
-              title: const Text('Autoplay Feed Videos', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-              onChanged: (v) => _saveContent({'autoplay': v}),
+              value: _pBool('showLikedVideos', true),
+              title: const Text('Show liked videos', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+              subtitle: const Text('Display your liked videos on your profile', style: TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted)),
+              onChanged: (v) => _savePrivacy({'showLikedVideos': v}),
             ),
             const Divider(height: 1, color: Color(0xFF1F1F28)),
             SwitchListTile(
-              value: restricted,
-              title: const Text('Restricted Mode', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-              subtitle: const Text('Filter mature or sensitive videos from feeds', style: TextStyle(fontSize: 12, color: XhareColors.darkTextMuted)),
-              onChanged: (v) => _saveContent({'restrictedMode': v}),
+              value: _pBool('showFollowing', true),
+              title: const Text('Show following list', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+              subtitle: const Text('Let others see the creators you follow', style: TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted)),
+              onChanged: (v) => _savePrivacy({'showFollowing': v}),
+            ),
+          ]),
+          const SizedBox(height: 16),
+          const _SectionHeader('COMMENTS & INTERACTIONS'),
+          _SettingsCard(children: [
+            SwitchListTile(
+              value: _pBool('allowComments', true),
+              title: const Text('Allow comments', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+              onChanged: (v) => _savePrivacy({'allowComments': v}),
             ),
             const Divider(height: 1, color: Color(0xFF1F1F28)),
             ListTile(
-              title: const Text('Preferred Streaming Quality', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+              title: const Text('Comment permission', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+              subtitle: const Text('Who can comment on your videos', style: TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted)),
               trailing: DropdownButton<String>(
-                value: ['auto', 'high', 'data_saver'].contains(quality) ? quality : 'auto',
+                value: commentPermission,
                 underline: const SizedBox.shrink(),
                 dropdownColor: const Color(0xFF16161E),
                 items: const [
-                  DropdownMenuItem(value: 'auto', child: Text('Auto')),
-                  DropdownMenuItem(value: 'high', child: Text('HD (High)')),
-                  DropdownMenuItem(value: 'data_saver', child: Text('Data Saver')),
+                  DropdownMenuItem(value: 'EVERYONE', child: Text('Everyone')),
+                  DropdownMenuItem(value: 'FOLLOWERS', child: Text('Followers')),
+                  DropdownMenuItem(value: 'NO_ONE', child: Text('No one')),
                 ],
                 onChanged: (v) {
-                  if (v != null) _saveContent({'videoQuality': v});
+                  if (v != null) _savePrivacy({'commentPermission': v, 'allowComments': v != 'NO_ONE'});
                 },
               ),
             ),
             const Divider(height: 1, color: Color(0xFF1F1F28)),
             SwitchListTile(
-              value: autoTranslate,
-              title: const Text('Auto-Translate Captions', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-              onChanged: (v) => _saveLanguage({'autoTranslate': v}),
+              value: _pBool('allowDuet', true),
+              title: const Text('Allow Duet', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+              onChanged: (v) => _savePrivacy({'allowDuet': v}),
             ),
             const Divider(height: 1, color: Color(0xFF1F1F28)),
             SwitchListTile(
-              value: bilingualSubs,
-              title: const Text('Bilingual Subtitles (CC)', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-              onChanged: (v) => _saveLanguage({'bilingualSubs': v}),
+              value: _pBool('allowStitch', true),
+              title: const Text('Allow Stitch', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+              onChanged: (v) => _savePrivacy({'allowStitch': v}),
             ),
             const Divider(height: 1, color: Color(0xFF1F1F28)),
             SwitchListTile(
-              value: state.isDark,
-              title: const Text('Dark Appearance', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-              onChanged: (_) => state.toggleTheme(),
+              value: _pBool('allowDownload', true),
+              title: const Text('Allow video downloads', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+              onChanged: (v) => _savePrivacy({'allowDownload': v}),
             ),
           ]),
           const SizedBox(height: 16),
-
+          const _SectionHeader('DIRECT MESSAGES'),
+          _SettingsCard(children: [
+            ListTile(
+              leading: const Icon(XhareIcons.paperPlane, size: 17, color: XhareColors.primary),
+              title: const Text('Who can message you', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+              trailing: DropdownButton<String>(
+                value: directMessages,
+                underline: const SizedBox.shrink(),
+                dropdownColor: const Color(0xFF16161E),
+                items: const [
+                  DropdownMenuItem(value: 'EVERYONE', child: Text('Everyone')),
+                  DropdownMenuItem(value: 'FOLLOWERS', child: Text('Followers')),
+                  DropdownMenuItem(value: 'NO_ONE', child: Text('No one')),
+                ],
+                onChanged: (v) {
+                  if (v != null) _savePrivacy({'directMessages': v});
+                },
+              ),
+            ),
+          ]),
+          const SizedBox(height: 16),
+          const _SectionHeader('DISCOVERABILITY'),
+          _SettingsCard(children: [
+            SwitchListTile(
+              value: _pBool('allowFindByPhone', false),
+              title: const Text('Find me by phone number', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+              onChanged: (v) => _savePrivacy({'allowFindByPhone': v}),
+            ),
+            const Divider(height: 1, color: Color(0xFF1F1F28)),
+            SwitchListTile(
+              value: _pBool('allowFindByEmail', false),
+              title: const Text('Find me by email', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+              onChanged: (v) => _savePrivacy({'allowFindByEmail': v}),
+            ),
+            const Divider(height: 1, color: Color(0xFF1F1F28)),
+            ListTile(
+              leading: const Icon(XhareIcons.ban, size: 17, color: XhareColors.danger),
+              title: const Text('Blocked accounts', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+              subtitle: Text('${_listOf('blockedUsers').length} blocked accounts managed in Activity',
+                  style: const TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted)),
+              trailing: const Icon(XhareIcons.angleRight, size: 14, color: XhareColors.darkTextMuted),
+              onTap: () {
+                setState(() => _activityFilter = 6);
+                _tabs.animateTo(_tabActivity);
+              },
+            ),
+          ]),
+        ],
+      ),
+    );
+  }
+  Widget _buildSecurityTab() {
+    final sessions = _listOf('sessions');
+    return RefreshIndicator(
+      onRefresh: _loadAll,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 48),
+        children: [
           const _SectionHeader('SECURITY & TWO-FACTOR AUTH (2FA)'),
           _SettingsCard(children: [
             ListTile(
@@ -868,7 +975,7 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
                 onPressed: () async {
                   try {
                     final setup = await _repo.setup2fa();
-                    if (!context.mounted) return;
+                    if (!mounted) return;
                     final secret = (setup['secret'] ?? setup['manualEntryKey'] ?? '').toString();
                     final codeCtrl = TextEditingController();
                     await showDialog<void>(
@@ -880,11 +987,13 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
                           mainAxisSize: MainAxisSize.min,
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text('Add this secret key to Google Authenticator / Authy:', style: TextStyle(fontSize: 12, color: XhareColors.darkTextMuted)),
+                            const Text('Add this secret key to Google Authenticator / Authy:',
+                                style: TextStyle(fontSize: 12, color: XhareColors.darkTextMuted)),
                             const SizedBox(height: 8),
                             SelectableText(secret, style: const TextStyle(fontFamily: 'monospace', fontWeight: FontWeight.w900, color: XhareColors.accent)),
                             const SizedBox(height: 12),
-                            TextField(controller: codeCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: '6-digit verification code')),
+                            TextField(controller: codeCtrl, keyboardType: TextInputType.number,
+                                decoration: const InputDecoration(labelText: '6-digit verification code')),
                           ],
                         ),
                         actions: [
@@ -914,44 +1023,28 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
             ),
           ]),
           const SizedBox(height: 16),
-
-          if (_linked.isNotEmpty) ...[
-            const _SectionHeader('LINKED ACCOUNTS'),
-            _SettingsCard(
-              children: _linked.asMap().entries.map((e) {
-                final item = e.value;
-                final connected = item['connected'] == true;
-                return Column(
-                  children: [
-                    ListTile(
-                      leading: CircleAvatar(
-                        radius: 15,
-                        backgroundColor: connected ? XhareColors.success.withValues(alpha: 0.16) : Colors.white10,
-                        child: Text((item['iconLetter'] ?? 'X').toString(),
-                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: connected ? XhareColors.success : Colors.white70)),
-                      ),
-                      title: Text((item['label'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
-                      subtitle: Text(
-                        connected ? (item['email'] ?? 'Connected').toString() : 'Not connected',
-                        style: const TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted),
-                      ),
-                      trailing: Text(
-                        connected ? 'Connected' : 'Off',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w800,
-                          color: connected ? XhareColors.success : XhareColors.darkTextMuted,
-                        ),
-                      ),
-                    ),
-                    if (e.key < _linked.length - 1) const Divider(height: 1, color: Color(0xFF1F1F28)),
-                  ],
-                );
-              }).toList(),
+          const _SectionHeader('SAFETY CONTROLS'),
+          _SettingsCard(children: [
+            ListTile(
+              leading: const Icon(XhareIcons.shieldCheck, size: 17, color: XhareColors.primary),
+              title: const Text('Privacy & safety controls', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+              subtitle: const Text('Comments, downloads, visibility and discoverability', style: TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted)),
+              trailing: const Icon(XhareIcons.angleRight, size: 14, color: XhareColors.darkTextMuted),
+              onTap: () => _tabs.animateTo(_tabPrivacy),
             ),
-            const SizedBox(height: 16),
-          ],
-
+            const Divider(height: 1, color: Color(0xFF1F1F28)),
+            ListTile(
+              leading: const Icon(XhareIcons.ban, size: 17, color: XhareColors.danger),
+              title: const Text('Blocked accounts', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+              subtitle: Text('${_listOf('blockedUsers').length} blocked accounts', style: const TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted)),
+              trailing: const Icon(XhareIcons.angleRight, size: 14, color: XhareColors.darkTextMuted),
+              onTap: () {
+                setState(() => _activityFilter = 6);
+                _tabs.animateTo(_tabActivity);
+              },
+            ),
+          ]),
+          const SizedBox(height: 16),
           const _SectionHeader('ACTIVE DEVICES & SESSIONS'),
           _SettingsCard(children: [
             if (sessions.isEmpty)
@@ -961,44 +1054,38 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
               )
             else ...[
               ...sessions.take(6).map((s) {
-                    final rawUa = (s['userAgent'] ?? 'XHARE Session').toString();
-                    final lowerUa = rawUa.toLowerCase();
-                    final deviceLabel = lowerUa.contains('xhare-mobile') || lowerUa.contains('android')
-                        ? 'Android Device · XHARE'
-                        : lowerUa.contains('iphone') || lowerUa.contains('ipad')
-                            ? 'iPhone / iPad · Safari'
-                            : lowerUa.contains('windows')
-                                ? 'Windows PC · Browser'
-                                : lowerUa.contains('mac os')
-                                    ? 'Mac · Browser'
-                                    : rawUa;
-                    final rawIp = (s['ip'] ?? 'Hidden').toString().replaceFirst('::ffff:', '');
-                    return ListTile(
-                      leading: const Icon(XhareIcons.mobileNotch, size: 16, color: XhareColors.accent),
-                      title: Text(
-                        deviceLabel,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
-                      ),
-                      subtitle: Text(
-                        'IP $rawIp · Active ${formatRelativeTime((s['lastSeenAt'] ?? s['createdAt'] ?? '').toString())}',
-                        style: const TextStyle(fontSize: 11, color: XhareColors.darkTextMuted),
-                      ),
-                    trailing: IconButton(
-                      tooltip: 'Revoke session',
-                      icon: const Icon(XhareIcons.cross, size: 13, color: XhareColors.danger),
-                      onPressed: () async {
-                        final sid = (s['id'] ?? '').toString();
-                        await _repo.revokeSession(sid);
-                        if (mounted) {
-                          setState(() => _activity['sessions'] = sessions.where((x) => (x['id'] ?? '') != sid).toList());
-                          showXhareToast(context, 'Session signed out');
-                        }
-                      },
-                    ),
-                  );
-                }),
+                final rawUa = (s['userAgent'] ?? 'XHARE Session').toString();
+                final lowerUa = rawUa.toLowerCase();
+                final deviceLabel = lowerUa.contains('xhare-mobile') || lowerUa.contains('android')
+                    ? 'Android Device · XHARE'
+                    : lowerUa.contains('iphone') || lowerUa.contains('ipad')
+                        ? 'iPhone / iPad · Safari'
+                        : lowerUa.contains('windows')
+                            ? 'Windows PC · Browser'
+                            : lowerUa.contains('mac os')
+                                ? 'Mac · Browser'
+                                : rawUa;
+                final rawIp = (s['ip'] ?? 'Hidden').toString().replaceFirst('::ffff:', '');
+                return ListTile(
+                  leading: const Icon(XhareIcons.mobileNotch, size: 16, color: XhareColors.accent),
+                  title: Text(deviceLabel, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                  subtitle: Text('IP $rawIp · Active ${formatRelativeTime((s['lastSeenAt'] ?? s['createdAt'] ?? '').toString())}',
+                      style: const TextStyle(fontSize: 11, color: XhareColors.darkTextMuted)),
+                  trailing: IconButton(
+                    tooltip: 'Revoke session',
+                    icon: const Icon(XhareIcons.cross, size: 13, color: XhareColors.danger),
+                    onPressed: () async {
+                      final sid = (s['id'] ?? '').toString();
+                      await _repo.revokeSession(sid);
+                      if (mounted) {
+                        setState(() => _activity['sessions'] = sessions.where((x) => (x['id'] ?? '') != sid).toList());
+                        showXhareToast(context, 'Session signed out');
+                      }
+                    },
+                  ),
+                );
+              }),
               if (sessions.length > 1)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
@@ -1015,28 +1102,355 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
                 ),
             ],
           ]),
-          const SizedBox(height: 18),
-
-          const _SectionHeader('ACCOUNT ACTIONS'),
-          _SettingsCard(children: [
-            ListTile(
-              leading: const Icon(XhareIcons.logout, size: 17, color: XhareColors.warning),
-              title: const Text('Log Out', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
-              onTap: () async {
-                await state.logout();
-                if (mounted) Navigator.of(context).pop();
-              },
-            ),
-            const Divider(height: 1, color: Color(0xFF1F1F28)),
-            ListTile(
-              leading: const Icon(XhareIcons.trash, size: 17, color: XhareColors.danger),
-              title: const Text('Delete Account', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: XhareColors.danger)),
-              onTap: _confirmDeleteAccount,
-            ),
-          ]),
         ],
       ),
     );
+  }
+  List<Map<String, dynamic>> _providerRows() {
+    if (_linked.isNotEmpty) return _linked;
+    return const [
+      {'id': 'google', 'label': 'Google', 'iconLetter': 'G', 'connected': false},
+      {'id': 'apple', 'label': 'Apple', 'iconLetter': 'A', 'connected': false},
+      {'id': 'facebook', 'label': 'Facebook', 'iconLetter': 'f', 'connected': false},
+      {'id': 'twitter', 'label': 'X / Twitter', 'iconLetter': 'X', 'connected': false},
+      {'id': 'tiktok', 'label': 'TikTok', 'iconLetter': 'TT', 'connected': false},
+    ];
+  }
+
+  Future<void> _refreshLinked() async {
+    try {
+      final linked = await _repo.fetchLinkedAccounts();
+      if (mounted) setState(() => _linked = linked);
+    } catch (e) {
+      if (mounted) showXhareToast(context, e.toString(), isError: true);
+    }
+  }
+
+  Future<void> _showConnectLinkedDialog({String initialProvider = 'google', String initialLabel = 'Google'}) async {
+    final providers = _providerRows();
+    String provider = initialProvider;
+    final accountCtrl = TextEditingController();
+    bool saving = false;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialog) {
+          var label = initialLabel;
+          for (final p in providers) {
+            if ((p['id'] ?? '').toString() == provider) {
+              label = (p['label'] ?? provider).toString();
+              break;
+            }
+          }
+          return AlertDialog(
+            backgroundColor: const Color(0xFF141418),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(20),
+              side: const BorderSide(color: XhareColors.darkBorder),
+            ),
+            title: const Text('Connect linked account', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 17)),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('Link your $label account to XHARE for faster sign-in and cross-posting.',
+                    style: const TextStyle(fontSize: 12, color: XhareColors.darkTextMuted, height: 1.4)),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: provider,
+                  decoration: const InputDecoration(labelText: 'Provider', isDense: true),
+                  items: [
+                    for (final p in providers)
+                      DropdownMenuItem(value: (p['id'] ?? '').toString(), child: Text((p['label'] ?? p['id'] ?? '').toString())),
+                  ],
+                  onChanged: saving ? null : (v) {
+                    if (v != null) setDialog(() => provider = v);
+                  },
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: accountCtrl,
+                  decoration: const InputDecoration(labelText: 'Email or @handle', hintText: 'you@example.com or @yourhandle'),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(onPressed: saving ? null : () => Navigator.of(ctx).pop(), child: const Text('Cancel')),
+              FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: XhareColors.primary),
+                onPressed: saving
+                    ? null
+                    : () async {
+                        final account = accountCtrl.text.trim();
+                        if (account.length < 3) {
+                          showXhareToast(ctx, 'Enter the email or handle to link', isError: true);
+                          return;
+                        }
+                        setDialog(() => saving = true);
+                        try {
+                          await _repo.connectLinkedAccount(provider: provider, account: account);
+                          await _refreshLinked();
+                          if (ctx.mounted) Navigator.of(ctx).pop();
+                          if (mounted) showXhareToast(context, 'Linked account connected');
+                        } catch (e) {
+                          if (ctx.mounted) {
+                            setDialog(() => saving = false);
+                            showXhareToast(ctx, e.toString(), isError: true);
+                          }
+                        }
+                      },
+                child: Text(saving ? 'Connecting...' : 'Connect', style: const TextStyle(fontWeight: FontWeight.w800)),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    accountCtrl.dispose();
+  }
+
+  Future<void> _disconnectLinkedAccount(String provider, String label) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF141418),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: const BorderSide(color: XhareColors.darkBorder),
+        ),
+        title: Text('Disconnect $label?', style: const TextStyle(fontWeight: FontWeight.w900)),
+        content: const Text('You will no longer be able to sign in with this provider or cross-post from XHARE.',
+            style: TextStyle(fontSize: 13, color: XhareColors.darkTextMuted, height: 1.4)),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: XhareColors.danger),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Disconnect'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await _repo.unlinkSocialAccount(provider);
+      await _refreshLinked();
+      if (mounted) showXhareToast(context, '$label disconnected');
+    } catch (e) {
+      if (mounted) showXhareToast(context, e.toString(), isError: true);
+    }
+  }
+
+  Widget _buildLinkedAccountsTab() {
+    final providers = _providerRows();
+    return RefreshIndicator(
+      onRefresh: _refreshLinked,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 48),
+        children: [
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: const Color(0xFF111116),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: const Color(0xFF23232D)),
+            ),
+            child: const Text(
+              'Connect social providers to sign in faster and share new uploads automatically. Disconnecting never deletes your XHARE account.',
+              style: TextStyle(fontSize: 12.5, color: XhareColors.darkTextMuted, height: 1.4),
+            ),
+          ),
+          const SizedBox(height: 16),
+          const _SectionHeader('LINKED ACCOUNTS'),
+          _SettingsCard(
+            children: providers.asMap().entries.map((entry) {
+              final item = entry.value;
+              final provider = (item['id'] ?? '').toString();
+              final label = (item['label'] ?? provider).toString();
+              final connected = item['connected'] == true;
+              final account = (item['email'] ?? item['account'] ?? '').toString();
+              final letter = (item['iconLetter'] ?? (label.isNotEmpty ? label.substring(0, 1) : 'X')).toString();
+              return Column(
+                children: [
+                  ListTile(
+                    leading: CircleAvatar(
+                      radius: 16,
+                      backgroundColor: connected ? XhareColors.success.withValues(alpha: 0.16) : Colors.white10,
+                      child: Text(
+                        letter,
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900,
+                            color: connected ? XhareColors.success : Colors.white70),
+                      ),
+                    ),
+                    title: Text(label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
+                    subtitle: Text(
+                      connected ? (account.isNotEmpty ? account : 'Connected') : 'Not connected',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted),
+                    ),
+                    trailing: connected
+                        ? OutlinedButton(
+                            onPressed: () => _disconnectLinkedAccount(provider, label),
+                            child: const Text('Disconnect', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800)),
+                          )
+                        : FilledButton(
+                            style: FilledButton.styleFrom(backgroundColor: XhareColors.primary, padding: const EdgeInsets.symmetric(horizontal: 12)),
+                            onPressed: () => _showConnectLinkedDialog(initialProvider: provider, initialLabel: label),
+                            child: const Text('Connect', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800)),
+                          ),
+                  ),
+                  if (entry.key < providers.length - 1) const Divider(height: 1, color: Color(0xFF1F1F28)),
+                ],
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 14),
+          OutlinedButton.icon(
+            onPressed: () => _showConnectLinkedDialog(),
+            icon: const Icon(XhareIcons.plus, size: 15),
+            label: const Text('Connect another account', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5)),
+          ),
+        ],
+      ),
+    );
+  }
+  Widget _buildDeleteTab() {
+    const consequences = [
+      'Your profile, videos and posts are hidden immediately.',
+      'A 30-day recovery grace period begins before permanent deletion.',
+      'After 30 days your account, content and personal data are erased.',
+      'Active sessions are signed out and linked sign-in providers are removed.',
+    ];
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 48),
+      children: [
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: XhareColors.danger.withValues(alpha: 0.10),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: XhareColors.danger.withValues(alpha: 0.35)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Row(
+                children: [
+                  Icon(XhareIcons.exclamation, size: 17, color: XhareColors.danger),
+                  SizedBox(width: 8),
+                  Text('Deleting your account is permanent', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 14)),
+                ],
+              ),
+              const SizedBox(height: 10),
+              for (final line in consequences)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Padding(
+                        padding: EdgeInsets.only(top: 4),
+                        child: Icon(XhareIcons.angleRight, size: 12, color: XhareColors.danger),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(line, style: const TextStyle(fontSize: 12.5, color: Colors.white70, height: 1.35)),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 18),
+        const _SectionHeader('WHY ARE YOU LEAVING?'),
+        _SettingsCard(
+          children: [
+            for (var i = 0; i < _deleteReasons.length; i++) ...[
+              InkWell(
+                onTap: () => setState(() => _deleteReason = _deleteReasons[i].$1),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 18,
+                        height: 18,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: _deleteReason == _deleteReasons[i].$1 ? XhareColors.primary : Colors.white24,
+                            width: 2,
+                          ),
+                        ),
+                        alignment: Alignment.center,
+                        child: _deleteReason == _deleteReasons[i].$1
+                            ? const CircleAvatar(radius: 4.5, backgroundColor: XhareColors.primary)
+                            : null,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(_deleteReasons[i].$2, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
+                            Text(_deleteReasons[i].$3, style: const TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted)),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              if (i < _deleteReasons.length - 1) const Divider(height: 1, color: Color(0xFF1F1F28)),
+            ],
+          ],
+        ),
+        const SizedBox(height: 18),
+        FilledButton.icon(
+          onPressed: () => _confirmDeleteAccount(_deleteReason),
+          style: FilledButton.styleFrom(backgroundColor: XhareColors.danger, shape: const StadiumBorder(), padding: const EdgeInsets.symmetric(vertical: 13)),
+          icon: const Icon(XhareIcons.trash, size: 16),
+          label: const Text('Delete my account', style: TextStyle(fontWeight: FontWeight.w900)),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _confirmDeleteAccount(String reason) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF141418),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: const BorderSide(color: XhareColors.darkBorder),
+        ),
+        title: const Text('Delete account?', style: TextStyle(fontWeight: FontWeight.w900)),
+        content: const Text(
+          'Your account will be deactivated immediately with a 30-day recovery grace period before permanent deletion. This action cannot be undone after the grace period.',
+          style: TextStyle(fontSize: 13, color: XhareColors.darkTextMuted, height: 1.4),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: XhareColors.danger),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Delete Account'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await _repo.requestDeleteAccount(reason);
+      if (mounted) showXhareToast(context, 'Account scheduled for deletion (30-day grace period).');
+      if (mounted) await XhareStateScope.of(context).logout();
+      if (mounted) Navigator.of(context).pop();
+    } catch (e) {
+      if (mounted) showXhareToast(context, e.toString(), isError: true);
+    }
   }
 
   @override
@@ -1059,13 +1473,22 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
         ],
         bottom: TabBar(
           controller: _tabs,
+          isScrollable: true,
+          tabAlignment: TabAlignment.start,
           indicatorColor: XhareColors.primary,
           labelColor: Colors.white,
           unselectedLabelColor: XhareColors.darkTextMuted,
-          labelStyle: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13),
+          labelStyle: const TextStyle(fontWeight: FontWeight.w900, fontSize: 12.5),
           tabs: const [
-            Tab(text: 'Your Activity & Records'),
-            Tab(text: 'Account & Settings'),
+            Tab(text: 'Activity'),
+            Tab(text: 'Account'),
+            Tab(text: 'Privacy'),
+            Tab(text: 'Security'),
+            Tab(text: 'Alerts'),
+            Tab(text: 'Content'),
+            Tab(text: 'Linked'),
+            Tab(text: 'Data'),
+            Tab(text: 'Delete'),
           ],
         ),
       ),
@@ -1075,7 +1498,14 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
               controller: _tabs,
               children: [
                 _buildActivityTab(),
-                _buildSettingsTab(),
+                _buildAccountTab(),
+                _buildPrivacyTab(),
+                _buildSecurityTab(),
+                const NotificationSettingsScreen(embedded: true),
+                const ContentPreferencesScreen(embedded: true),
+                _buildLinkedAccountsTab(),
+                const DataExportScreen(embedded: true),
+                _buildDeleteTab(),
               ],
             ),
     );

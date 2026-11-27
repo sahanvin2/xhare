@@ -20,6 +20,28 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   List<XhareNotificationItem> _items = [];
   bool _loading = true;
   bool _marking = false;
+  String _filter = 'all';
+
+  static const List<(String, String)> _filters = [
+    ('all', 'All'),
+    ('likes', 'Likes'),
+    ('comments', 'Comments'),
+    ('mentions', 'Mentions'),
+    ('followers', 'Followers'),
+    ('system', 'System'),
+  ];
+
+  bool _matchesFilter(XhareNotificationItem item) {
+    final type = item.type.toUpperCase();
+    return switch (_filter) {
+      'likes' => type.contains('LIKE'),
+      'comments' => type.contains('COMMENT') || type.contains('REPLY'),
+      'mentions' => type.contains('MENTION') || type.contains('TAG'),
+      'followers' => type.contains('FOLLOW'),
+      'system' => type.contains('SYSTEM') || type.contains('SECURITY') || type.contains('ANNOUNCE'),
+      _ => true,
+    };
+  }
 
   int get _unread => _items.where((n) => !n.read).length;
 
@@ -87,6 +109,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final visible = _items.where(_matchesFilter).toList();
+    final label = _filters.firstWhere((f) => f.$1 == _filter, orElse: () => ('all', 'All')).$2;
     return Scaffold(
       appBar: AppBar(
         leading: IconButton(
@@ -120,64 +144,93 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
-          : RefreshIndicator(
-              onRefresh: _load,
-              child: _items.isEmpty
-                  ? ListView(
-                      children: const [
-                        SizedBox(height: 120),
-                        Center(
-                          child: Text('You are all caught up.',
-                              style: TextStyle(color: XhareColors.darkTextMuted)),
+          : Column(
+              children: [
+                SizedBox(
+                  height: 50,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                    children: [
+                      for (final filter in _filters)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: ChoiceChip(
+                            label: Text(filter.$2, style: const TextStyle(fontSize: 12)),
+                            selected: _filter == filter.$1,
+                            selectedColor: XhareColors.primary.withValues(alpha: 0.26),
+                            onSelected: (_) => setState(() => _filter = filter.$1),
+                          ),
                         ),
-                      ],
-                    )
-                  : ListView.separated(
-                      itemCount: _items.length,
-                      separatorBuilder: (_, _) => const Divider(height: 1),
-                      itemBuilder: (_, i) {
-                        final n = _items[i];
-                        return ListTile(
-                          onTap: n.actor == null ? null : () => _openItem(n),
-                          leading: n.actor != null
-                              ? XhareAvatar(
-                                  imageUrl: n.actor!.avatarUrl,
-                                  name: n.actor!.displayName,
-                                  radius: 20,
-                                )
-                              : const CircleAvatar(
-                                  backgroundColor: XhareColors.primary,
-                                  child: Icon(XhareIcons.bell, color: Colors.white, size: 17),
-                                ),
-                          title: Row(
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: RefreshIndicator(
+                    onRefresh: _load,
+                    child: visible.isEmpty
+                        ? ListView(
                             children: [
-                              Expanded(
+                              const SizedBox(height: 100),
+                              Center(
                                 child: Text(
-                                  n.title,
-                                  style: TextStyle(
-                                    fontWeight: n.read ? FontWeight.w600 : FontWeight.w800,
-                                    fontSize: 13.5,
-                                  ),
+                                  _items.isEmpty
+                                      ? 'You are all caught up.'
+                                      : 'No ${label.toLowerCase()} notifications yet.',
+                                  style: const TextStyle(color: XhareColors.darkTextMuted),
                                 ),
                               ),
-                              if (!n.read)
-                                Container(
-                                  width: 7,
-                                  height: 7,
-                                  margin: const EdgeInsets.only(left: 6),
-                                  decoration: const BoxDecoration(
-                                    color: XhareColors.primary,
-                                    shape: BoxShape.circle,
-                                  ),
-                                ),
                             ],
+                          )
+                        : ListView.separated(
+                            itemCount: visible.length,
+                            separatorBuilder: (_, _) => const Divider(height: 1),
+                            itemBuilder: (_, i) {
+                              final n = visible[i];
+                              return ListTile(
+                                onTap: n.actor == null ? null : () => _openItem(n),
+                                leading: n.actor != null
+                                    ? XhareAvatar(
+                                        imageUrl: n.actor!.avatarUrl,
+                                        name: n.actor!.displayName,
+                                        radius: 20,
+                                      )
+                                    : const CircleAvatar(
+                                        backgroundColor: XhareColors.primary,
+                                        child: Icon(XhareIcons.bell, color: Colors.white, size: 17),
+                                      ),
+                                title: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        n.title,
+                                        style: TextStyle(
+                                          fontWeight: n.read ? FontWeight.w600 : FontWeight.w800,
+                                          fontSize: 13.5,
+                                        ),
+                                      ),
+                                    ),
+                                    if (!n.read)
+                                      Container(
+                                        width: 7,
+                                        height: 7,
+                                        margin: const EdgeInsets.only(left: 6),
+                                        decoration: const BoxDecoration(
+                                          color: XhareColors.primary,
+                                          shape: BoxShape.circle,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                                subtitle: Text(n.body, style: const TextStyle(fontSize: 13)),
+                                trailing: Text(formatRelativeTime(n.createdAt),
+                                    style: const TextStyle(fontSize: 11, color: XhareColors.darkTextMuted)),
+                              );
+                            },
                           ),
-                          subtitle: Text(n.body, style: const TextStyle(fontSize: 13)),
-                          trailing: Text(formatRelativeTime(n.createdAt),
-                              style: const TextStyle(fontSize: 11, color: XhareColors.darkTextMuted)),
-                        );
-                      },
-                    ),
+                  ),
+                ),
+              ],
             ),
     );
   }

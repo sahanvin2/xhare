@@ -22,6 +22,12 @@ class CreatorStudioScreen extends StatefulWidget {
   State<CreatorStudioScreen> createState() => _CreatorStudioScreenState();
 }
 
+class _Loaded<T> {
+  final T value;
+  final String? error;
+  const _Loaded(this.value, this.error);
+}
+
 class _CreatorStudioScreenState extends State<CreatorStudioScreen> {
   final _repo = XhareRepository.instance;
   final _scaffoldKey = GlobalKey<ScaffoldState>();
@@ -29,16 +35,28 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen> {
   late StudioSection _section;
   int _days = 28;
   bool _loading = true;
+  bool _refreshing = false;
   Map<String, dynamic> _dash = {};
+  Map<String, dynamic> _link = {};
+  Map<String, dynamic> _postsSummary = {};
+  Map<String, dynamic> _discovery = {};
   Map<String, dynamic> _music = {};
   List<XhareVideo> _videos = [];
   List<XharePost> _posts = [];
+  String? _dashError;
+  String? _videosError;
+  String? _musicError;
+  String? _linkError;
+  String? _postsSummaryError;
+  String? _discoveryError;
+  String? _selectedVideoId;
+  int _contentEpoch = 0;
 
   @override
   void initState() {
     super.initState();
     _section = _sectionForTab(widget.initialTab);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _load(initial: true));
   }
 
   StudioSection _sectionForTab(int tab) {
@@ -56,32 +74,103 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen> {
     }
   }
 
-  Future<void> _load() async {
+  String _errorText(Object e) {
+    var text = e.toString().trim();
+    if (text.startsWith('Exception: ')) text = text.substring(11);
+    return text;
+  }
+
+  Future<_Loaded<T>> _loadOne<T>(Future<T> future, T fallback) async {
+    try {
+      return _Loaded<T>(await future, null);
+    } catch (e) {
+      return _Loaded<T>(fallback, _errorText(e));
+    }
+  }
+
+  Future<void> _load({bool initial = false}) async {
     final me = XhareStateScope.of(context).me;
     if (me == null) {
-      if (mounted) setState(() => _loading = false);
-      return;
-    }
-    if (mounted) setState(() => _loading = true);
-    try {
-      final results = await Future.wait([
-        _repo.fetchStudioDashboard(days: _days).catchError((_) => <String, dynamic>{}),
-        _repo.fetchUserVideos(me.id).catchError((_) => <XhareVideo>[]),
-        _repo.fetchPosts(authorId: me.id).catchError((_) => <XharePost>[]),
-        _repo.fetchStudioMusicAnalytics(days: _days).catchError((_) => <String, dynamic>{}),
-      ]);
       if (mounted) {
         setState(() {
-          _dash = results[0] as Map<String, dynamic>;
-          _videos = results[1] as List<XhareVideo>;
-          _posts = results[2] as List<XharePost>;
-          _music = results[3] as Map<String, dynamic>;
           _loading = false;
+          _refreshing = false;
         });
       }
-    } catch (_) {
-      if (mounted) setState(() => _loading = false);
+      return;
     }
+    if (mounted) {
+      setState(() {
+        if (initial) _loading = true;
+        _refreshing = true;
+      });
+    }
+    final results = await Future.wait<dynamic>([
+      _loadOne<Map<String, dynamic>>(
+        _repo.fetchStudioDashboard(days: _days),
+        <String, dynamic>{},
+      ),
+      _loadOne<List<XhareVideo>>(_repo.fetchUserVideos(me.id), <XhareVideo>[]),
+      _loadOne<List<XharePost>>(
+        _repo.fetchPosts(authorId: me.id),
+        <XharePost>[],
+      ),
+      _loadOne<Map<String, dynamic>>(
+        _repo.fetchStudioMusicAnalytics(days: _days),
+        <String, dynamic>{},
+      ),
+      _loadOne<Map<String, dynamic>>(
+        _repo.fetchStudioLinkAnalytics(),
+        <String, dynamic>{},
+      ),
+      _loadOne<Map<String, dynamic>>(
+        _repo.fetchStudioPostsSummary(),
+        <String, dynamic>{},
+      ),
+      _loadOne<Map<String, dynamic>>(
+        _repo.fetchStudioDiscoveryAnalytics(),
+        <String, dynamic>{},
+      ),
+    ]);
+    if (!mounted) return;
+    final dash = results[0] as _Loaded<Map<String, dynamic>>;
+    final videos = results[1] as _Loaded<List<XhareVideo>>;
+    final posts = results[2] as _Loaded<List<XharePost>>;
+    final music = results[3] as _Loaded<Map<String, dynamic>>;
+    final link = results[4] as _Loaded<Map<String, dynamic>>;
+    final postsSummary = results[5] as _Loaded<Map<String, dynamic>>;
+    final discovery = results[6] as _Loaded<Map<String, dynamic>>;
+    setState(() {
+      if (dash.error == null) _dash = dash.value;
+      if (videos.error == null) _videos = videos.value;
+      if (posts.error == null) _posts = posts.value;
+      if (music.error == null) _music = music.value;
+      if (link.error == null) _link = link.value;
+      if (postsSummary.error == null) _postsSummary = postsSummary.value;
+      if (discovery.error == null) _discovery = discovery.value;
+      _dashError = dash.error;
+      _videosError = videos.error;
+      _musicError = music.error;
+      _linkError = link.error;
+      _postsSummaryError = postsSummary.error;
+      _discoveryError = discovery.error;
+      _loading = false;
+      _refreshing = false;
+    });
+  }
+
+  void _selectSection(StudioSection section) {
+    setState(() {
+      _section = section;
+      if (section == StudioSection.analytics) _selectedVideoId = null;
+    });
+  }
+
+  void _inspectVideo(String videoId) {
+    setState(() {
+      _selectedVideoId = videoId;
+      _section = StudioSection.analytics;
+    });
   }
 
   bool get _showRange =>
@@ -100,7 +189,7 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen> {
         me: me,
         onSelect: (section) {
           Navigator.of(context).pop();
-          setState(() => _section = section);
+          _selectSection(section);
         },
       ),
       appBar: AppBar(
@@ -111,10 +200,17 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen> {
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Creator Studio', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 17)),
+            const Text(
+              'Creator Studio',
+              style: TextStyle(fontWeight: FontWeight.w900, fontSize: 17),
+            ),
             Text(
               studioSectionLabel(_section),
-              style: const TextStyle(fontSize: 11, color: XhareColors.darkTextMuted, fontWeight: FontWeight.w600),
+              style: const TextStyle(
+                fontSize: 11,
+                color: XhareColors.darkTextMuted,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ],
         ),
@@ -129,7 +225,10 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen> {
             child: FilledButton.icon(
               onPressed: () async {
                 await showCreateActionSheet(context);
-                if (mounted) _load();
+                if (mounted) {
+                  setState(() => _contentEpoch++);
+                  _load();
+                }
               },
               style: FilledButton.styleFrom(
                 backgroundColor: XhareColors.primary,
@@ -137,79 +236,151 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen> {
                 visualDensity: VisualDensity.compact,
               ),
               icon: const Icon(XhareIcons.plus, size: 14),
-              label: const Text('Upload', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12)),
+              label: const Text(
+                'Upload',
+                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
+              ),
             ),
           ),
         ],
       ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : me == null
-              ? const Center(
-                  child: Padding(
-                    padding: EdgeInsets.all(24),
-                    child: Text('Sign in to open Creator Studio.',
-                        style: TextStyle(color: XhareColors.darkTextMuted)),
+      body: Column(
+        children: [
+          _StudioSectionStrip(section: _section, onSelect: _selectSection),
+          if (_refreshing)
+            const LinearProgressIndicator(
+              minHeight: 2,
+              color: XhareColors.primary,
+            ),
+          if (me == null)
+            const Expanded(
+              child: Center(
+                child: Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Text(
+                    'Sign in to open Creator Studio.',
+                    style: TextStyle(color: XhareColors.darkTextMuted),
                   ),
-                )
-              : Column(
-                  children: [
-                    if (_showRange)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-                        child: Row(
-                          children: [
-                            for (final d in const [7, 28, 90])
-                              Padding(
-                                padding: const EdgeInsets.only(right: 6),
-                                child: ChoiceChip(
-                                  label: Text('${d}d',
-                                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
-                                  selected: _days == d,
-                                  selectedColor: XhareColors.primary,
-                                  onSelected: (_) {
-                                    if (_days == d) return;
-                                    setState(() => _days = d);
-                                    _load();
-                                  },
-                                ),
-                              ),
-                            const Spacer(),
-                            TextButton.icon(
-                              onPressed: _exportCsv,
-                              icon: const Icon(XhareIcons.download, size: 14, color: XhareColors.accent),
-                              label: const Text('Export CSV',
-                                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800)),
-                            ),
-                          ],
-                        ),
-                      ),
-                    Expanded(child: _buildSection()),
-                  ],
                 ),
+              ),
+            )
+          else if (_loading)
+            const Expanded(child: Center(child: CircularProgressIndicator()))
+          else
+            Expanded(
+              child: Column(
+                children: [
+                  if (_showRange)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: Row(
+                                children: [
+                                  for (final d in const [7, 28, 90])
+                                    Padding(
+                                      padding: const EdgeInsets.only(right: 6),
+                                      child: ChoiceChip(
+                                        label: Text(
+                                          '${d}d',
+                                          style: const TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                        selected: _days == d,
+                                        selectedColor: XhareColors.primary,
+                                        onSelected: (_) {
+                                          if (_days == d) return;
+                                          setState(() => _days = d);
+                                          _load();
+                                        },
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          TextButton.icon(
+                            onPressed: _exportCsv,
+                            icon: const Icon(
+                              XhareIcons.download,
+                              size: 14,
+                              color: XhareColors.accent,
+                            ),
+                            label: const Text(
+                              'Export CSV',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  Expanded(child: _buildSection()),
+                ],
+              ),
+            ),
+        ],
+      ),
     );
   }
 
   void _exportCsv() {
-    final totalViews = asInt(_dash['totalViews']);
-    final totalLikes = asInt(_dash['totalLikes']);
-    final followers = asInt(_dash['followers']);
-    final coins = asInt(_dash['totalEarnedCoins']);
-    final csv = 'metric,value\n'
-        'views_${_days}d,$totalViews\n'
-        'impressions,${asInt(_dash['totalImpressions'])}\n'
-        'ctr_percent,${asDouble(_dash['ctrPercent'])}\n'
-        'unique_viewers,${asInt(_dash['uniqueViewers'])}\n'
-        'likes,$totalLikes\n'
-        'comments,${asInt(_dash['totalComments'])}\n'
-        'shares,${asInt(_dash['totalShares'])}\n'
-        'saves,${asInt(_dash['totalSaves'])}\n'
-        'followers,$followers\n'
-        'earned_coins,$coins\n'
-        'videos,${_videos.length}\n'
-        'posts,${_posts.length}\n';
-    Clipboard.setData(ClipboardData(text: csv));
-    showXhareToast(context, 'Studio ${_days}d CSV copied to clipboard');
+    final lines = <String>['metric,value'];
+    if (_dashError == null) {
+      lines.addAll([
+        'views_${_days}d,${asInt(_dash['totalViews'])}',
+        'impressions,${asInt(_dash['totalImpressions'])}',
+        'ctr_percent,${asDouble(_dash['ctrPercent'])}',
+        'unique_viewers,${asInt(_dash['uniqueViewers'])}',
+        'likes,${asInt(_dash['totalLikes'])}',
+        'comments,${asInt(_dash['totalComments'])}',
+        'shares,${asInt(_dash['totalShares'])}',
+        'saves,${asInt(_dash['totalSaves'])}',
+        'followers,${asInt(_dash['followers'])}',
+        'earned_coins,${asInt(_dash['totalEarnedCoins'])}',
+      ]);
+    }
+    if (_linkError == null) {
+      final videoSummary = asMap(_link['videoSummary']);
+      final postSummary = asMap(_link['postSummary']);
+      final monetization = asMap(_link['monetizationReal']);
+      lines.addAll([
+        'video_link_clicks,${asInt(videoSummary['totalLinkClicks'])}',
+        'video_link_ctr_pct,${asDouble(videoSummary['overallLinkCtrPct'])}',
+        'post_link_clicks,${asInt(postSummary['totalLinkClicks'])}',
+        'post_link_ctr_pct,${asDouble(postSummary['overallLinkCtrPct'])}',
+        'earned_usd,${asDouble(monetization['earnedUsd'])}',
+        'effective_rpm_usd,${asDouble(monetization['effectiveRpmUsd'])}',
+      ]);
+    }
+    if (_postsSummaryError == null) {
+      lines.addAll([
+        'posts,${asInt(_postsSummary['totalPosts'])}',
+        'post_views,${asInt(_postsSummary['totalViews'])}',
+        'post_reads,${asInt(_postsSummary['totalReads'])}',
+        'read_completion_pct,${asDouble(_postsSummary['readCompletionPct'])}',
+      ]);
+    }
+    if (_discoveryError == null) {
+      final summary = asMap(_discovery['summary']);
+      lines.addAll([
+        'discovery_impressions,${asInt(summary['totalImpressions'])}',
+        'discovery_meaningful_views,${asInt(summary['meaningfulVideoViews'])}',
+        'discovery_save_rate_pct,${asDouble(summary['saveRatePct'])}',
+      ]);
+    }
+    if (_videosError == null) {
+      lines.add('videos,${_videos.length}');
+    }
+    Clipboard.setData(ClipboardData(text: lines.join('\n')));
+    showXhareToast(context, 'Studio ${_days}d CSV copied to clipboard.');
   }
 
   Widget _buildSection() {
@@ -217,27 +388,75 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen> {
       case StudioSection.dashboard:
         return StudioOverviewSection(
           dash: _dash,
+          linkAnalytics: _link,
           videos: _videos,
           days: _days,
           onRefresh: _load,
-          onOpen: (s) => setState(() => _section = s),
+          onOpen: _selectSection,
+          onInspectVideo: _inspectVideo,
+          dashError: _dashError,
+          linkError: _linkError,
         );
       case StudioSection.analytics:
-        return StudioVideoResultsSection(videos: _videos, days: _days);
+        return StudioVideoResultsSection(
+          videos: _videos,
+          days: _days,
+          dash: _dash,
+          linkAnalytics: _link,
+          onRefresh: _load,
+          initialVideoId: _selectedVideoId,
+          dashError: _dashError,
+          linkError: _linkError,
+          videosError: _videosError,
+        );
       case StudioSection.music:
-        return StudioMusicAnalyticsSection(music: _music, days: _days, onRefresh: _load);
+        return StudioMusicAnalyticsSection(
+          music: _music,
+          days: _days,
+          onRefresh: _load,
+          error: _musicError,
+        );
       case StudioSection.posts:
-        return StudioPostResultsSection(posts: _posts, onRefresh: _load);
+        return StudioPostResultsSection(
+          posts: _posts,
+          postsSummary: _postsSummary,
+          linkAnalytics: _link,
+          onRefresh: _load,
+          summaryError: _postsSummaryError,
+          linkError: _linkError,
+        );
       case StudioSection.traffic:
-        return StudioTrafficHeatmapSection(dash: _dash, days: _days, onRefresh: _load);
+        return StudioTrafficHeatmapSection(
+          dash: _dash,
+          discovery: _discovery,
+          days: _days,
+          onRefresh: _load,
+          dashError: _dashError,
+          discoveryError: _discoveryError,
+        );
       case StudioSection.content:
-        return StudioVideoLibrarySection(videos: _videos, onRefresh: _load);
+        return StudioVideoLibrarySection(
+          key: ValueKey('video-library-$_contentEpoch'),
+          onRefresh: _load,
+          onInspectVideo: _inspectVideo,
+        );
       case StudioSection.planner:
-        return StudioPlannerSection(videos: _videos, dash: _dash, onRefresh: _load);
+        return StudioPlannerSection(
+          videos: _videos,
+          dash: _dash,
+          onRefresh: _load,
+          dashError: _dashError,
+          videosError: _videosError,
+        );
       case StudioSection.comments:
         return StudioCommentsManagerSection(videos: _videos);
       case StudioSection.monetization:
-        return StudioEarningsSection(dash: _dash);
+        return StudioEarningsSection(
+          onRefresh: _load,
+          dash: _dash,
+          linkAnalytics: _link,
+          linkError: _linkError,
+        );
       case StudioSection.copyright:
         return const StudioCopyrightSection();
       case StudioSection.settings:
@@ -246,11 +465,90 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen> {
   }
 }
 
+class _StudioSectionStrip extends StatelessWidget {
+  static const _tabs = <StudioNavItem>[
+    (StudioSection.dashboard, 'Home', XhareIcons.grid),
+    (StudioSection.analytics, 'Video Results', XhareIcons.chart),
+    (StudioSection.music, 'Music Analytics', XhareIcons.headphones),
+    (StudioSection.posts, 'Posts', XhareIcons.article),
+    (StudioSection.traffic, 'Traffic', XhareIcons.globe),
+  ];
+
+  final StudioSection section;
+  final ValueChanged<StudioSection> onSelect;
+  const _StudioSectionStrip({required this.section, required this.onSelect});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 47,
+      decoration: const BoxDecoration(
+        color: XhareColors.darkSurface1,
+        border: Border(bottom: BorderSide(color: XhareColors.darkBorder)),
+      ),
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        children: _tabs.map((tab) {
+          final selected = tab.$1 == section;
+          return Padding(
+            padding: const EdgeInsets.only(right: 6),
+            child: InkWell(
+              onTap: () => onSelect(tab.$1),
+              borderRadius: BorderRadius.circular(10),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 11),
+                decoration: BoxDecoration(
+                  color: selected ? XhareColors.primary : Colors.transparent,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: selected
+                        ? XhareColors.primary
+                        : XhareColors.darkBorder,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      tab.$3,
+                      size: 14,
+                      color: selected
+                          ? Colors.white
+                          : XhareColors.darkTextMuted,
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      tab.$2,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: selected
+                            ? FontWeight.w900
+                            : FontWeight.w600,
+                        color: selected
+                            ? Colors.white
+                            : XhareColors.darkTextMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+}
+
 class _StudioDrawer extends StatelessWidget {
   final StudioSection section;
   final XhareUser? me;
   final ValueChanged<StudioSection> onSelect;
-  const _StudioDrawer({required this.section, required this.me, required this.onSelect});
+  const _StudioDrawer({
+    required this.section,
+    required this.me,
+    required this.onSelect,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -263,7 +561,9 @@ class _StudioDrawer extends StatelessWidget {
             Container(
               padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
               decoration: const BoxDecoration(
-                border: Border(bottom: BorderSide(color: XhareColors.darkBorder)),
+                border: Border(
+                  bottom: BorderSide(color: XhareColors.darkBorder),
+                ),
               ),
               child: Row(
                 children: [
@@ -282,13 +582,19 @@ class _StudioDrawer extends StatelessWidget {
                           me?.displayName ?? 'Creator',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w900,
+                            fontSize: 15,
+                          ),
                         ),
                         Text(
                           '@${me?.username ?? 'creator'} · Studio',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted),
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            color: XhareColors.darkTextMuted,
+                          ),
                         ),
                       ],
                     ),
@@ -314,17 +620,23 @@ class _StudioDrawer extends StatelessWidget {
                 ListTile(
                   dense: true,
                   selected: item.$1 == section,
-                  selectedTileColor: XhareColors.primary.withValues(alpha: 0.15),
+                  selectedTileColor: XhareColors.primary.withValues(
+                    alpha: 0.15,
+                  ),
                   leading: Icon(
                     item.$3,
                     size: 19,
-                    color: item.$1 == section ? XhareColors.primary : XhareColors.darkTextMuted,
+                    color: item.$1 == section
+                        ? XhareColors.primary
+                        : XhareColors.darkTextMuted,
                   ),
                   title: Text(
                     item.$2,
                     style: TextStyle(
                       fontSize: 13,
-                      fontWeight: item.$1 == section ? FontWeight.w800 : FontWeight.w600,
+                      fontWeight: item.$1 == section
+                          ? FontWeight.w800
+                          : FontWeight.w600,
                       color: item.$1 == section ? Colors.white : Colors.white70,
                     ),
                   ),

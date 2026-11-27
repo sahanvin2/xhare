@@ -533,6 +533,113 @@ class XhareRepository {
     await _api.delete('/comments/${Uri.encodeComponent(commentId)}');
   }
 
+  Future<Map<String, dynamic>> fetchStudioPostsSummary() async {
+    final res = await _api.get('/posts/studio-summary');
+    return res is Map ? Map<String, dynamic>.from(res) : <String, dynamic>{};
+  }
+
+  Future<Map<String, dynamic>> fetchStudioLinkAnalytics() async {
+    final res = await _api.get('/studio/link-analytics');
+    return res is Map ? Map<String, dynamic>.from(res) : <String, dynamic>{};
+  }
+
+  Future<Map<String, dynamic>> fetchStudioDiscoveryAnalytics() async {
+    final res = await _api.get('/studio/discovery-analytics');
+    return res is Map ? Map<String, dynamic>.from(res) : <String, dynamic>{};
+  }
+
+  Future<Map<String, dynamic>> resetStudioTraffic({String videoId = 'all'}) async {
+    final res = await _api.post('/studio/analytics/reset', data: {'videoId': videoId});
+    return res is Map ? Map<String, dynamic>.from(res) : <String, dynamic>{};
+  }
+
+  Future<Map<String, dynamic>> fetchVideoEncodingStatus(String videoId) async {
+    final res = await _api.get('/videos/${Uri.encodeComponent(videoId)}/encoding-status');
+    return res is Map ? Map<String, dynamic>.from(res) : <String, dynamic>{};
+  }
+
+  Future<void> recordLinkClick({
+    required String targetType,
+    required String targetId,
+    required String creatorId,
+    required String url,
+    String? label,
+    String surface = 'mobile',
+  }) async {
+    try {
+      await _api.post('/analytics/link-click', data: {
+        'targetType': targetType,
+        'targetId': targetId,
+        'creatorId': creatorId,
+        'url': url,
+        if (label != null && label.isNotEmpty) 'label': label,
+        'surface': surface,
+      });
+    } catch (_) {}
+  }
+
+  Future<Map<String, dynamic>> fetchStudioContentPage({String? cursor, int limit = 80}) async {
+    final res = await _api.get('/studio/content', query: {
+      'limit': '$limit',
+      if (cursor != null && cursor.isNotEmpty) 'cursor': cursor,
+    });
+    return res is Map ? Map<String, dynamic>.from(res) : <String, dynamic>{};
+  }
+
+  Future<Map<String, dynamic>> fetchStudioCommentPage({String? videoId, String? cursor, int limit = 80}) async {
+    final res = await _api.get('/studio/comments', query: {
+      'limit': '$limit',
+      if (videoId != null && videoId.isNotEmpty) 'videoId': videoId,
+      if (cursor != null && cursor.isNotEmpty) 'cursor': cursor,
+    });
+    return res is Map ? Map<String, dynamic>.from(res) : <String, dynamic>{};
+  }
+
+  Future<Map<String, dynamic>> fetchNotificationPreferences() async {
+    final res = await _api.get('/notifications/preferences');
+    return res is Map ? Map<String, dynamic>.from(res) : <String, dynamic>{};
+  }
+
+  Future<Map<String, dynamic>> updateNotificationPreferences(Map<String, dynamic> prefs) async {
+    final res = await _api.patch('/notifications/preferences', data: prefs);
+    return res is Map ? Map<String, dynamic>.from(res) : <String, dynamic>{};
+  }
+
+  Future<Map<String, dynamic>> requestDataExport() async {
+    final res = await _api.post('/data-requests/export', data: {});
+    return res is Map ? Map<String, dynamic>.from(res) : <String, dynamic>{};
+  }
+
+  Future<Map<String, dynamic>> fetchDataArchive() async {
+    final res = await _api.get('/data-requests/download-archive');
+    return res is Map ? Map<String, dynamic>.from(res) : <String, dynamic>{};
+  }
+
+  Future<Map<String, dynamic>> fetchTopicTaxonomy({String lang = 'en'}) async {
+    final res = await _api.get('/topics', query: {'lang': lang});
+    return res is Map ? Map<String, dynamic>.from(res) : <String, dynamic>{};
+  }
+
+  Future<Map<String, dynamic>> fetchDiscoveryPreferences() async {
+    final res = await _api.get('/recommendations/preferences');
+    return res is Map ? Map<String, dynamic>.from(res) : <String, dynamic>{};
+  }
+
+  Future<Map<String, dynamic>> updateDiscoveryPreferences(Map<String, dynamic> patch) async {
+    final res = await _api.patch('/recommendations/preferences', data: patch);
+    return res is Map ? Map<String, dynamic>.from(res) : <String, dynamic>{};
+  }
+
+  Future<Map<String, dynamic>> resetRecommendations() async {
+    final res = await _api.post('/recommendations/reset', data: {});
+    return res is Map ? Map<String, dynamic>.from(res) : <String, dynamic>{};
+  }
+
+  Future<Map<String, dynamic>> connectLinkedAccount({required String provider, required String account}) async {
+    final res = await _api.post('/users/me/linked-accounts', data: {'provider': provider, 'account': account});
+    return res is Map ? Map<String, dynamic>.from(res) : <String, dynamic>{};
+  }
+
   Future<XhareWallet> fetchWallet() async {
     final res = await _api.get('/wallet');
     return XhareWallet.fromJson(Map<String, dynamic>.from(res as Map));
@@ -1119,6 +1226,11 @@ class XhareRepository {
     return _asList(res).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
   }
 
+  Future<List<Map<String, dynamic>>> fetchUserSessions() async {
+    final res = await _api.get('/users/me/sessions');
+    return _asList(res).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+  }
+
   Future<void> revokeSession(String sessionId) async {
     await _api.delete('/users/me/sessions/$sessionId');
   }
@@ -1260,7 +1372,7 @@ class XhareRepository {
   }
 
   Future<void> linkSocialAccount(String provider, String handle) async {
-    await _api.post('/users/me/linked-accounts', data: {'provider': provider, 'handle': handle});
+    await connectLinkedAccount(provider: provider, account: handle);
   }
 
   Future<void> unlinkSocialAccount(String provider) async {

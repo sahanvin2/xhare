@@ -14,6 +14,13 @@ bool _asBool(dynamic v, [bool fallback = false]) {
   return fallback;
 }
 
+double _asDouble(dynamic v, [double fallback = 0]) {
+  if (v is double) return v;
+  if (v is num) return v.toDouble();
+  if (v is String) return double.tryParse(v) ?? fallback;
+  return fallback;
+}
+
 class XhareAuthor {
   final String id;
   final String username;
@@ -68,6 +75,8 @@ class XhareUser {
   final int videoCount;
   final int likeCount;
   final String role;
+  final bool isPrivate;
+  final String createdAt;
 
   const XhareUser({
     required this.id,
@@ -89,6 +98,8 @@ class XhareUser {
     this.videoCount = 0,
     this.likeCount = 0,
     this.role = 'USER',
+    this.isPrivate = false,
+    this.createdAt = '',
   });
 
   factory XhareUser.fromJson(Map<String, dynamic> json) {
@@ -118,6 +129,8 @@ class XhareUser {
       videoCount: _asInt(json['videoCount'] ?? counts?['videos']),
       likeCount: _asInt(json['likeCount'] ?? counts?['likes']),
       role: (json['role'] ?? 'USER').toString(),
+      isPrivate: _asBool(json['isPrivate']),
+      createdAt: (json['createdAt'] ?? '').toString(),
     );
   }
 
@@ -141,6 +154,8 @@ class XhareUser {
         'videoCount': videoCount,
         'likeCount': likeCount,
         'role': role,
+        'isPrivate': isPrivate,
+        'createdAt': createdAt,
       };
 }
 
@@ -196,6 +211,10 @@ class XhareVideo {
   final XhareAuthor author;
   final String publishedAt;
   final List<String> hashtags;
+  final int impressionCount;
+  final int uniqueViewerCount;
+  final int averageWatchDurationMs;
+  final double completionRate;
 
   const XhareVideo({
     required this.id,
@@ -222,6 +241,10 @@ class XhareVideo {
     required this.author,
     required this.publishedAt,
     this.hashtags = const [],
+    this.impressionCount = 0,
+    this.uniqueViewerCount = 0,
+    this.averageWatchDurationMs = 0,
+    this.completionRate = 0,
   });
 
   XhareVideo copyWith({
@@ -263,6 +286,10 @@ class XhareVideo {
         author: author,
         publishedAt: publishedAt,
         hashtags: hashtags,
+        impressionCount: impressionCount,
+        uniqueViewerCount: uniqueViewerCount,
+        averageWatchDurationMs: averageWatchDurationMs,
+        completionRate: completionRate,
       );
 
   factory XhareVideo.fromJson(
@@ -350,6 +377,10 @@ class XhareVideo {
       author: XhareAuthor.fromJson(authorJson),
       publishedAt: (json['publishedAt'] ?? json['createdAt'] ?? DateTime.now().toIso8601String()).toString(),
       hashtags: tags.where((e) => e.isNotEmpty).toList(),
+      impressionCount: _asInt(json['impressionCount'] ?? stats?['impressionCount']),
+      uniqueViewerCount: _asInt(json['uniqueViewerCount'] ?? stats?['uniqueViewerCount']),
+      averageWatchDurationMs: _asInt(json['averageWatchDurationMs'] ?? stats?['averageWatchDurationMs']),
+      completionRate: _asDouble(json['completionRate'] ?? stats?['completionRate']),
     );
   }
 }
@@ -449,6 +480,7 @@ class XharePostAttachment {
   final String url;
   final String provider;
   final String? fileSize;
+  final int downloads;
 
   const XharePostAttachment({
     required this.id,
@@ -456,6 +488,7 @@ class XharePostAttachment {
     required this.url,
     required this.provider,
     this.fileSize,
+    this.downloads = 0,
   });
 
   factory XharePostAttachment.fromJson(Map<String, dynamic> json) => XharePostAttachment(
@@ -464,6 +497,7 @@ class XharePostAttachment {
         url: (json['url'] ?? '').toString(),
         provider: (json['provider'] ?? 'DIRECT').toString(),
         fileSize: json['fileSize']?.toString(),
+        downloads: _asInt(json['downloads']),
       );
 }
 
@@ -485,6 +519,8 @@ class XharePost {
   final String? videoTitle;
   final String? videoPosterUrl;
   final int readTimeMin;
+  final int readCount;
+  final int totalReadSec;
   final int viewCount;
   final int likeCount;
   final int commentCount;
@@ -514,6 +550,8 @@ class XharePost {
     this.videoTitle,
     this.videoPosterUrl,
     required this.readTimeMin,
+    this.readCount = 0,
+    this.totalReadSec = 0,
     required this.viewCount,
     required this.likeCount,
     required this.commentCount,
@@ -560,6 +598,8 @@ class XharePost {
         videoTitle: videoTitle,
         videoPosterUrl: videoPosterUrl,
         readTimeMin: readTimeMin,
+        readCount: readCount,
+        totalReadSec: totalReadSec,
         viewCount: viewCount,
         likeCount: likeCount ?? this.likeCount,
         commentCount: commentCount ?? this.commentCount,
@@ -607,6 +647,8 @@ class XharePost {
           ? AppConfig.resolveMediaUrl(json['videoPosterUrl'].toString())
           : null,
       readTimeMin: _asInt(json['readTimeMin'], 1),
+      readCount: _asInt(json['readCount']),
+      totalReadSec: _asInt(json['totalReadSec']),
       viewCount: _asInt(json['viewCount']),
       likeCount: _asInt(json['likeCount']),
       commentCount: _asInt(json['commentCount']),

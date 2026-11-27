@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
   Optional,
+  ServiceUnavailableException,
   UnauthorizedException,
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
@@ -189,6 +190,9 @@ export class WalletService {
    * signed checkout object for `payhere.startPayment(payment)`.
    */
   async createPayhereCheckout(userId: string, raw: unknown) {
+    if (this.config.get<string>("PAYMENTS_ENABLED", "false") !== "true") {
+      throw new ServiceUnavailableException("PayHere checkout is not available yet.");
+    }
     const input = payhereCheckoutSchema.parse(raw);
     const user = await this.prisma.client.user.findUnique({
       where: { id: userId },

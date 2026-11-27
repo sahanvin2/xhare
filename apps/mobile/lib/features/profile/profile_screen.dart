@@ -1,5 +1,7 @@
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
+import '../../core/network/api_client.dart';
 import '../../core/theme/xhare_icons.dart';
 import '../../core/theme/xhare_theme.dart';
 import '../../models/xhare_models.dart';
@@ -35,11 +37,12 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
   List<XhareVideo> _saved = [];
   List<XhareVideo> _liked = [];
   String? _loadedId;
+  final Map<String, bool> _pinOverrides = {};
 
   @override
   void initState() {
     super.initState();
-    _tabs = TabController(length: 6, vsync: this);
+    _tabs = TabController(length: 8, vsync: this);
   }
 
   @override
@@ -139,6 +142,8 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
   }
 
   Future<void> _showProfileMenuSheet(BuildContext context, XhareUser me, XhareAppState state) async {
+    const adminRoles = {'SUPER_ADMIN', 'ADMIN', 'SENIOR_MODERATOR', 'COMMUNITY_MODERATOR', 'COPYRIGHT_AGENT', 'SUPPORT_AGENT', 'LIVE_MODERATOR'};
+    final canAdmin = adminRoles.contains(me.role.toUpperCase());
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -191,16 +196,17 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                   Navigator.of(context).push(MaterialPageRoute(builder: (_) => const WalletScreen()));
                 },
               ),
-              _MenuRow(
-                icon: XhareIcons.shieldCheck,
-                iconColor: XhareColors.warning,
-                title: 'Admin Console',
-                subtitle: 'Platform Trust & Safety operations',
-                onTap: () {
-                  Navigator.of(ctx).pop();
-                  Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AdminConsoleScreen()));
-                },
-              ),
+              if (canAdmin)
+                _MenuRow(
+                  icon: XhareIcons.shieldCheck,
+                  iconColor: XhareColors.warning,
+                  title: 'Admin Console',
+                  subtitle: 'Platform Trust & Safety operations',
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AdminConsoleScreen()));
+                  },
+                ),
               const Divider(height: 16, color: Color(0xFF1F1F28)),
               _MenuRow(
                 icon: XhareIcons.settings,
@@ -263,6 +269,7 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
     final usernameCtrl = TextEditingController(text: me.username);
     final websiteCtrl = TextEditingController(text: me.websiteUrl);
     final locationCtrl = TextEditingController(text: me.location);
+    final occupationCtrl = TextEditingController(text: me.occupation);
     DateTime? dob = DateTime.tryParse(me.birthday);
     String gender = me.gender.toUpperCase().contains('FEMALE')
         ? 'FEMALE'
@@ -385,6 +392,14 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                             selectedBannerPreset = p.$2;
                           }),
                         ),
+                      TextButton.icon(
+                        onPressed: () => setSheet(() {
+                          newBannerDataUri = '';
+                          selectedBannerPreset = '';
+                        }),
+                        icon: const Icon(XhareIcons.refresh, size: 13, color: XhareColors.darkTextMuted),
+                        label: const Text('Reset banner', style: TextStyle(fontSize: 11, color: XhareColors.darkTextMuted)),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 16),
@@ -410,6 +425,13 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                             }
                           },
                           child: const Text('Change profile photo', style: TextStyle(color: XhareColors.primary, fontWeight: FontWeight.w800, fontSize: 12.5)),
+                        ),
+                        TextButton(
+                          onPressed: () => setSheet(() {
+                            newAvatarDataUri = '';
+                            selectedAvatarPreset = '';
+                          }),
+                          child: const Text('Reset photo', style: TextStyle(color: XhareColors.darkTextMuted, fontWeight: FontWeight.w700, fontSize: 12)),
                         ),
                         Row(
                           mainAxisAlignment: MainAxisAlignment.center,
@@ -462,6 +484,11 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                   TextField(
                     controller: locationCtrl,
                     decoration: const InputDecoration(labelText: 'Location', hintText: 'Sri Lanka'),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: occupationCtrl,
+                    decoration: const InputDecoration(labelText: 'Occupation / Role', hintText: 'Creator, Student, Engineer...'),
                   ),
                   const SizedBox(height: 10),
                   InkWell(
@@ -540,6 +567,7 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                                     bio: bioCtrl.text.trim(),
                                     websiteUrl: websiteCtrl.text.trim(),
                                     location: locationCtrl.text.trim(),
+                                    occupation: occupationCtrl.text.trim(),
                                     birthday: dob == null ? null : fmtDob(),
                                     gender: gender,
                                     avatarDataUri: newAvatarDataUri ?? (selectedAvatarPreset.isNotEmpty ? selectedAvatarPreset : null),
@@ -571,7 +599,94 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
     );
   }
 
-  Widget _buildVideoGrid(List<XhareVideo> list, String emptyMsg) {
+  int get _totalViews => _videos.fold<int>(0, (sum, v) => sum + v.viewCount);
+
+  int get _totalLikes => _videos.fold<int>(0, (sum, v) => sum + v.likeCount);
+
+  bool _isPinned(XhareVideo video) => _pinOverrides[video.id] ?? video.isPinned;
+
+  String _formatJoined(String raw) {
+    final date = DateTime.tryParse(raw);
+    if (date == null) return raw;
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    return '${months[date.month - 1]} ${date.day}, ${date.year}';
+  }
+
+  Future<void> _showVideoActions(XhareVideo video, XhareUser me) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Container(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+        decoration: BoxDecoration(
+          color: const Color(0xFF111116),
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+          border: Border.all(color: XhareColors.darkBorder),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(width: 40, height: 4, margin: const EdgeInsets.only(bottom: 12), decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(99))),
+            _MenuRow(
+              icon: XhareIcons.thumbtack,
+              title: _isPinned(video) ? 'Unpin from profile' : 'Pin to profile',
+              subtitle: _isPinned(video) ? 'Remove this video from your pinned tab' : 'Show this video first on your profile',
+              onTap: () async {
+                Navigator.of(ctx).pop();
+                final next = !_isPinned(video);
+                try {
+                  await ApiClient.instance.patch('/videos/${video.id}', data: {'isPinned': next});
+                  if (mounted) {
+                    setState(() => _pinOverrides[video.id] = next);
+                    showXhareToast(context, next ? 'Video pinned to profile' : 'Video unpinned');
+                  }
+                } catch (e) {
+                  if (mounted) showXhareToast(context, e.toString(), isError: true);
+                }
+              },
+            ),
+            _MenuRow(
+              icon: XhareIcons.share,
+              title: 'Share video',
+              subtitle: 'Send this video to friends or another app',
+              onTap: () {
+                Navigator.of(ctx).pop();
+                showXhareShareSheet(
+                  context,
+                  title: video.title,
+                  url: xhareWebLink('/videos/${video.id}'),
+                  heading: 'Share video',
+                  videoId: video.id,
+                );
+              },
+            ),
+            _MenuRow(
+              icon: XhareIcons.copy,
+              title: 'Copy video link',
+              subtitle: xhareWebLink('/videos/${video.id}'),
+              onTap: () async {
+                Navigator.of(ctx).pop();
+                await Clipboard.setData(ClipboardData(text: xhareWebLink('/videos/${video.id}')));
+                if (mounted) showXhareToast(context, 'Video link copied');
+              },
+            ),
+            _MenuRow(
+              icon: XhareIcons.link,
+              title: 'Copy channel URL',
+              subtitle: xhareWebLink('/@${me.username}'),
+              onTap: () async {
+                Navigator.of(ctx).pop();
+                await Clipboard.setData(ClipboardData(text: xhareWebLink('/@${me.username}')));
+                if (mounted) showXhareToast(context, 'Channel URL copied');
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildVideoGrid(List<XhareVideo> list, String emptyMsg, {bool manage = false, XhareUser? me}) {
     if (list.isEmpty) {
       return Center(
         child: Padding(
@@ -591,13 +706,138 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
       itemCount: list.length,
       itemBuilder: (_, i) {
         final v = list[i];
-        return XhareVideoGridCard(
-          video: v,
-          onTap: () => Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => VideoWatchScreen(video: v)),
-          ),
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            XhareVideoGridCard(
+              video: v,
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => VideoWatchScreen(video: v)),
+              ),
+            ),
+            if (manage && me != null)
+              Positioned(
+                top: 6,
+                right: 6,
+                child: InkWell(
+                  onTap: () => _showVideoActions(v, me),
+                  borderRadius: BorderRadius.circular(14),
+                  child: Container(
+                    width: 26,
+                    height: 26,
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.72),
+                      shape: BoxShape.circle,
+                      border: Border.all(color: Colors.white24),
+                    ),
+                    child: const Icon(XhareIcons.moreDotsVertical, size: 14, color: Colors.white),
+                  ),
+                ),
+              ),
+          ],
         );
       },
+    );
+  }
+
+  Widget _buildAboutTab(XhareUser me) {
+    Widget infoRow(IconData icon, String label, String value) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, size: 15, color: XhareColors.accent),
+            const SizedBox(width: 10),
+            SizedBox(
+              width: 92,
+              child: Text(label, style: const TextStyle(fontSize: 12, color: XhareColors.darkTextMuted, fontWeight: FontWeight.w700)),
+            ),
+            Expanded(
+              child: Text(value, style: const TextStyle(fontSize: 12.5, height: 1.35)),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 96),
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          decoration: BoxDecoration(
+            color: const Color(0xFF111116),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: const Color(0xFF23232D)),
+          ),
+          child: Column(
+            children: [
+              if (me.createdAt.isNotEmpty) ...[
+                infoRow(XhareIcons.cake, 'Joined', _formatJoined(me.createdAt)),
+                const Divider(height: 1, color: Color(0xFF1F1F28)),
+              ],
+              if (me.bio.isNotEmpty) ...[
+                infoRow(XhareIcons.info, 'Bio', me.bio),
+                const Divider(height: 1, color: Color(0xFF1F1F28)),
+              ],
+              if (me.location.isNotEmpty) ...[
+                infoRow(XhareIcons.globe, 'Location', me.location),
+                const Divider(height: 1, color: Color(0xFF1F1F28)),
+              ],
+              if (me.websiteUrl.isNotEmpty) ...[
+                infoRow(XhareIcons.link, 'Website', me.websiteUrl),
+                const Divider(height: 1, color: Color(0xFF1F1F28)),
+              ],
+              if (me.occupation.isNotEmpty) ...[
+                infoRow(XhareIcons.user, 'Occupation', me.occupation),
+                const Divider(height: 1, color: Color(0xFF1F1F28)),
+              ],
+              infoRow(XhareIcons.badgeCheck, 'Account', me.verified ? 'Verified creator' : 'Standard account'),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        const Text('TOTALS', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: XhareColors.darkTextMuted, letterSpacing: 0.6)),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            _MiniPill(count: formatCompactCount(me.followerCount), label: 'Followers'),
+            _MiniPill(count: formatCompactCount(me.followingCount), label: 'Following'),
+            _MiniPill(count: formatCompactCount(_totalViews), label: 'Views'),
+            _MiniPill(count: formatCompactCount(me.likeCount > 0 ? me.likeCount : _totalLikes), label: 'Likes'),
+            _MiniPill(count: formatCompactCount(me.videoCount > 0 ? me.videoCount : _videos.length), label: 'Videos'),
+          ],
+        ),
+        const SizedBox(height: 16),
+        const Text('CONTENT', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: XhareColors.darkTextMuted, letterSpacing: 0.6)),
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          decoration: BoxDecoration(
+            color: const Color(0xFF111116),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: const Color(0xFF23232D)),
+          ),
+          child: Column(
+            children: [
+              infoRow(XhareIcons.videoCamera, 'Videos', '${_videos.length} published videos'),
+              const Divider(height: 1, color: Color(0xFF1F1F28)),
+              infoRow(XhareIcons.timePast, 'Long videos', '${_videos.where((v) => v.kind.toUpperCase() == 'LONG' || v.durationMs >= 60000).length} long-form videos'),
+              const Divider(height: 1, color: Color(0xFF1F1F28)),
+              infoRow(XhareIcons.article, 'Posts', '${_posts.length} articles and posts'),
+              const Divider(height: 1, color: Color(0xFF1F1F28)),
+              infoRow(XhareIcons.folder, 'Playlists', '${_playlists.length} playlists'),
+              const Divider(height: 1, color: Color(0xFF1F1F28)),
+              infoRow(XhareIcons.bookmark, 'Saved', '${_saved.length} saved videos'),
+              const Divider(height: 1, color: Color(0xFF1F1F28)),
+              infoRow(XhareIcons.heart, 'Liked', '${_liked.length} liked videos'),
+            ],
+          ),
+        ),
+      ],
     );
   }
 
@@ -610,6 +850,7 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
 
     final me = state.me!;
     final longVideos = _videos.where((v) => v.kind.toUpperCase() == 'LONG' || v.durationMs >= 60000).toList();
+    final pinnedVideos = _videos.where(_isPinned).toList();
 
     return RefreshIndicator(
       onRefresh: () async {
@@ -794,11 +1035,15 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                               Text(me.bio, style: const TextStyle(fontSize: 13.5, height: 1.4)),
                             ],
                             const SizedBox(height: 12),
-                            Row(
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
                               children: [
                                 _MiniPill(count: formatCompactCount(me.followerCount), label: 'Followers'),
-                                const SizedBox(width: 8),
                                 _MiniPill(count: formatCompactCount(me.followingCount), label: 'Following'),
+                                _MiniPill(count: formatCompactCount(_totalViews), label: 'Views'),
+                                _MiniPill(count: formatCompactCount(me.likeCount > 0 ? me.likeCount : _totalLikes), label: 'Likes'),
+                                _MiniPill(count: formatCompactCount(me.videoCount > 0 ? me.videoCount : _videos.length), label: 'Videos'),
                               ],
                             ),
                             const SizedBox(height: 12),
@@ -855,6 +1100,8 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                     Tab(text: 'Long videos (${longVideos.length})'),
                     Tab(text: 'Posts (${_posts.length})'),
                     Tab(text: 'Playlists (${_playlists.length})'),
+                    Tab(text: 'Pinned (${pinnedVideos.length})'),
+                    Tab(text: 'About'),
                     Tab(text: 'Saved (${_saved.length})'),
                     Tab(text: 'Liked (${_liked.length})'),
                   ],
@@ -866,8 +1113,8 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
         body: TabBarView(
           controller: _tabs,
           children: [
-            _buildVideoGrid(_videos, 'No published videos yet.'),
-            _buildVideoGrid(longVideos, 'No long-form videos yet.'),
+            _buildVideoGrid(_videos, 'No published videos yet.', manage: true, me: me),
+            _buildVideoGrid(longVideos, 'No long-form videos yet.', manage: true, me: me),
             ListView(
               padding: const EdgeInsets.fromLTRB(14, 12, 14, 96),
               children: [
@@ -1032,6 +1279,8 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                   ),
               ],
             ),
+            _buildVideoGrid(pinnedVideos, 'No pinned videos yet.', manage: true, me: me),
+            _buildAboutTab(me),
             _buildVideoGrid(_saved, 'Videos you bookmark appear here.'),
             _buildVideoGrid(_liked, 'Videos you like appear here.'),
           ],

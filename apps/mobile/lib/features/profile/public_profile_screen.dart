@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../core/theme/xhare_icons.dart';
@@ -43,7 +44,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> with SingleTi
   @override
   void initState() {
     super.initState();
-    _tabs = TabController(length: 5, vsync: this);
+    _tabs = TabController(length: 6, vsync: this);
     _following = widget.initialAuthor?.following ?? false;
     _followerCount = widget.initialAuthor?.followerCount ?? 0;
     _load();
@@ -150,6 +151,216 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> with SingleTi
     );
   }
 
+  Widget _buildLockedBody() {
+    final username = _profile?.username ?? widget.usernameOrId;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(24, 36, 24, 64),
+      children: [
+        Center(
+          child: Container(
+            width: 78,
+            height: 78,
+            decoration: BoxDecoration(
+              color: const Color(0xFF14141A),
+              shape: BoxShape.circle,
+              border: Border.all(color: XhareColors.primary.withValues(alpha: 0.4)),
+            ),
+            child: const Icon(XhareIcons.lock, size: 30, color: XhareColors.primary),
+          ),
+        ),
+        const SizedBox(height: 18),
+        const Text(
+          'This account is private',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'Follow @$username to see their videos, posts, playlists and about information.',
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 13, color: XhareColors.darkTextMuted, height: 1.45),
+        ),
+        const SizedBox(height: 18),
+        if (!_following)
+          Center(
+            child: FilledButton(
+              onPressed: _toggleFollow,
+              style: FilledButton.styleFrom(
+                backgroundColor: XhareColors.primary,
+                shape: const StadiumBorder(),
+                padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 12),
+              ),
+              child: const Text('Follow to view', style: TextStyle(fontWeight: FontWeight.w900)),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildAboutTab() {
+    final profile = _profile;
+    if (profile == null) {
+      return const Center(child: Text('Profile unavailable', style: TextStyle(color: XhareColors.darkTextMuted)));
+    }
+    final totalViews = _videos.fold<int>(0, (sum, v) => sum + v.viewCount);
+    final totalLikes = _videos.fold<int>(0, (sum, v) => sum + v.likeCount);
+    final likes = profile.likeCount > 0 ? profile.likeCount : totalLikes;
+    final videoCount = profile.videoCount > 0 ? profile.videoCount : _videos.length;
+
+    Widget infoRow(IconData icon, String label, String value) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, size: 15, color: XhareColors.accent),
+            const SizedBox(width: 10),
+            SizedBox(
+              width: 92,
+              child: Text(label, style: const TextStyle(fontSize: 12, color: XhareColors.darkTextMuted, fontWeight: FontWeight.w700)),
+            ),
+            Expanded(
+              child: Text(value, style: const TextStyle(fontSize: 12.5, height: 1.35)),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final joinDate = DateTime.tryParse(profile.createdAt);
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    final joined = joinDate == null
+        ? profile.createdAt
+        : '${months[joinDate.month - 1]} ${joinDate.day}, ${joinDate.year}';
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 40),
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          decoration: BoxDecoration(
+            color: const Color(0xFF111116),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: const Color(0xFF23232D)),
+          ),
+          child: Column(
+            children: [
+              if (profile.createdAt.isNotEmpty) ...[
+                infoRow(XhareIcons.cake, 'Joined', joined),
+                const Divider(height: 1, color: Color(0xFF1F1F28)),
+              ],
+              if (profile.bio.isNotEmpty) ...[
+                infoRow(XhareIcons.info, 'Bio', profile.bio),
+                const Divider(height: 1, color: Color(0xFF1F1F28)),
+              ],
+              if (profile.location.isNotEmpty) ...[
+                infoRow(XhareIcons.globe, 'Location', profile.location),
+                const Divider(height: 1, color: Color(0xFF1F1F28)),
+              ],
+              if (profile.websiteUrl.isNotEmpty) ...[
+                infoRow(XhareIcons.link, 'Website', profile.websiteUrl),
+                const Divider(height: 1, color: Color(0xFF1F1F28)),
+              ],
+              if (profile.occupation.isNotEmpty) ...[
+                infoRow(XhareIcons.user, 'Occupation', profile.occupation),
+                const Divider(height: 1, color: Color(0xFF1F1F28)),
+              ],
+              infoRow(XhareIcons.badgeCheck, 'Account', profile.verified ? 'Verified creator' : 'Standard account'),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        const Text('TOTALS', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: XhareColors.darkTextMuted, letterSpacing: 0.6)),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            _PillCount(count: formatCompactCount(_followerCount), label: 'Followers'),
+            _PillCount(count: formatCompactCount(profile.followingCount), label: 'Following'),
+            _PillCount(count: formatCompactCount(totalViews), label: 'Views'),
+            _PillCount(count: formatCompactCount(likes), label: 'Likes'),
+            _PillCount(count: formatCompactCount(videoCount), label: 'Videos'),
+          ],
+        ),
+        const SizedBox(height: 16),
+        const Text('CONTENT', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: XhareColors.darkTextMuted, letterSpacing: 0.6)),
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          decoration: BoxDecoration(
+            color: const Color(0xFF111116),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: const Color(0xFF23232D)),
+          ),
+          child: Column(
+            children: [
+              infoRow(XhareIcons.videoCamera, 'Videos', '${_videos.length} published videos'),
+              const Divider(height: 1, color: Color(0xFF1F1F28)),
+              infoRow(XhareIcons.timePast, 'Long videos', '${_videos.where((v) => v.kind.toUpperCase() == 'LONG' || v.durationMs >= 60000).length} long-form videos'),
+              const Divider(height: 1, color: Color(0xFF1F1F28)),
+              infoRow(XhareIcons.article, 'Posts', '${_posts.length} articles and posts'),
+              const Divider(height: 1, color: Color(0xFF1F1F28)),
+              infoRow(XhareIcons.folder, 'Playlists', '${_playlists.length} playlists'),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _handleMoreAction(String value) async {
+    final profile = _profile;
+    if (profile == null) return;
+    switch (value) {
+      case 'report':
+        await showXhareReportSheet(
+          context,
+          targetType: 'profile',
+          targetId: profile.id,
+          label: '@${profile.username}',
+        );
+        break;
+      case 'copy':
+        await Clipboard.setData(ClipboardData(text: xhareWebLink('/@${profile.username}')));
+        if (mounted) showXhareToast(context, 'Profile link copied');
+        break;
+      case 'block':
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            backgroundColor: const Color(0xFF141418),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(20),
+              side: const BorderSide(color: XhareColors.darkBorder),
+            ),
+            title: Text('Block @${profile.username}?', style: const TextStyle(fontWeight: FontWeight.w900)),
+            content: const Text('They will not be able to message or follow you, and their content will be hidden from your feeds.',
+                style: TextStyle(fontSize: 13, color: XhareColors.darkTextMuted, height: 1.4)),
+            actions: [
+              TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
+              FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: XhareColors.danger),
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: const Text('Block'),
+              ),
+            ],
+          ),
+        );
+        if (confirmed != true) return;
+        try {
+          await _repo.blockUser(profile.id);
+          if (mounted) {
+            showXhareToast(context, 'Blocked @${profile.username}');
+            Navigator.of(context).pop();
+          }
+        } catch (e) {
+          if (mounted) showXhareToast(context, e.toString(), isError: true);
+        }
+        break;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final me = XhareStateScope.of(context).me;
@@ -160,6 +371,11 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> with SingleTi
     final isSelf = me != null && (_profile?.id == me.id || username.toLowerCase() == me.username.toLowerCase());
     final longVideos = _videos.where((v) => v.kind.toUpperCase() == 'LONG' || v.durationMs >= 60000).toList();
     final pinnedVideos = _videos.where((v) => v.isPinned).toList();
+    final totalViews = _videos.fold<int>(0, (sum, v) => sum + v.viewCount);
+    final totalLikes = _videos.fold<int>(0, (sum, v) => sum + v.likeCount);
+    final profileLikes = (_profile?.likeCount ?? 0) > 0 ? _profile!.likeCount : totalLikes;
+    final profileVideos = (_profile?.videoCount ?? 0) > 0 ? _profile!.videoCount : _videos.length;
+    final locked = !isSelf && (_profile?.isPrivate ?? false) && !_following;
 
     return Scaffold(
       backgroundColor: Colors.black,
@@ -170,6 +386,43 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> with SingleTi
           onPressed: () => Navigator.of(context).pop(),
         ),
         title: const XhareBrandLogo(height: 22),
+        actions: [
+          if (_profile != null && !isSelf)
+            PopupMenuButton<String>(
+              icon: const Icon(XhareIcons.moreDotsVertical, size: 19),
+              color: const Color(0xFF141418),
+              onSelected: (value) => _handleMoreAction(value),
+              itemBuilder: (_) => const [
+                PopupMenuItem(
+                  value: 'report',
+                  child: ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(XhareIcons.flag, size: 17, color: XhareColors.danger),
+                    title: Text('Report account', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
+                  ),
+                ),
+                PopupMenuItem(
+                  value: 'copy',
+                  child: ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(XhareIcons.copy, size: 17, color: XhareColors.accent),
+                    title: Text('Copy profile link', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
+                  ),
+                ),
+                PopupMenuItem(
+                  value: 'block',
+                  child: ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(XhareIcons.ban, size: 17, color: XhareColors.danger),
+                    title: Text('Block account', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
+                  ),
+                ),
+              ],
+            ),
+        ],
       ),
       body: _loading && _profile == null
           ? const Center(child: CircularProgressIndicator())
@@ -317,14 +570,21 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> with SingleTi
                                   ],
                                   const SizedBox(height: 14),
                                   // Rounded pill follower stats matching Web Image 11
-                                  Row(
+                                  Wrap(
+                                    spacing: 10,
+                                    runSpacing: 8,
                                     children: [
                                       _PillCount(count: formatCompactCount(_followerCount), label: 'Followers'),
-                                      const SizedBox(width: 10),
                                       _PillCount(
                                         count: formatCompactCount(_profile?.followingCount ?? 0),
                                         label: 'Following',
                                       ),
+                                      if (totalViews > 0)
+                                        _PillCount(count: formatCompactCount(totalViews), label: 'Views'),
+                                      if (profileLikes > 0)
+                                        _PillCount(count: formatCompactCount(profileLikes), label: 'Likes'),
+                                      if (profileVideos > 0)
+                                        _PillCount(count: formatCompactCount(profileVideos), label: 'Videos'),
                                     ],
                                   ),
                                   if (!isSelf) ...[
@@ -401,27 +661,31 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> with SingleTi
                           ],
                         ),
                       ),
-                      TabBar(
-                        controller: _tabs,
-                        isScrollable: true,
-                        tabAlignment: TabAlignment.start,
-                        indicatorColor: XhareColors.primary,
-                        labelColor: Colors.white,
-                        unselectedLabelColor: XhareColors.darkTextMuted,
-                        labelStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
-                        tabs: [
-                          Tab(text: 'Videos (${_videos.length})'),
-                          Tab(text: 'Long videos (${longVideos.length})'),
-                          Tab(text: 'Posts (${_posts.length})'),
-                          Tab(text: 'Playlists (${_playlists.length})'),
-                          Tab(text: 'Pinned (${pinnedVideos.length})'),
-                        ],
-                      ),
+                      if (!locked)
+                        TabBar(
+                          controller: _tabs,
+                          isScrollable: true,
+                          tabAlignment: TabAlignment.start,
+                          indicatorColor: XhareColors.primary,
+                          labelColor: Colors.white,
+                          unselectedLabelColor: XhareColors.darkTextMuted,
+                          labelStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                          tabs: [
+                            Tab(text: 'Videos (${_videos.length})'),
+                            Tab(text: 'Long videos (${longVideos.length})'),
+                            Tab(text: 'Posts (${_posts.length})'),
+                            Tab(text: 'Playlists (${_playlists.length})'),
+                            Tab(text: 'Pinned (${pinnedVideos.length})'),
+                            const Tab(text: 'About'),
+                          ],
+                        ),
                     ],
                   ),
                 ),
               ],
-              body: TabBarView(
+              body: locked
+                  ? _buildLockedBody()
+                  : TabBarView(
                 controller: _tabs,
                 children: [
                   _buildVideoGrid(_videos, 'No published videos yet.'),
@@ -582,6 +846,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> with SingleTi
                           },
                         ),
                   _buildVideoGrid(pinnedVideos, 'No pinned videos yet.'),
+                  _buildAboutTab(),
                 ],
               ),
             ),

@@ -37,6 +37,15 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
   List<XhareAuthor> _creators = [];
   List<Map<String, dynamic>> _games = [];
   List<XhareMusicTrack> _tracks = [];
+  List<UnifiedFeedEntry> _interestVideos = [];
+  List<UnifiedFeedEntry> _popularArticles = [];
+  List<UnifiedFeedEntry> _recentlyPublished = [];
+  List<UnifiedFeedEntry> _discoverNew = [];
+  List<Map<String, dynamic>> _topics = [];
+  List<Map<String, dynamic>> _hashtags = [];
+  List<Map<String, dynamic>> _sounds = [];
+  String _selectedTopic = 'all';
+  String _videoSort = 'trending';
 
   bool _didInit = false;
 
@@ -60,8 +69,11 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
         _repo.fetchExploreSections().catchError((_) => <String, dynamic>{}),
         _repo.fetchGamesCatalog().catchError((_) => <Map<String, dynamic>>[]),
         _repo.fetchMusicTracks(limit: 12).catchError((_) => <XhareMusicTrack>[]),
+        _repo.searchAll('').catchError((_) => <String, dynamic>{}),
       ]);
       final raw = results[0] as Map<String, dynamic>;
+      final suggestions = results[3] is Map ? Map<String, dynamic>.from(results[3] as Map) : <String, dynamic>{};
+      final taxonomy = raw['taxonomy'] is Map ? Map<String, dynamic>.from(raw['taxonomy'] as Map) : <String, dynamic>{};
       final sections = raw['sections'] is Map
           ? Map<String, dynamic>.from(raw['sections'] as Map)
           : <String, dynamic>{};
@@ -75,6 +87,22 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
         setState(() {
           _trending = parseEntries(sections['trendingNow']);
           _popularVideos = parseEntries(sections['popularVideos']);
+          _interestVideos = parseEntries(sections['exploreYourInterests']);
+          _popularArticles = parseEntries(sections['popularArticles']);
+          _recentlyPublished = parseEntries(sections['recentlyPublished']);
+          _discoverNew = parseEntries(sections['discoverSomethingNew']);
+          _topics = (taxonomy['quickFilters'] is List ? taxonomy['quickFilters'] as List : const [])
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
+          _hashtags = (suggestions['hashtags'] is List ? suggestions['hashtags'] as List : const [])
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
+          _sounds = (suggestions['sounds'] is List ? suggestions['sounds'] as List : const [])
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
           _communities = (sections['recommendedCommunities'] is List
                   ? sections['recommendedCommunities'] as List
                   : const [])
@@ -95,6 +123,285 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     } catch (_) {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  bool _matchesTopic(UnifiedFeedEntry entry) {
+    if (_selectedTopic == 'all') return true;
+    final text = [
+      entry.video?.title,
+      entry.video?.caption,
+      entry.video?.categoryName,
+      ...?entry.video?.hashtags,
+      entry.post?.title,
+      entry.post?.category,
+      entry.post?.body,
+    ].whereType<String>().join(' ').toLowerCase();
+    final needle = _selectedTopic.toLowerCase();
+    if (text.contains(needle)) return true;
+    String? first;
+    for (final word in needle.split(RegExp(r'[^a-z0-9]+'))) {
+      if (word.length > 2) {
+        first = word;
+        break;
+      }
+    }
+    return first != null && text.contains(first);
+  }
+
+  int _videoTime(XhareVideo? video) =>
+      DateTime.tryParse(video?.publishedAt ?? '')?.millisecondsSinceEpoch ?? 0;
+
+  List<UnifiedFeedEntry> get _visiblePopularVideos {
+    final filtered = _popularVideos.where(_matchesTopic).toList();
+    final source = filtered.isEmpty ? _popularVideos : filtered;
+    final list = [...source];
+    switch (_videoSort) {
+      case 'newest':
+        list.sort((a, b) => _videoTime(b.video).compareTo(_videoTime(a.video)));
+        break;
+      case 'long':
+        final longs = list.where((e) => (e.video?.durationMs ?? 0) >= 60000).toList()
+          ..sort((a, b) => (b.video?.durationMs ?? 0).compareTo(a.video?.durationMs ?? 0));
+        if (longs.isNotEmpty) return longs;
+        break;
+      case 'short':
+        final shorts = list.where((e) => (e.video?.durationMs ?? 0) < 60000).toList()
+          ..sort((a, b) => (b.video?.viewCount ?? 0).compareTo(a.video?.viewCount ?? 0));
+        if (shorts.isNotEmpty) return shorts;
+        break;
+    }
+    return list;
+  }
+
+  Widget _buildTopicFilters() {
+    if (_topics.isEmpty) return const SizedBox.shrink();
+    return SizedBox(
+      height: 44,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.only(bottom: 8),
+        children: [
+          for (final topic in _topics)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: ChoiceChip(
+                label: Text((topic['name'] ?? topic['slug'] ?? 'Topic').toString(), style: const TextStyle(fontSize: 12)),
+                selected: _selectedTopic == (topic['name'] ?? topic['slug'] ?? 'Topic').toString(),
+                selectedColor: XhareColors.primary.withValues(alpha: 0.26),
+                onSelected: (_) => setState(() {
+                  _selectedTopic = (topic['name'] ?? topic['slug'] ?? 'Topic').toString();
+                }),
+              ),
+            ),
+          if (_selectedTopic != 'all')
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: ActionChip(
+                avatar: const Icon(XhareIcons.cross, size: 12),
+                label: const Text('Clear', style: TextStyle(fontSize: 12)),
+                onPressed: () => setState(() => _selectedTopic = 'all'),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSortFilters() {
+    if (_popularVideos.isEmpty) return const SizedBox.shrink();
+    const options = [('trending', 'Trending'), ('newest', 'Newest'), ('long', 'Long'), ('short', 'Short')];
+    return SizedBox(
+      height: 42,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.only(bottom: 6),
+        children: [
+          for (final option in options)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: ChoiceChip(
+                label: Text(option.$2, style: const TextStyle(fontSize: 12)),
+                selected: _videoSort == option.$1,
+                selectedColor: XhareColors.accent.withValues(alpha: 0.22),
+                onSelected: (_) => setState(() => _videoSort = option.$1),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _videoStrip(String title, List<UnifiedFeedEntry> entries, {VoidCallback? onSeeAll}) {
+    final videos = entries.where((e) => e.video != null).toList();
+    if (videos.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
+              const Spacer(),
+              if (onSeeAll != null)
+                TextButton(
+                  onPressed: onSeeAll,
+                  child: const Text('See all →', style: TextStyle(color: XhareColors.accent, fontSize: 12, fontWeight: FontWeight.w800)),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          SizedBox(
+            height: 182,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: videos.take(10).length,
+              separatorBuilder: (_, _) => const SizedBox(width: 10),
+              itemBuilder: (_, i) {
+                final video = videos[i].video!;
+                return SizedBox(
+                  width: 130,
+                  child: XhareVideoGridCard(
+                    video: video,
+                    showTitle: true,
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => VideoWatchScreen(video: video)),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _articleSection(String title, List<UnifiedFeedEntry> entries) {
+    final posts = entries.where((e) => e.post != null).take(4).map((e) => e.post!).toList();
+    if (posts.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 6),
+          for (final post in posts)
+            Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              decoration: BoxDecoration(
+                color: const Color(0xFF111118),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: XhareColors.darkBorder),
+              ),
+              child: ListTile(
+                leading: post.coverUrl != null && post.coverUrl!.isNotEmpty
+                    ? ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: XhareNetworkImage(imageUrl: post.coverUrl!, width: 54, height: 44),
+                      )
+                    : const Icon(XhareIcons.article, color: XhareColors.primary),
+                title: Text(post.title, maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
+                subtitle: Text('@${post.author.username} · ${post.category} · ${formatCompactCount(post.viewCount)} views',
+                    style: const TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted)),
+                trailing: const Icon(XhareIcons.angleRight, size: 15),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => PostDetailScreen(post: post)),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _hashtagSection() {
+    if (_hashtags.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Trending Hashtags', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final tag in _hashtags.take(8))
+                ActionChip(
+                  avatar: const Icon(XhareIcons.atSign, size: 13, color: XhareColors.accent),
+                  label: Text(
+                    '#${(tag['name'] ?? tag['slug'] ?? 'trending').toString()}',
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                  ),
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const SearchOverlayScreen()),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _soundSection() {
+    if (_sounds.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Icon(XhareIcons.waveform, size: 16, color: XhareColors.accent),
+              SizedBox(width: 7),
+              Text('Trending Sounds', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
+            ],
+          ),
+          const SizedBox(height: 6),
+          for (final sound in _sounds.take(5))
+            ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              leading: Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: const Color(0xFF16161E),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: XhareColors.darkBorder),
+                ),
+                child: const Icon(XhareIcons.music, size: 16, color: XhareColors.accent),
+              ),
+              title: Text((sound['title'] ?? sound['name'] ?? 'XHARE Sound').toString(),
+                  maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+              subtitle: Text((sound['artist'] ?? sound['creatorName'] ?? 'XHARE Creator').toString(),
+                  maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted)),
+              trailing: const Icon(XhareIcons.playCircle, size: 18, color: XhareColors.primary),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const MusicHubScreen()),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _buildExploreExtras() {
+    return [
+      _articleSection('Popular Articles', _popularArticles),
+      _videoStrip('Explore Your Interests', _interestVideos),
+      _videoStrip('Recently Published', _recentlyPublished),
+      _videoStrip('Discover Something New', _discoverNew),
+      _hashtagSection(),
+      _soundSection(),
+    ];
   }
 
   @override
@@ -148,6 +455,8 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
       ),
     ];
 
+    final discoverVideos = _visiblePopularVideos;
+
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
@@ -200,7 +509,10 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
               );
             },
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 14),
+          _buildTopicFilters(),
+          _buildSortFilters(),
+          const SizedBox(height: 12),
 
           // Most Played Games Strip (Borderless Big Logo + Name Only)
           if (_games.isNotEmpty) ...[
@@ -334,7 +646,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
             const SizedBox(height: 20),
           ],
 
-          if (_popularVideos.isNotEmpty) ...[
+          if (discoverVideos.isNotEmpty) ...[
             Row(
               children: [
                 const Text('Videos For You', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
@@ -355,9 +667,9 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                 crossAxisSpacing: 10,
                 mainAxisSpacing: 10,
               ),
-              itemCount: _popularVideos.length.clamp(0, 6),
+              itemCount: discoverVideos.length.clamp(0, 6),
               itemBuilder: (_, i) {
-                final v = _popularVideos[i].video;
+                final v = discoverVideos[i].video;
                 if (v == null) return const SizedBox.shrink();
                 return XhareVideoGridCard(
                   video: v,
@@ -370,6 +682,8 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
             ),
             const SizedBox(height: 20),
           ],
+
+          ..._buildExploreExtras(),
 
           if (_trending.isNotEmpty) ...[
             Row(
@@ -562,6 +876,8 @@ class _SearchOverlayScreenState extends State<SearchOverlayScreen> {
   List<XhareCommunity> _comms = [];
   List<XhareVideo> _videos = [];
   List<XharePost> _posts = [];
+  List<Map<String, dynamic>> _hashtags = [];
+  List<Map<String, dynamic>> _sounds = [];
 
   @override
   void initState() {
@@ -603,6 +919,14 @@ class _SearchOverlayScreenState extends State<SearchOverlayScreen> {
               .whereType<Map>()
               .map((e) => XharePost.fromJson(Map<String, dynamic>.from(e)))
               .toList();
+          _hashtags = (raw['hashtags'] is List ? raw['hashtags'] as List : const [])
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
+          _sounds = (raw['sounds'] is List ? raw['sounds'] as List : const [])
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
           _loading = false;
         });
       }
@@ -617,6 +941,8 @@ class _SearchOverlayScreenState extends State<SearchOverlayScreen> {
     final showComms = (_filter == 'all' || _filter == 'community') && _comms.isNotEmpty;
     final showVideos = (_filter == 'all' || _filter == 'videos') && _videos.isNotEmpty;
     final showPosts = (_filter == 'all' || _filter == 'posts') && _posts.isNotEmpty;
+    final showHashtags = (_filter == 'all' || _filter == 'hashtags') && _hashtags.isNotEmpty;
+    final showSounds = (_filter == 'all' || _filter == 'sounds') && _sounds.isNotEmpty;
 
     return Scaffold(
       backgroundColor: Colors.black,
@@ -715,7 +1041,7 @@ class _SearchOverlayScreenState extends State<SearchOverlayScreen> {
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 children: [
                   _SearchFilterChip(
-                    label: 'All',
+                    label: 'Top',
                     active: _filter == 'all',
                     onTap: () => setState(() => _filter = 'all'),
                   ),
@@ -738,6 +1064,16 @@ class _SearchOverlayScreenState extends State<SearchOverlayScreen> {
                     label: 'Posts (${_posts.length})',
                     active: _filter == 'posts',
                     onTap: () => setState(() => _filter = 'posts'),
+                  ),
+                  _SearchFilterChip(
+                    label: 'Hashtags (${_hashtags.length})',
+                    active: _filter == 'hashtags',
+                    onTap: () => setState(() => _filter = 'hashtags'),
+                  ),
+                  _SearchFilterChip(
+                    label: 'Sounds (${_sounds.length})',
+                    active: _filter == 'sounds',
+                    onTap: () => setState(() => _filter = 'sounds'),
                   ),
                 ],
               ),
@@ -943,7 +1279,92 @@ class _SearchOverlayScreenState extends State<SearchOverlayScreen> {
                             ),
                           ),
                         ],
-                        if (!showPeople && !showComms && !showVideos && !showPosts)
+                        if (showHashtags) ...[
+                          const Text(
+                            'HASHTAGS',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.6,
+                              color: XhareColors.darkTextMuted,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          ..._hashtags.map(
+                            (h) => Container(
+                              margin: const EdgeInsets.only(bottom: 10),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF101014),
+                                borderRadius: BorderRadius.circular(18),
+                                border: Border.all(color: const Color(0xFF23232A)),
+                              ),
+                              child: ListTile(
+                                leading: const CircleAvatar(
+                                  backgroundColor: Color(0xFF1C1C24),
+                                  child: Icon(XhareIcons.atSign, size: 17, color: XhareColors.accent),
+                                ),
+                                title: Text(
+                                  '#${(h['name'] ?? h['slug'] ?? 'trending').toString()}',
+                                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
+                                ),
+                                subtitle: Text(
+                                  '${formatCompactCount((h['postCount'] ?? h['post_count'] ?? 0) is num ? ((h['postCount'] ?? h['post_count'] ?? 0) as num).toInt() : 0)} posts',
+                                  style: const TextStyle(fontSize: 12, color: XhareColors.darkTextMuted),
+                                ),
+                                trailing: const Icon(XhareIcons.angleRight, size: 15, color: XhareColors.darkTextMuted),
+                                onTap: () {
+                                  _ctrl.text = '#${(h['name'] ?? h['slug'] ?? '').toString()}';
+                                  _runSearch(_ctrl.text);
+                                },
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                        ],
+                        if (showSounds) ...[
+                          const Text(
+                            'SOUNDS',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.6,
+                              color: XhareColors.darkTextMuted,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          ..._sounds.map(
+                            (s) => Container(
+                              margin: const EdgeInsets.only(bottom: 10),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF101014),
+                                borderRadius: BorderRadius.circular(18),
+                                border: Border.all(color: const Color(0xFF23232A)),
+                              ),
+                              child: ListTile(
+                                leading: const CircleAvatar(
+                                  backgroundColor: Color(0xFF1C1C24),
+                                  child: Icon(XhareIcons.music, size: 17, color: XhareColors.accent),
+                                ),
+                                title: Text(
+                                  (s['title'] ?? s['name'] ?? 'XHARE Sound').toString(),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
+                                ),
+                                subtitle: Text(
+                                  (s['artist'] ?? s['creatorName'] ?? 'XHARE Creator').toString(),
+                                  style: const TextStyle(fontSize: 12, color: XhareColors.darkTextMuted),
+                                ),
+                                trailing: const Icon(XhareIcons.playCircle, size: 19, color: XhareColors.primary),
+                                onTap: () => Navigator.of(context).push(
+                                  MaterialPageRoute(builder: (_) => const MusicHubScreen()),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                        ],
+                        if (!showPeople && !showComms && !showVideos && !showPosts && !showHashtags && !showSounds)
                           const Padding(
                             padding: EdgeInsets.symmetric(vertical: 48),
                             child: Center(
