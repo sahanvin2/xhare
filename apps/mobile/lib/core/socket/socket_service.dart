@@ -1,6 +1,10 @@
 import 'dart:async';
+
 import 'package:socket_io_client/socket_io_client.dart' as io;
+
 import '../config/app_config.dart';
+import '../network/api_client.dart';
+import '../network/token_store.dart';
 
 /// Connects authenticated Socket.IO streams for real-time DMs (`/messages`)
 /// and live notifications (`/notifications`) via `handshake.auth.token`.
@@ -12,17 +16,36 @@ class SocketService {
   io.Socket? _notificationsSocket;
   String? _activeConversationId;
   String? _accessToken;
+  bool _lastConnectionState = false;
 
   final _messageCtrl = StreamController<Map<String, dynamic>>.broadcast();
   final _notificationCtrl = StreamController<Map<String, dynamic>>.broadcast();
+  final _connectionCtrl = StreamController<bool>.broadcast();
 
   Stream<Map<String, dynamic>> get messageEvents => _messageCtrl.stream;
-  Stream<Map<String, dynamic>> get notificationEvents => _notificationCtrl.stream;
+  Stream<Map<String, dynamic>> get notificationEvents =>
+      _notificationCtrl.stream;
+  Stream<bool> get connectionState => _connectionCtrl.stream;
+
+  bool get isConnected =>
+      _messagesSocket?.connected == true &&
+      _notificationsSocket?.connected == true;
+
+  void _emitConnectionState() {
+    final connected = isConnected;
+    if (connected == _lastConnectionState) return;
+    _lastConnectionState = connected;
+    _connectionCtrl.add(connected);
+  }
 
   void connect(String accessToken) {
+    if (accessToken.isEmpty) {
+      disconnect();
+      return;
+    }
+    if (_accessToken == accessToken && isConnected) return;
     disconnect();
     _accessToken = accessToken;
-    if (accessToken.isEmpty) return;
 
     final origin = AppConfig.apiOrigin;
     final opts = io.OptionBuilder()
@@ -38,7 +61,10 @@ class SocketService {
       if (convId != null && convId.isNotEmpty) {
         _messagesSocket?.emit('join:conversation', {'conversationId': convId});
       }
+      _emitConnectionState();
     });
+    _messagesSocket!.onDisconnect((_) => _emitConnectionState());
+    _messagesSocket!.onConnectError((_) => _emitConnectionState());
     _messagesSocket!.on('message:new', (data) {
       if (data is Map) {
         _messageCtrl.add(Map<String, dynamic>.from(data));
@@ -47,6 +73,9 @@ class SocketService {
     _messagesSocket!.connect();
 
     _notificationsSocket = io.io('$origin/notifications', opts);
+    _notificationsSocket!.onConnect((_) => _emitConnectionState());
+    _notificationsSocket!.onDisconnect((_) => _emitConnectionState());
+    _notificationsSocket!.onConnectError((_) => _emitConnectionState());
     _notificationsSocket!.on('notification:new', (data) {
       if (data is Map) {
         _notificationCtrl.add(Map<String, dynamic>.from(data));
@@ -61,10 +90,39 @@ class SocketService {
     connect(accessToken);
   }
 
+  /// Ensures both sockets are authenticated, refreshing the access token through
+  /// the shared API client first when a reconnect is required.
+  Future<bool> ensureConnected() async {
+    var token = await TokenStore.instance.getAccessToken();
+    if (token == null || token.isEmpty) {
+      disconnect();
+      return false;
+    }
+    if (_accessToken == token && isConnected) return true;
+
+    try {
+      await ApiClient.instance.get('/users/me');
+    } catch (_) {
+      // Offline or transient failure: keep the current token and retry the
+      // socket handshake anyway.
+    }
+
+    final refreshed = await TokenStore.instance.getAccessToken();
+    if (refreshed == null || refreshed.isEmpty) {
+      disconnect();
+      return false;
+    }
+    token = refreshed;
+    if (_accessToken != token || !isConnected) connect(token);
+    return true;
+  }
+
   void joinConversation(String conversationId) {
     _activeConversationId = conversationId;
     if (_messagesSocket?.connected == true) {
-      _messagesSocket?.emit('join:conversation', {'conversationId': conversationId});
+      _messagesSocket?.emit('join:conversation', {
+        'conversationId': conversationId,
+      });
     }
   }
 
@@ -81,5 +139,6 @@ class SocketService {
     _messagesSocket = null;
     _notificationsSocket?.dispose();
     _notificationsSocket = null;
+    _emitConnectionState();
   }
 }

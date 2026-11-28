@@ -11,6 +11,7 @@ import '../../l10n/app_strings.dart';
 import '../../models/xhare_models.dart';
 import '../../services/xhare_audio_controller.dart';
 import '../../services/xhare_repository.dart';
+import '../../widgets/xhare_dropdown.dart';
 import '../../widgets/xhare_widgets.dart';
 import 'widgets/sri_lanka_dotted_map.dart';
 import 'widgets/studio_charts.dart';
@@ -2484,42 +2485,32 @@ class _StudioVideoResultsSectionState extends State<StudioVideoResultsSection> {
         : widget.videos.length;
     final hasSelectedVideo =
         _selectedId == 'all' || widget.videos.any((v) => v.id == _selectedId);
-    return DropdownButtonFormField<String>(
+    return XhareDropdownFormField<String>(
       key: ValueKey('video-results-$_selectedId-${widget.videos.length}'),
       initialValue: _selectedId,
-      isExpanded: true,
-      decoration: const InputDecoration(
-        labelText: 'Inspect results for',
-        isDense: true,
-        prefixIcon: Icon(XhareIcons.videoCamera, size: 17),
-      ),
+      label: 'Inspect results for',
+      prefixIcon: const Icon(XhareIcons.videoCamera, size: 17),
+      searchable: true,
       items: [
-        DropdownMenuItem(
+        XhareDropdownItem(
           value: 'all',
-          child: Text(
-            'All Channel Videos ($channelCount)',
-            overflow: TextOverflow.ellipsis,
-          ),
+          label: 'All Channel Videos ($channelCount)',
         ),
         if (!hasSelectedVideo)
-          DropdownMenuItem(
+          XhareDropdownItem(
             value: _selectedId,
-            child: const Text(
-              'Selected video (outside recent 40)',
-              overflow: TextOverflow.ellipsis,
-            ),
+            label: 'Selected video (outside recent 40)',
           ),
         ...widget.videos.map(
-          (v) => DropdownMenuItem(
+          (v) => XhareDropdownItem(
             value: v.id,
-            child: Text(
-              '${v.title.isEmpty ? 'Untitled' : v.title} (${formatCompactCount(v.viewCount)} views)',
-              overflow: TextOverflow.ellipsis,
-            ),
+            label: '${v.title.isEmpty ? 'Untitled' : v.title} (${formatCompactCount(v.viewCount)} views)',
           ),
         ),
       ],
-      onChanged: _select,
+      onChanged: (value) {
+        if (value != null) _select(value);
+      },
     );
   }
 }
@@ -3550,8 +3541,7 @@ class _StudioTrafficHeatmapSectionState
                                 ),
                               ),
                               selected: _source == src,
-                              selectedColor: XhareColors.primary,
-                              onSelected: (_) => setState(() => _source = src),
+                                        onSelected: (_) => setState(() => _source = src),
                             ),
                           ),
                       ],
@@ -4404,7 +4394,6 @@ class _StudioVideoLibrarySectionState extends State<StudioVideoLibrarySection> {
                       ),
                     ),
                     selected: _status == status,
-                    selectedColor: XhareColors.primary,
                     onSelected: (_) => setState(() => _status = status),
                   ),
                 ),
@@ -4428,25 +4417,14 @@ class _StudioVideoLibrarySectionState extends State<StudioVideoLibrarySection> {
                 ),
               ),
               const Spacer(),
-              DropdownButton<String>(
+              XhareDropdown<String>(
                 value: _sort,
-                isDense: true,
-                underline: const SizedBox.shrink(),
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  color: Colors.white,
-                ),
+                dense: true,
+                width: 150,
                 items: const [
-                  DropdownMenuItem(
-                    value: 'newest',
-                    child: Text('Newest first'),
-                  ),
-                  DropdownMenuItem(value: 'views', child: Text('Most viewed')),
-                  DropdownMenuItem(
-                    value: 'watch',
-                    child: Text('Highest avg watch'),
-                  ),
+                  XhareDropdownItem(value: 'newest', label: 'Newest first'),
+                  XhareDropdownItem(value: 'views', label: 'Most viewed'),
+                  XhareDropdownItem(value: 'watch', label: 'Highest avg watch'),
                 ],
                 onChanged: (value) => setState(() => _sort = value ?? 'newest'),
               ),
@@ -5789,24 +5767,17 @@ class _StudioCommentsManagerSectionState
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-          child: DropdownButtonFormField<String>(
+          child: XhareDropdownFormField<String>(
             key: ValueKey('comments-filter-$_videoFilter'),
             initialValue: _videoFilter,
-            isExpanded: true,
-            decoration: const InputDecoration(
-              labelText: 'Filter by video',
-              isDense: true,
-              prefixIcon: Icon(XhareIcons.videoCamera, size: 17),
-            ),
+            label: 'Filter by video',
+            prefixIcon: const Icon(XhareIcons.videoCamera, size: 17),
             items: [
-              const DropdownMenuItem(value: '', child: Text('All videos')),
+              const XhareDropdownItem(value: '', label: 'All videos'),
               ...widget.videos.map(
-                (v) => DropdownMenuItem(
+                (v) => XhareDropdownItem(
                   value: v.id,
-                  child: Text(
-                    v.title.isEmpty ? 'Untitled' : v.title,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                  label: v.title.isEmpty ? 'Untitled' : v.title,
                 ),
               ),
             ],

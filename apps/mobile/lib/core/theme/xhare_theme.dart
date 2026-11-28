@@ -1,4 +1,4 @@
-﻿import 'package:flutter/services.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'xhare_palette.dart';
@@ -65,6 +65,10 @@ class XhareTheme {
             onPrimary: Colors.white,
             onSecondary: Colors.black,
             onSurface: XhareColors.darkText,
+            secondaryContainer: Color(0x2EFE2C55),
+            onSecondaryContainer: XhareColors.primary,
+            tertiary: XhareColors.primary,
+            onTertiary: Colors.white,
           )
         : const ColorScheme.light(
             primary: XhareColors.primary,
@@ -74,6 +78,10 @@ class XhareTheme {
             onPrimary: Colors.white,
             onSecondary: Colors.black,
             onSurface: XhareColors.lightText,
+            secondaryContainer: Color(0x2EFE2C55),
+            onSecondaryContainer: XhareColors.primary,
+            tertiary: XhareColors.primary,
+            onTertiary: Colors.white,
           );
     final typography = Typography.material2021();
     final baseText = (isDark ? typography.white : typography.black)
@@ -174,6 +182,32 @@ class XhareTheme {
           side: BorderSide(color: p.border),
         ),
       ),
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: ButtonStyle(
+          backgroundColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.selected)
+                ? XhareColors.primary.withValues(alpha: 0.18)
+                : p.surface2,
+          ),
+          foregroundColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.selected) ? XhareColors.primary : p.textMuted,
+          ),
+          iconColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.selected) ? XhareColors.primary : p.textMuted,
+          ),
+          side: WidgetStatePropertyAll<BorderSide>(BorderSide(color: p.border)),
+          shape: WidgetStatePropertyAll<OutlinedBorder>(
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          ),
+          textStyle: const WidgetStatePropertyAll<TextStyle>(
+            TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+          ),
+          padding: const WidgetStatePropertyAll<EdgeInsetsGeometry>(
+            EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          ),
+          minimumSize: const WidgetStatePropertyAll<Size>(Size(0, 40)),
+        ),
+      ),
       tabBarTheme: TabBarThemeData(
         labelColor: p.text,
         unselectedLabelColor: p.textMuted,
@@ -216,7 +250,7 @@ class XhareTheme {
         backgroundColor: p.surface1,
         selectedColor: p.primary.withValues(alpha: 0.18),
         labelStyle: TextStyle(color: p.text, fontSize: 12, fontWeight: FontWeight.w600),
-        secondaryLabelStyle: TextStyle(color: p.text, fontSize: 12, fontWeight: FontWeight.w700),
+        secondaryLabelStyle: TextStyle(color: p.primary, fontSize: 12, fontWeight: FontWeight.w700),
         side: BorderSide(color: p.border),
         shape: const StadiumBorder(),
       ),

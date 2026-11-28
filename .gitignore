@@ -52,4 +52,4 @@ apps/mobile/ios/Pods/
 
 # Generated artifacts
 prisma-generated/
-*.tsbuildinfo
+*.tsbuildinfo*.tgz

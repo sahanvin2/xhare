@@ -6,7 +6,7 @@ import {
 import { z } from "zod";
 import { MAX_COMMENT } from "@xhare/config";
 import { PrismaService } from "../prisma/prisma.service";
-import { QueueService } from "../queue/queue.service";
+import { NotificationsService } from "../notifications/notifications.service";
 
 const createCommentSchema = z.object({
   videoId: z.string().min(1),
@@ -54,7 +54,7 @@ export type CommentTreeNode = Omit<FlatCommentRow, "commentLikes"> & {
 export class CommentsService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly queue: QueueService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   private toTreeNode(r: FlatCommentRow): CommentTreeNode {
@@ -187,18 +187,22 @@ export class CommentsService {
     }
 
     if (video.authorId !== userId) {
-      await this.queue.enqueueNotification({
+      await this.notifications.dispatch({
         userId: video.authorId,
         type: "COMMENT",
         actorId: userId,
+        title: "New comment on Xhare",
+        body: "Someone commented on your video.",
         data: { videoId: video.id, commentId: comment.id },
       });
     }
     if (parentAuthorId && parentAuthorId !== userId && parentAuthorId !== video.authorId) {
-      await this.queue.enqueueNotification({
+      await this.notifications.dispatch({
         userId: parentAuthorId,
         type: "COMMENT",
         actorId: userId,
+        title: "New reply on Xhare",
+        body: "Someone replied to your comment.",
         data: { videoId: video.id, commentId: comment.id, parentId: input.parentId },
       });
     }

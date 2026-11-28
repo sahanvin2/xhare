@@ -9,6 +9,23 @@ import { NotificationsGateway } from "./notifications.gateway";
 
 const PREF_KEY = (userId: string): string => `notif:prefs:${userId}`;
 
+const ALWAYS_ALLOWED_NOTIFICATION_TYPES = new Set(["SYSTEM", "SECURITY"]);
+
+const PREF_KEY_BY_NOTIFICATION_TYPE: Record<string, string> = {
+  LIKE: "likes",
+  COMMENT_LIKE: "likes",
+  COMMENT: "comments",
+  MENTION: "mentions",
+  FOLLOW: "newFollowers",
+  NEW_FOLLOWER: "newFollowers",
+  MESSAGE: "messages",
+  LIVE: "live",
+  LIVE_STARTED: "live",
+  PROMOTION: "promotions",
+  PROMOTIONS: "promotions",
+  ANNOUNCEMENT: "promotions",
+};
+
 export interface PushSubscriptionInput {
   endpoint: string;
   keys: {
@@ -38,7 +55,22 @@ export class NotificationsService {
     });
     const hasMore = items.length > take;
     const slice = hasMore ? items.slice(0, take) : items;
-    return { items: slice, nextCursor: hasMore ? slice[slice.length - 1]?.id ?? null : null, hasMore };
+    const projected = slice.map((item) => ({
+      ...item,
+      ...projectTarget(item.data),
+    }));
+    return {
+      items: projected,
+      nextCursor: hasMore ? slice[slice.length - 1]?.id ?? null : null,
+      hasMore,
+    };
+  }
+
+  async unreadCount(userId: string) {
+    const count = await this.prisma.client.notification.count({
+      where: { userId, read: false },
+    });
+    return { count };
   }
 
   async dispatch(payload: {
@@ -49,6 +81,17 @@ export class NotificationsService {
     body: string;
     data?: Record<string, unknown>;
   }) {
+    const normalizedType = payload.type.toUpperCase();
+    if (!ALWAYS_ALLOWED_NOTIFICATION_TYPES.has(normalizedType)) {
+      const prefKey = PREF_KEY_BY_NOTIFICATION_TYPE[normalizedType];
+      if (prefKey) {
+        const prefs = await this.readPreferences(payload.userId);
+        if (prefs[prefKey] === false) {
+          return { queued: false, skipped: true };
+        }
+      }
+    }
+
     // 1. Emit immediate real-time WebSocket toast if user is online
     this.gateway.pushToUser(payload.userId, {
       type: payload.type,
@@ -62,6 +105,21 @@ export class NotificationsService {
     // 2. Persist in DB + dispatch Web Push & Email asynchronously via worker
     await this.queue.enqueueNotification(payload);
     return { queued: true };
+  }
+
+  private async readPreferences(userId: string): Promise<Record<string, boolean>> {
+    const defaults = defaultPreferences();
+    try {
+      const raw = await this.redis.get(PREF_KEY(userId));
+      if (!raw) return defaults;
+      const parsed: unknown = JSON.parse(raw);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        return defaults;
+      }
+      return { ...defaults, ...(parsed as Record<string, boolean>) };
+    } catch {
+      return defaults;
+    }
   }
 
   async subscribePush(userId: string, sub: PushSubscriptionInput, userAgent?: string) {
@@ -163,7 +221,7 @@ export class NotificationsService {
   }
 }
 
-function defaultPreferences() {
+function defaultPreferences(): Record<string, boolean> {
   return {
     likes: true,
     comments: true,
@@ -175,4 +233,80 @@ function defaultPreferences() {
     system: true,
     emailDigest: true,
   };
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function asNonEmptyString(value: unknown): string | null {
+  return typeof value === "string" && value.trim().length > 0 ? value.trim() : null;
+}
+
+const TARGET_DATA_KEYS: Array<{ key: string; type: string }> = [
+  { key: "commentId", type: "comment" },
+  { key: "videoId", type: "video" },
+  { key: "followerId", type: "user" },
+  { key: "orderId", type: "wallet" },
+  { key: "conversationId", type: "conversation" },
+  { key: "streamId", type: "live" },
+  { key: "postId", type: "post" },
+  { key: "giftId", type: "wallet" },
+];
+
+function projectTarget(dataValue: unknown): {
+  targetType: string | null;
+  targetId: string | null;
+  targetUrl: string | null;
+} {
+  const data = asRecord(dataValue);
+  let targetType = asNonEmptyString(data.targetType);
+  let targetId = asNonEmptyString(data.targetId);
+  if (!targetType || !targetId) {
+    for (const candidate of TARGET_DATA_KEYS) {
+      const value = asNonEmptyString(data[candidate.key]);
+      if (!value) continue;
+      targetType ??= candidate.type;
+      targetId ??= value;
+      break;
+    }
+  }
+  const explicitUrl =
+    asNonEmptyString(data.targetUrl) ??
+    asNonEmptyString(data.url) ??
+    asNonEmptyString(data.videoUrl);
+  return {
+    targetType,
+    targetId,
+    targetUrl: explicitUrl ?? buildTargetUrl(targetType, targetId, data),
+  };
+}
+
+function buildTargetUrl(
+  targetType: string | null,
+  targetId: string | null,
+  data: Record<string, unknown>,
+): string | null {
+  switch (targetType) {
+    case "video":
+      return targetId ? `/watch/${targetId}` : null;
+    case "comment": {
+      const videoId = asNonEmptyString(data.videoId);
+      return videoId ? `/watch/${videoId}` : null;
+    }
+    case "wallet":
+      return "/wallet";
+    case "conversation":
+      return "/messages";
+    case "live":
+      return "/live";
+    case "studio":
+      return "/studio";
+    case "post":
+      return targetId ? `/posts/${targetId}` : null;
+    default:
+      return null;
+  }
 }

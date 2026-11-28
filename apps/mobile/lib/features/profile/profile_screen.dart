@@ -8,6 +8,7 @@ import '../../l10n/app_strings.dart';
 import '../../models/xhare_models.dart';
 import '../../services/xhare_repository.dart';
 import '../../state/app_state.dart';
+import '../../widgets/xhare_dropdown.dart';
 import '../../widgets/xhare_widgets.dart';
 import '../admin/admin_console_screen.dart';
 import '../posts/post_detail_screen.dart';
@@ -274,7 +275,7 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                 },
               ),
               _MenuRow(
-                icon: XhareIcons.interrogation,
+                icon: Icons.help_outline_rounded,
                 title: context.l10n.t('menu.helpSupport'),
                 subtitle: 'Community Guidelines & FAQs',
                 onTap: () {
@@ -560,20 +561,17 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                     style: TextStyle(fontSize: 10.5, color: context.palette.textMuted),
                   ),
                   const SizedBox(height: 10),
-                  DropdownButtonFormField<String>(
+                  XhareDropdownFormField<String>(
                     initialValue: gender,
-                    borderRadius: BorderRadius.circular(16),
-                    dropdownColor: context.palette.menuBg,
-                    style: TextStyle(color: context.palette.menuText, fontSize: 13.5, fontWeight: FontWeight.w600),
-                    iconEnabledColor: context.palette.textMuted,
-                    decoration: const InputDecoration(labelText: 'Gender', isDense: true),
+                    label: 'Gender',
+                    enabled: !saving,
                     items: const [
-                      DropdownMenuItem(value: 'MALE', child: Text('Male')),
-                      DropdownMenuItem(value: 'FEMALE', child: Text('Female')),
-                      DropdownMenuItem(value: 'OTHER', child: Text('Other')),
-                      DropdownMenuItem(value: 'PREFER_NOT_TO_SAY', child: Text('Prefer not to say')),
+                      XhareDropdownItem(value: 'MALE', label: 'Male', icon: XhareIcons.mars),
+                      XhareDropdownItem(value: 'FEMALE', label: 'Female', icon: XhareIcons.venus),
+                      XhareDropdownItem(value: 'OTHER', label: 'Other', icon: XhareIcons.user),
+                      XhareDropdownItem(value: 'PREFER_NOT_TO_SAY', label: 'Prefer not to say', icon: XhareIcons.user),
                     ],
-                    onChanged: saving ? null : (v) => setSheet(() => gender = v ?? gender),
+                    onChanged: (v) => setSheet(() => gender = v ?? gender),
                   ),
                   const SizedBox(height: 10),
                   TextField(
@@ -1057,7 +1055,7 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                                             ),
                                             if (me.verified) ...[
                                               const SizedBox(width: 5),
-                                              const Icon(XhareIcons.badgeCheckSolid, size: 15, color: XhareColors.primary),
+                                              const Icon(Icons.verified_rounded, size: 15, color: XhareColors.primary),
                                             ],
                                           ],
                                         ),
@@ -1507,10 +1505,16 @@ class _AuthFormViewState extends State<_AuthFormView> {
             ),
           ),
           const SizedBox(height: 12),
-          XhareGenderSelectorField(
-            value: _gender,
+          XhareDropdownFormField<String>(
+            initialValue: _gender,
             label: context.l10n.t('auth.genderOptional'),
-            onChanged: (v) => setState(() => _gender = v),
+            items: const [
+              XhareDropdownItem(value: 'PREFER_NOT_TO_SAY', label: 'Prefer not to say', subtitle: 'Private', icon: XhareIcons.user),
+              XhareDropdownItem(value: 'MALE', label: 'Male', subtitle: 'He / Him', icon: XhareIcons.mars),
+              XhareDropdownItem(value: 'FEMALE', label: 'Female', subtitle: 'She / Her', icon: XhareIcons.venus),
+              XhareDropdownItem(value: 'NON_BINARY', label: 'Non-binary', subtitle: 'They / Them', icon: XhareIcons.venusMars),
+            ],
+            onChanged: (v) => setState(() => _gender = v ?? 'PREFER_NOT_TO_SAY'),
           ),
         ],
         const SizedBox(height: 12),
@@ -1578,7 +1582,7 @@ class _AuthFormViewState extends State<_AuthFormView> {
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute(builder: (_) => const HelpCenterScreen()),
             ),
-            icon: Icon(XhareIcons.interrogation, size: 15, color: context.palette.textMuted),
+            icon: Icon(Icons.help_outline_rounded, size: 15, color: context.palette.textMuted),
             label: Text(context.l10n.t('auth.helpCenterTerms'),
                 style: TextStyle(color: context.palette.textMuted, fontSize: 12.5)),
           ),

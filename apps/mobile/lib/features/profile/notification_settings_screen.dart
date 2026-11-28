@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+
 import '../../core/theme/xhare_icons.dart';
 import '../../core/theme/xhare_theme.dart';
 import '../../services/xhare_repository.dart';
@@ -10,10 +11,12 @@ class NotificationSettingsScreen extends StatefulWidget {
   const NotificationSettingsScreen({super.key, this.embedded = false});
 
   @override
-  State<NotificationSettingsScreen> createState() => _NotificationSettingsScreenState();
+  State<NotificationSettingsScreen> createState() =>
+      _NotificationSettingsScreenState();
 }
 
-class _NotificationSettingsScreenState extends State<NotificationSettingsScreen> {
+class _NotificationSettingsScreenState
+    extends State<NotificationSettingsScreen> {
   static const _defaults = <String, bool>{
     'likes': true,
     'comments': true,
@@ -28,16 +31,40 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
 
   static const _interactionRows = <(String, String, String)>[
     ('likes', 'Likes', 'When someone likes your videos or comments.'),
-    ('comments', 'Comments', 'When someone comments on your videos or replies to you.'),
-    ('mentions', 'Mentions & tags', 'When someone mentions you in a caption or comment.'),
-    ('newFollowers', 'New followers', 'When someone starts following your profile.'),
+    (
+      'comments',
+      'Comments',
+      'When someone comments on your videos or replies to you.',
+    ),
+    (
+      'mentions',
+      'Mentions & tags',
+      'When someone mentions you in a caption or comment.',
+    ),
+    (
+      'newFollowers',
+      'New followers',
+      'When someone starts following your profile.',
+    ),
     ('messages', 'Direct messages', 'When someone sends you a message.'),
-    ('live', 'LIVE notifications', 'When creators you follow start a live stream.'),
+    (
+      'live',
+      'LIVE notifications',
+      'When creators you follow start a live stream.',
+    ),
   ];
 
   static const _systemRows = <(String, String, String)>[
-    ('system', 'Account & security alerts', 'Important alerts about your login, password, or security.'),
-    ('promotions', 'Product announcements', 'New features, creator updates, and tips.'),
+    (
+      'system',
+      'Account & security alerts',
+      'Important alerts about your login, password, or security.',
+    ),
+    (
+      'promotions',
+      'Product announcements',
+      'New features, creator updates, and tips.',
+    ),
     ('emailDigest', 'Email digest', 'Receive activity digests via Xhare Mail.'),
   ];
 
@@ -45,8 +72,6 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
   final Map<String, bool> _prefs = {..._defaults};
   bool _loading = true;
   bool _saving = false;
-  bool _pushEnabled = false;
-  bool _priorityAlerts = false;
   String? _error;
 
   @override
@@ -89,8 +114,6 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
     });
     final payload = <String, dynamic>{
       for (final key in _defaults.keys) key: _prefs[key] == true,
-      'pushEnabled': _pushEnabled,
-      'priorityAlerts': _priorityAlerts,
     };
     try {
       await _repo.updateNotificationPreferences(payload);
@@ -112,7 +135,12 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
         : RefreshIndicator(
             onRefresh: _load,
             child: ListView(
-              padding: EdgeInsets.fromLTRB(14, 12, 14, widget.embedded ? 48 : 24),
+              padding: EdgeInsets.fromLTRB(
+                14,
+                12,
+                14,
+                widget.embedded ? 48 : 24,
+              ),
               children: [
                 if (_error != null) ...[
                   _ErrorBanner(message: _error!, onRetry: _load),
@@ -124,30 +152,51 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
                     color: context.palette.surface1,
                     borderRadius: BorderRadius.circular(16),
                     border: Border.all(color: context.palette.border),
-                    boxShadow: [BoxShadow(color: context.palette.shadow, blurRadius: 10, offset: const Offset(0, 4))],
+                    boxShadow: [
+                      BoxShadow(
+                        color: context.palette.shadow,
+                        blurRadius: 10,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
                   ),
                   child: Text(
                     'Choose which activities alert you across XHARE. Missing server keys safely fall back to the defaults shown here.',
-                    style: TextStyle(fontSize: 12.5, color: context.palette.textMuted, height: 1.4),
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: context.palette.textMuted,
+                      height: 1.4,
+                    ),
                   ),
                 ),
                 const SizedBox(height: 16),
                 const _SectionLabel('PUSH & PREMIUM ALERTS'),
-                _PrefCard(children: [
-                  SwitchListTile(
-                    value: _pushEnabled,
-                    title: const Text('Push notifications', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-                    subtitle: Text('Instant alerts on this device', style: TextStyle(fontSize: 11.5, color: context.palette.textMuted)),
-                    onChanged: (v) => setState(() => _pushEnabled = v),
-                  ),
-                  Divider(height: 1, color: context.palette.border),
-                  SwitchListTile(
-                    value: _priorityAlerts,
-                    title: const Text('Priority creator alerts', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-                    subtitle: Text('Premium drops and first-look announcements from creators you follow', style: TextStyle(fontSize: 11.5, color: context.palette.textMuted)),
-                    onChanged: (v) => setState(() => _priorityAlerts = v),
-                  ),
-                ]),
+                _PrefCard(
+                  children: [
+                    ListTile(
+                      leading: Icon(
+                        XhareIcons.bell,
+                        size: 18,
+                        color: context.palette.textMuted,
+                      ),
+                      title: const Text(
+                        'Push notifications are coming soon',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 14,
+                        ),
+                      ),
+                      subtitle: Text(
+                        'Device push and priority creator alerts are not available yet. In-app notifications are still delivered.',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: context.palette.textMuted,
+                        ),
+                      ),
+                      enabled: false,
+                    ),
+                  ],
+                ),
                 const SizedBox(height: 16),
                 const _SectionLabel('SOCIAL INTERACTIONS'),
                 _PrefCard(children: _rows(_interactionRows)),
@@ -163,10 +212,19 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
                     padding: const EdgeInsets.symmetric(vertical: 13),
                   ),
                   icon: _saving
-                      ? const SizedBox(width: 15, height: 15, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                      ? const SizedBox(
+                          width: 15,
+                          height: 15,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
                       : const Icon(XhareIcons.check, size: 15),
-                  label: Text(_saving ? 'Saving...' : 'Save notification preferences',
-                      style: const TextStyle(fontWeight: FontWeight.w800)),
+                  label: Text(
+                    _saving ? 'Saving...' : 'Save notification preferences',
+                    style: const TextStyle(fontWeight: FontWeight.w800),
+                  ),
                 ),
               ],
             ),
@@ -179,9 +237,16 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
           icon: const Icon(XhareIcons.angleLeft, size: 19),
           onPressed: () => Navigator.of(context).pop(),
         ),
-        title: const Text('Notification Preferences', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 17)),
+        title: const Text(
+          'Notification Preferences',
+          style: TextStyle(fontWeight: FontWeight.w900, fontSize: 17),
+        ),
         actions: [
-          IconButton(tooltip: 'Refresh', icon: const Icon(XhareIcons.refresh, size: 17), onPressed: _load),
+          IconButton(
+            tooltip: 'Refresh',
+            icon: const Icon(XhareIcons.refresh, size: 17),
+            onPressed: _load,
+          ),
         ],
       ),
       body: body,
@@ -192,12 +257,20 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
     final children = <Widget>[];
     for (var i = 0; i < rows.length; i++) {
       final row = rows[i];
-      children.add(SwitchListTile(
-        value: _prefs[row.$1] == true,
-        title: Text(row.$2, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-        subtitle: Text(row.$3, style: TextStyle(fontSize: 11.5, color: context.palette.textMuted)),
-        onChanged: (v) => setState(() => _prefs[row.$1] = v),
-      ));
+      children.add(
+        SwitchListTile(
+          value: _prefs[row.$1] == true,
+          title: Text(
+            row.$2,
+            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+          ),
+          subtitle: Text(
+            row.$3,
+            style: TextStyle(fontSize: 11.5, color: context.palette.textMuted),
+          ),
+          onChanged: (v) => setState(() => _prefs[row.$1] = v),
+        ),
+      );
       if (i < rows.length - 1) {
         children.add(Divider(height: 1, color: context.palette.border));
       }
@@ -216,7 +289,12 @@ class _SectionLabel extends StatelessWidget {
       padding: const EdgeInsets.only(left: 4, bottom: 8),
       child: Text(
         text,
-        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: context.palette.textMuted, letterSpacing: 0.6),
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w900,
+          color: context.palette.textMuted,
+          letterSpacing: 0.6,
+        ),
       ),
     );
   }
@@ -233,7 +311,13 @@ class _PrefCard extends StatelessWidget {
         color: context.palette.surface1,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: context.palette.border),
-        boxShadow: [BoxShadow(color: context.palette.shadow, blurRadius: 10, offset: const Offset(0, 4))],
+        boxShadow: [
+          BoxShadow(
+            color: context.palette.shadow,
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
       ),
       child: Column(children: children),
     );
@@ -256,13 +340,24 @@ class _ErrorBanner extends StatelessWidget {
       ),
       child: Row(
         children: [
-          const Icon(XhareIcons.exclamation, size: 16, color: XhareColors.danger),
+          const Icon(
+            XhareIcons.exclamation,
+            size: 16,
+            color: XhareColors.danger,
+          ),
           const SizedBox(width: 8),
           Expanded(
-            child: Text(message, maxLines: 3, overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 12, color: context.palette.text)),
+            child: Text(
+              message,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 12, color: context.palette.text),
+            ),
           ),
-          TextButton(onPressed: onRetry, child: const Text('Retry', style: TextStyle(fontSize: 12))),
+          TextButton(
+            onPressed: onRetry,
+            child: const Text('Retry', style: TextStyle(fontSize: 12)),
+          ),
         ],
       ),
     );

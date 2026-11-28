@@ -1,12 +1,12 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service";
-import { QueueService } from "../queue/queue.service";
+import { NotificationsService } from "../notifications/notifications.service";
 
 @Injectable()
 export class FollowsService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly queue: QueueService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   async follow(followerId: string, targetId: string) {
@@ -20,7 +20,7 @@ export class FollowsService {
       update: {},
     });
 
-    await this.queue.enqueueNotification({
+    await this.notifications.dispatch({
       userId: targetId,
       type: "NEW_FOLLOWER",
       actorId: followerId,

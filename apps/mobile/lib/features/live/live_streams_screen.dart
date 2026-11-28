@@ -6,6 +6,7 @@ import '../../core/theme/xhare_icons.dart';
 import '../../core/theme/xhare_theme.dart';
 import '../../services/xhare_repository.dart';
 import '../../state/app_state.dart';
+import '../../widgets/xhare_dropdown.dart';
 import '../../widgets/xhare_widgets.dart';
 
 /// Real Live Streams Hub & Live Chat Viewer wired to `/api/v1/live`.
@@ -71,7 +72,7 @@ class _LiveStreamsScreenState extends State<LiveStreamsScreen> {
             decoration: BoxDecoration(
               color: Theme.of(context).colorScheme.surface,
               borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-              border: Border.all(color: XhareColors.darkBorder),
+              border: Border.all(color: context.palette.border),
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -83,13 +84,17 @@ class _LiveStreamsScreenState extends State<LiveStreamsScreen> {
                 const SizedBox(height: 10),
                 TextField(controller: descCtrl, maxLines: 2, decoration: const InputDecoration(labelText: 'Description (optional)')),
                 const SizedBox(height: 10),
-                DropdownButtonFormField<String>(
+                XhareDropdownFormField<String>(
                   initialValue: cat,
-                  items: _categories.where((c) => c != 'All').map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
+                  label: 'Category',
+                  items: _categories
+                      .where((c) => c != 'All')
+                      .map((c) => XhareDropdownItem(value: c, label: c))
+                      .toList(),
+                  enabled: !starting,
                   onChanged: (v) {
                     if (v != null) setSheetState(() => cat = v);
                   },
-                  decoration: const InputDecoration(labelText: 'Category', isDense: true),
                 ),
                 const SizedBox(height: 16),
                 FilledButton.icon(
@@ -141,7 +146,7 @@ class _LiveStreamsScreenState extends State<LiveStreamsScreen> {
       backgroundColor: Colors.black,
       appBar: AppBar(
         backgroundColor: Colors.black,
-        leading: IconButton(icon: const Icon(XhareIcons.angleLeft, size: 19), onPressed: () => Navigator.of(context).pop()),
+        leading: IconButton(icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 19), onPressed: () => Navigator.of(context).pop()),
         title: const Row(
           children: [
             Icon(XhareIcons.bolt, color: XhareColors.primary, size: 18),
@@ -176,7 +181,6 @@ class _LiveStreamsScreenState extends State<LiveStreamsScreen> {
                 return ChoiceChip(
                   label: Text(c, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
                   selected: active,
-                  selectedColor: XhareColors.primary,
                   onSelected: (_) {
                     setState(() => _selectedCategory = c);
                     _load();
@@ -200,7 +204,7 @@ class _LiveStreamsScreenState extends State<LiveStreamsScreen> {
                               const SizedBox(height: 12),
                               const Text('No live broadcasts right now', textAlign: TextAlign.center, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
                               const SizedBox(height: 6),
-                              const Text('Be the first creator to start a live stream & chat with viewers!', textAlign: TextAlign.center, style: TextStyle(color: XhareColors.darkTextMuted, fontSize: 12.5)),
+                              Text('Be the first creator to start a live stream & chat with viewers!', textAlign: TextAlign.center, style: TextStyle(color: context.palette.textMuted, fontSize: 12.5)),
                               const SizedBox(height: 16),
                               Center(
                                 child: FilledButton.icon(
@@ -229,9 +233,9 @@ class _LiveStreamsScreenState extends State<LiveStreamsScreen> {
                                 child: Container(
                                   padding: const EdgeInsets.all(12),
                                   decoration: BoxDecoration(
-                                    color: const Color(0xFF111118),
+                                    color: context.palette.surface1,
                                     borderRadius: BorderRadius.circular(18),
-                                    border: Border.all(color: status == 'LIVE' ? XhareColors.primary.withValues(alpha: 0.5) : XhareColors.darkBorder),
+                                    border: Border.all(color: status == 'LIVE' ? XhareColors.primary.withValues(alpha: 0.5) : context.palette.border),
                                   ),
                                   child: Row(
                                     children: [
@@ -249,18 +253,18 @@ class _LiveStreamsScreenState extends State<LiveStreamsScreen> {
                                                 Container(
                                                   padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                                                   decoration: BoxDecoration(
-                                                    color: status == 'LIVE' ? XhareColors.primary : XhareColors.darkSurface2,
+                                                    color: status == 'LIVE' ? XhareColors.primary : context.palette.surface2,
                                                     borderRadius: BorderRadius.circular(8),
                                                   ),
                                                   child: Text(status, style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.w900, color: Colors.white)),
                                                 ),
                                                 const SizedBox(width: 6),
-                                                Text('${s['viewerCount'] ?? 0} watching', style: const TextStyle(fontSize: 11, color: XhareColors.accent, fontWeight: FontWeight.w700)),
+                                                Text('${s['viewerCount'] ?? 0} watching', style: TextStyle(fontSize: 11, color: context.palette.primary, fontWeight: FontWeight.w700)),
                                               ],
                                             ),
                                             const SizedBox(height: 4),
                                             Text((s['title'] ?? 'Live Stream').toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14)),
-                                            Text('@${host['username'] ?? 'creator'} · ${s['category'] ?? 'Live'}', style: const TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted)),
+                                            Text('@${host['username'] ?? 'creator'} · ${s['category'] ?? 'Live'}', style: TextStyle(fontSize: 11.5, color: context.palette.textMuted)),
                                           ],
                                         ),
                                       ),
@@ -346,7 +350,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       backgroundColor: Colors.black,
       appBar: AppBar(
         backgroundColor: Colors.black,
-        leading: IconButton(icon: const Icon(XhareIcons.angleLeft, size: 19), onPressed: () => Navigator.of(context).pop()),
+        leading: IconButton(icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 19), onPressed: () => Navigator.of(context).pop()),
         title: Text((widget.stream['title'] ?? 'Live Broadcast').toString(), style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w900)),
         actions: [
           if (isHost)
@@ -390,7 +394,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
                         child: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                           decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(10), border: Border.all(color: Colors.white24)),
-                          child: Text('OBS Key: $streamKey (Tap to copy)', style: const TextStyle(fontSize: 11, fontFamily: 'monospace', color: XhareColors.accent)),
+                          child: Text('OBS Key: $streamKey (Tap to copy)', style: TextStyle(fontSize: 11, fontFamily: 'monospace', color: context.palette.textMuted)),
                         ),
                       ),
                     ],
@@ -424,7 +428,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
                   child: Text.rich(
                     TextSpan(
                       children: [
-                        TextSpan(text: '$sender: ', style: const TextStyle(fontWeight: FontWeight.w900, color: XhareColors.accent, fontSize: 12.5)),
+                        TextSpan(text: '$sender: ', style: TextStyle(fontWeight: FontWeight.w900, color: context.palette.primary, fontSize: 12.5)),
                         TextSpan(text: (m['message'] ?? '').toString(), style: const TextStyle(fontSize: 12.5, color: Colors.white)),
                       ],
                     ),

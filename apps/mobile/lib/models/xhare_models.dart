@@ -41,12 +41,21 @@ class XhareAuthor {
   });
 
   factory XhareAuthor.fromJson(Map<String, dynamic> json) {
-    final counts = json['_count'] is Map ? Map<String, dynamic>.from(json['_count'] as Map) : null;
-    final rawAvatar = (json['avatarUrl'] ?? json['avatarKey'] ?? json['avatar_url'])?.toString();
+    final counts = json['_count'] is Map
+        ? Map<String, dynamic>.from(json['_count'] as Map)
+        : null;
+    final rawAvatar =
+        (json['avatarUrl'] ?? json['avatarKey'] ?? json['avatar_url'])
+            ?.toString();
     return XhareAuthor(
       id: (json['id'] ?? '').toString(),
       username: (json['username'] ?? 'creator').toString(),
-      displayName: (json['displayName'] ?? json['display_name'] ?? json['username'] ?? 'Xhare Creator').toString(),
+      displayName:
+          (json['displayName'] ??
+                  json['display_name'] ??
+                  json['username'] ??
+                  'Xhare Creator')
+              .toString(),
       avatarUrl: AppConfig.resolveMediaUrl(rawAvatar),
       verified: _asBool(json['verified'] ?? json['isVerified']),
       followerCount: _asInt(json['followerCount'] ?? counts?['followers']),
@@ -103,8 +112,12 @@ class XhareUser {
   });
 
   factory XhareUser.fromJson(Map<String, dynamic> json) {
-    final profile = json['profile'] is Map ? Map<String, dynamic>.from(json['profile'] as Map) : null;
-    final counts = json['_count'] is Map ? Map<String, dynamic>.from(json['_count'] as Map) : null;
+    final profile = json['profile'] is Map
+        ? Map<String, dynamic>.from(json['profile'] as Map)
+        : null;
+    final counts = json['_count'] is Map
+        ? Map<String, dynamic>.from(json['_count'] as Map)
+        : null;
     final rawAvatar = (json['avatarUrl'] ?? json['avatarKey'])?.toString();
     final rawBanner = (json['bannerUrl'] ?? json['bannerKey'])?.toString();
     final rawDob = (profile?['birthday'] ?? json['birthday'] ?? '').toString();
@@ -112,12 +125,15 @@ class XhareUser {
     return XhareUser(
       id: (json['id'] ?? '').toString(),
       username: (json['username'] ?? 'user').toString(),
-      displayName: (json['displayName'] ?? json['username'] ?? 'Xhare User').toString(),
+      displayName: (json['displayName'] ?? json['username'] ?? 'Xhare User')
+          .toString(),
       email: json['email']?.toString(),
       bio: (profile?['bio'] ?? json['bio'] ?? '').toString(),
-      websiteUrl: (profile?['websiteUrl'] ?? json['websiteUrl'] ?? '').toString(),
+      websiteUrl: (profile?['websiteUrl'] ?? json['websiteUrl'] ?? '')
+          .toString(),
       location: (profile?['location'] ?? json['location'] ?? '').toString(),
-      occupation: (profile?['occupation'] ?? json['occupation'] ?? '').toString(),
+      occupation: (profile?['occupation'] ?? json['occupation'] ?? '')
+          .toString(),
       gender: (profile?['pronoun'] ?? json['gender'] ?? '').toString(),
       birthday: cleanDob,
       avatarUrl: AppConfig.resolveMediaUrl(rawAvatar),
@@ -135,28 +151,28 @@ class XhareUser {
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'username': username,
-        'displayName': displayName,
-        'email': email,
-        'bio': bio,
-        'websiteUrl': websiteUrl,
-        'location': location,
-        'occupation': occupation,
-        'gender': gender,
-        'birthday': birthday,
-        'avatarUrl': avatarUrl,
-        'bannerUrl': bannerUrl,
-        'verified': verified,
-        'isFollowing': isFollowing,
-        'followerCount': followerCount,
-        'followingCount': followingCount,
-        'videoCount': videoCount,
-        'likeCount': likeCount,
-        'role': role,
-        'isPrivate': isPrivate,
-        'createdAt': createdAt,
-      };
+    'id': id,
+    'username': username,
+    'displayName': displayName,
+    'email': email,
+    'bio': bio,
+    'websiteUrl': websiteUrl,
+    'location': location,
+    'occupation': occupation,
+    'gender': gender,
+    'birthday': birthday,
+    'avatarUrl': avatarUrl,
+    'bannerUrl': bannerUrl,
+    'verified': verified,
+    'isFollowing': isFollowing,
+    'followerCount': followerCount,
+    'followingCount': followingCount,
+    'videoCount': videoCount,
+    'likeCount': likeCount,
+    'role': role,
+    'isPrivate': isPrivate,
+    'createdAt': createdAt,
+  };
 }
 
 class XhareSubtitleTrack {
@@ -176,7 +192,8 @@ class XhareSubtitleTrack {
     required this.url,
   });
 
-  factory XhareSubtitleTrack.fromJson(Map<String, dynamic> json) => XhareSubtitleTrack(
+  factory XhareSubtitleTrack.fromJson(Map<String, dynamic> json) =>
+      XhareSubtitleTrack(
         id: (json['id'] ?? '').toString(),
         videoId: (json['videoId'] ?? '').toString(),
         lang: (json['lang'] ?? 'en').toString(),
@@ -260,45 +277,48 @@ class XhareVideo {
     String? status,
     String? visibility,
     String? scheduledAt,
-  }) =>
-      XhareVideo(
-        id: id,
-        authorId: authorId,
-        kind: kind,
-        status: status ?? this.status,
-        visibility: visibility ?? this.visibility,
-        scheduledAt: scheduledAt ?? this.scheduledAt,
-        categoryName: categoryName,
-        title: title ?? this.title,
-        caption: caption ?? this.caption,
-        thumbUrl: thumbUrl,
-        videoUrl: videoUrl,
-        qualityStreams: qualityStreams,
-        durationMs: durationMs,
-        viewCount: viewCount ?? this.viewCount,
-        likeCount: likeCount ?? this.likeCount,
-        commentCount: commentCount ?? this.commentCount,
-        shareCount: shareCount ?? this.shareCount,
-        saveCount: saveCount ?? this.saveCount,
-        liked: liked ?? this.liked,
-        saved: saved ?? this.saved,
-        isPinned: isPinned,
-        author: author,
-        publishedAt: publishedAt,
-        hashtags: hashtags,
-        impressionCount: impressionCount,
-        uniqueViewerCount: uniqueViewerCount,
-        averageWatchDurationMs: averageWatchDurationMs,
-        completionRate: completionRate,
-      );
+  }) => XhareVideo(
+    id: id,
+    authorId: authorId,
+    kind: kind,
+    status: status ?? this.status,
+    visibility: visibility ?? this.visibility,
+    scheduledAt: scheduledAt ?? this.scheduledAt,
+    categoryName: categoryName,
+    title: title ?? this.title,
+    caption: caption ?? this.caption,
+    thumbUrl: thumbUrl,
+    videoUrl: videoUrl,
+    qualityStreams: qualityStreams,
+    durationMs: durationMs,
+    viewCount: viewCount ?? this.viewCount,
+    likeCount: likeCount ?? this.likeCount,
+    commentCount: commentCount ?? this.commentCount,
+    shareCount: shareCount ?? this.shareCount,
+    saveCount: saveCount ?? this.saveCount,
+    liked: liked ?? this.liked,
+    saved: saved ?? this.saved,
+    isPinned: isPinned,
+    author: author,
+    publishedAt: publishedAt,
+    hashtags: hashtags,
+    impressionCount: impressionCount,
+    uniqueViewerCount: uniqueViewerCount,
+    averageWatchDurationMs: averageWatchDurationMs,
+    completionRate: completionRate,
+  );
 
   factory XhareVideo.fromJson(
     Map<String, dynamic> json, {
     bool? likedOverride,
     bool? savedOverride,
   }) {
-    final stats = json['stats'] is Map ? Map<String, dynamic>.from(json['stats'] as Map) : null;
-    final assets = (json['assets'] is List) ? (json['assets'] as List) : const [];
+    final stats = json['stats'] is Map
+        ? Map<String, dynamic>.from(json['stats'] as Map)
+        : null;
+    final assets = (json['assets'] is List)
+        ? (json['assets'] as List)
+        : const [];
     String resolvedVideo = '';
     final qualityMap = <String, String>{};
     for (final rawAsset in assets) {
@@ -308,7 +328,8 @@ class XhareVideo {
         if (t.startsWith('hls_') && u.isNotEmpty) {
           final label = t.replaceFirst('hls_', '');
           qualityMap[label] = AppConfig.resolveMediaUrl(u);
-        } else if ((t == 'hls' || u.contains('playlist.m3u8')) && resolvedVideo.isEmpty) {
+        } else if ((t == 'hls' || u.contains('playlist.m3u8')) &&
+            resolvedVideo.isEmpty) {
           resolvedVideo = u;
         }
       }
@@ -344,13 +365,17 @@ class XhareVideo {
         if (h is String) {
           tags.add(h);
         } else if (h is Map && h['hashtag'] is Map) {
-          tags.add((h['hashtag']['name'] ?? h['hashtag']['slug'] ?? '').toString());
+          tags.add(
+            (h['hashtag']['name'] ?? h['hashtag']['slug'] ?? '').toString(),
+          );
         } else if (h is Map && h['name'] != null) {
           tags.add(h['name'].toString());
         }
       }
     }
-    final catMap = json['category'] is Map ? Map<String, dynamic>.from(json['category'] as Map) : null;
+    final catMap = json['category'] is Map
+        ? Map<String, dynamic>.from(json['category'] as Map)
+        : null;
 
     return XhareVideo(
       id: (json['id'] ?? '').toString(),
@@ -359,14 +384,17 @@ class XhareVideo {
       status: (json['status'] ?? 'PUBLISHED').toString(),
       visibility: (json['visibility'] ?? 'PUBLIC').toString(),
       scheduledAt: json['scheduledAt']?.toString(),
-      categoryName: catMap?['name']?.toString() ?? json['categoryName']?.toString(),
+      categoryName:
+          catMap?['name']?.toString() ?? json['categoryName']?.toString(),
       title: (json['title'] ?? 'Untitled Video').toString(),
       caption: (json['caption'] ?? json['description'] ?? '').toString(),
       thumbUrl: AppConfig.resolveMediaUrl(thumbRaw),
       videoUrl: resolvedVideo,
       qualityStreams: qualityMap,
       durationMs: _asInt(json['durationMs']),
-      viewCount: _asInt(json['viewCount'] ?? stats?['viewCount'] ?? json['views']),
+      viewCount: _asInt(
+        json['viewCount'] ?? stats?['viewCount'] ?? json['views'],
+      ),
       likeCount: _asInt(json['likeCount'] ?? stats?['likeCount']),
       commentCount: _asInt(json['commentCount'] ?? stats?['commentCount']),
       shareCount: _asInt(json['shareCount'] ?? stats?['shareCount']),
@@ -375,12 +403,24 @@ class XhareVideo {
       saved: savedOverride ?? _asBool(json['saved']),
       isPinned: _asBool(json['isPinned']),
       author: XhareAuthor.fromJson(authorJson),
-      publishedAt: (json['publishedAt'] ?? json['createdAt'] ?? DateTime.now().toIso8601String()).toString(),
+      publishedAt:
+          (json['publishedAt'] ??
+                  json['createdAt'] ??
+                  DateTime.now().toIso8601String())
+              .toString(),
       hashtags: tags.where((e) => e.isNotEmpty).toList(),
-      impressionCount: _asInt(json['impressionCount'] ?? stats?['impressionCount']),
-      uniqueViewerCount: _asInt(json['uniqueViewerCount'] ?? stats?['uniqueViewerCount']),
-      averageWatchDurationMs: _asInt(json['averageWatchDurationMs'] ?? stats?['averageWatchDurationMs']),
-      completionRate: _asDouble(json['completionRate'] ?? stats?['completionRate']),
+      impressionCount: _asInt(
+        json['impressionCount'] ?? stats?['impressionCount'],
+      ),
+      uniqueViewerCount: _asInt(
+        json['uniqueViewerCount'] ?? stats?['uniqueViewerCount'],
+      ),
+      averageWatchDurationMs: _asInt(
+        json['averageWatchDurationMs'] ?? stats?['averageWatchDurationMs'],
+      ),
+      completionRate: _asDouble(
+        json['completionRate'] ?? stats?['completionRate'],
+      ),
     );
   }
 }
@@ -409,21 +449,31 @@ class XharePlaylist {
     final vids = <XhareVideo>[];
     for (final item in rawItems) {
       if (item is Map) {
-        final vMap = item['video'] is Map ? Map<String, dynamic>.from(item['video'] as Map) : Map<String, dynamic>.from(item);
+        final vMap = item['video'] is Map
+            ? Map<String, dynamic>.from(item['video'] as Map)
+            : Map<String, dynamic>.from(item);
         if ((vMap['id'] ?? '').toString().isNotEmpty) {
           vids.add(XhareVideo.fromJson(vMap));
         }
       }
     }
-    final counts = json['_count'] is Map ? Map<String, dynamic>.from(json['_count'] as Map) : null;
-    final cover = (json['coverUrl'] ?? json['thumbKey'] ?? (vids.isNotEmpty ? vids.first.thumbUrl : '')).toString();
+    final counts = json['_count'] is Map
+        ? Map<String, dynamic>.from(json['_count'] as Map)
+        : null;
+    final cover =
+        (json['coverUrl'] ??
+                json['thumbKey'] ??
+                (vids.isNotEmpty ? vids.first.thumbUrl : ''))
+            .toString();
     return XharePlaylist(
       id: (json['id'] ?? '').toString(),
       title: (json['title'] ?? 'Playlist').toString(),
       description: (json['description'] ?? '').toString(),
       visibility: (json['visibility'] ?? 'PUBLIC').toString(),
       itemCount: _asInt(json['itemCount'] ?? counts?['items'], vids.length),
-      coverUrl: cover.startsWith('http') || cover.startsWith('asset:') ? cover : AppConfig.resolveMediaUrl(cover),
+      coverUrl: cover.startsWith('http') || cover.startsWith('asset:')
+          ? cover
+          : AppConfig.resolveMediaUrl(cover),
       videos: vids,
     );
   }
@@ -445,12 +495,12 @@ class XhareGift {
   });
 
   factory XhareGift.fromJson(Map<String, dynamic> json) => XhareGift(
-        id: (json['id'] ?? '').toString(),
-        name: (json['name'] ?? 'Gift').toString(),
-        iconKey: (json['iconKey'] ?? json['emoji'] ?? '🎁').toString(),
-        priceCoins: _asInt(json['priceCoins'], 10),
-        creatorCoins: _asInt(json['creatorCoins'], 6),
-      );
+    id: (json['id'] ?? '').toString(),
+    name: (json['name'] ?? 'Gift').toString(),
+    iconKey: (json['iconKey'] ?? json['emoji'] ?? '🎁').toString(),
+    priceCoins: _asInt(json['priceCoins'], 10),
+    creatorCoins: _asInt(json['creatorCoins'], 6),
+  );
 }
 
 class XhareWallet {
@@ -467,11 +517,11 @@ class XhareWallet {
   });
 
   factory XhareWallet.fromJson(Map<String, dynamic> json) => XhareWallet(
-        balanceCoins: _asInt(json['balanceCoins']),
-        totalEarnedCoins: _asInt(json['totalEarnedCoins']),
-        withdrawableEarnedCoins: _asInt(json['withdrawableEarnedCoins']),
-        currency: (json['currency'] ?? 'USD').toString(),
-      );
+    balanceCoins: _asInt(json['balanceCoins']),
+    totalEarnedCoins: _asInt(json['totalEarnedCoins']),
+    withdrawableEarnedCoins: _asInt(json['withdrawableEarnedCoins']),
+    currency: (json['currency'] ?? 'USD').toString(),
+  );
 }
 
 class XharePostAttachment {
@@ -491,7 +541,8 @@ class XharePostAttachment {
     this.downloads = 0,
   });
 
-  factory XharePostAttachment.fromJson(Map<String, dynamic> json) => XharePostAttachment(
+  factory XharePostAttachment.fromJson(Map<String, dynamic> json) =>
+      XharePostAttachment(
         id: (json['id'] ?? '').toString(),
         label: (json['label'] ?? 'Resource').toString(),
         url: (json['url'] ?? '').toString(),
@@ -579,38 +630,37 @@ class XharePost {
     String? coverUrl,
     bool? commentsDisabled,
     List<XharePostAttachment>? attachments,
-  }) =>
-      XharePost(
-        id: id,
-        authorId: authorId,
-        author: author,
-        communityId: communityId,
-        communityName: communityName,
-        communitySlug: communitySlug,
-        kind: kind ?? this.kind,
-        title: title ?? this.title,
-        subtitle: subtitle ?? this.subtitle,
-        body: body ?? this.body,
-        category: category ?? this.category,
-        coverUrl: coverUrl ?? this.coverUrl,
-        videoId: videoId,
-        videoUrl: videoUrl,
-        videoTitle: videoTitle,
-        videoPosterUrl: videoPosterUrl,
-        readTimeMin: readTimeMin,
-        readCount: readCount,
-        totalReadSec: totalReadSec,
-        viewCount: viewCount,
-        likeCount: likeCount ?? this.likeCount,
-        commentCount: commentCount ?? this.commentCount,
-        shareCount: shareCount ?? this.shareCount,
-        saveCount: saveCount ?? this.saveCount,
-        liked: liked ?? this.liked,
-        saved: saved ?? this.saved,
-        commentsDisabled: commentsDisabled ?? this.commentsDisabled,
-        attachments: attachments ?? this.attachments,
-        createdAt: createdAt,
-      );
+  }) => XharePost(
+    id: id,
+    authorId: authorId,
+    author: author,
+    communityId: communityId,
+    communityName: communityName,
+    communitySlug: communitySlug,
+    kind: kind ?? this.kind,
+    title: title ?? this.title,
+    subtitle: subtitle ?? this.subtitle,
+    body: body ?? this.body,
+    category: category ?? this.category,
+    coverUrl: coverUrl ?? this.coverUrl,
+    videoId: videoId,
+    videoUrl: videoUrl,
+    videoTitle: videoTitle,
+    videoPosterUrl: videoPosterUrl,
+    readTimeMin: readTimeMin,
+    readCount: readCount,
+    totalReadSec: totalReadSec,
+    viewCount: viewCount,
+    likeCount: likeCount ?? this.likeCount,
+    commentCount: commentCount ?? this.commentCount,
+    shareCount: shareCount ?? this.shareCount,
+    saveCount: saveCount ?? this.saveCount,
+    liked: liked ?? this.liked,
+    saved: saved ?? this.saved,
+    commentsDisabled: commentsDisabled ?? this.commentsDisabled,
+    attachments: attachments ?? this.attachments,
+    createdAt: createdAt,
+  );
 
   factory XharePost.fromJson(Map<String, dynamic> json) {
     final authorMap = json['author'] is Map
@@ -622,9 +672,12 @@ class XharePost {
           };
     final atts = (json['attachments'] is List)
         ? (json['attachments'] as List)
-            .whereType<Map>()
-            .map((e) => XharePostAttachment.fromJson(Map<String, dynamic>.from(e)))
-            .toList()
+              .whereType<Map>()
+              .map(
+                (e) =>
+                    XharePostAttachment.fromJson(Map<String, dynamic>.from(e)),
+              )
+              .toList()
         : <XharePostAttachment>[];
 
     return XharePost(
@@ -639,9 +692,13 @@ class XharePost {
       subtitle: (json['subtitle'] ?? '').toString(),
       body: (json['body'] ?? '').toString(),
       category: (json['category'] ?? 'General').toString(),
-      coverUrl: json['coverUrl'] != null ? AppConfig.resolveMediaUrl(json['coverUrl'].toString()) : null,
+      coverUrl: json['coverUrl'] != null
+          ? AppConfig.resolveMediaUrl(json['coverUrl'].toString())
+          : null,
       videoId: json['videoId']?.toString(),
-      videoUrl: json['videoUrl'] != null ? AppConfig.resolveMediaUrl(json['videoUrl'].toString()) : null,
+      videoUrl: json['videoUrl'] != null
+          ? AppConfig.resolveMediaUrl(json['videoUrl'].toString())
+          : null,
       videoTitle: json['videoTitle']?.toString(),
       videoPosterUrl: json['videoPosterUrl'] != null
           ? AppConfig.resolveMediaUrl(json['videoPosterUrl'].toString())
@@ -658,7 +715,8 @@ class XharePost {
       saved: _asBool(json['saved']),
       commentsDisabled: _asBool(json['commentsDisabled']),
       attachments: atts,
-      createdAt: (json['createdAt'] ?? DateTime.now().toIso8601String()).toString(),
+      createdAt: (json['createdAt'] ?? DateTime.now().toIso8601String())
+          .toString(),
     );
   }
 }
@@ -685,14 +743,20 @@ class XhareLiveStream {
   factory XhareLiveStream.fromJson(Map<String, dynamic> json) {
     final authorMap = json['author'] is Map
         ? Map<String, dynamic>.from(json['author'] as Map)
-        : <String, dynamic>{'id': json['userId'] ?? '', 'username': 'creator', 'displayName': 'Creator'};
+        : <String, dynamic>{
+            'id': json['userId'] ?? '',
+            'username': 'creator',
+            'displayName': 'Creator',
+          };
     return XhareLiveStream(
       id: (json['id'] ?? '').toString(),
       userId: (json['userId'] ?? '').toString(),
       title: (json['title'] ?? 'Live Stream').toString(),
       status: (json['status'] ?? 'LIVE').toString(),
       viewerCount: _asInt(json['viewerCount']),
-      thumbUrl: json['thumbUrl'] != null ? AppConfig.resolveMediaUrl(json['thumbUrl'].toString()) : null,
+      thumbUrl: json['thumbUrl'] != null
+          ? AppConfig.resolveMediaUrl(json['thumbUrl'].toString())
+          : null,
       author: XhareAuthor.fromJson(authorMap),
     );
   }
@@ -733,7 +797,9 @@ class UnifiedFeedEntry {
           ? XharePost.fromJson(Map<String, dynamic>.from(json['post'] as Map))
           : null,
       liveStream: json['liveStream'] is Map
-          ? XhareLiveStream.fromJson(Map<String, dynamic>.from(json['liveStream'] as Map))
+          ? XhareLiveStream.fromJson(
+              Map<String, dynamic>.from(json['liveStream'] as Map),
+            )
           : null,
     );
   }
@@ -791,7 +857,9 @@ class XhareCommunity {
       description: (json['description'] ?? '').toString(),
       category: (json['category'] ?? 'General').toString(),
       privacy: (json['privacy'] ?? 'PUBLIC').toString(),
-      bannerUrl: AppConfig.resolveMediaUrl((json['bannerUrl'] ?? json['banner_url'])?.toString()),
+      bannerUrl: AppConfig.resolveMediaUrl(
+        (json['bannerUrl'] ?? json['banner_url'])?.toString(),
+      ),
       avatarUrl: json['avatarUrl'] != null
           ? AppConfig.resolveMediaUrl(json['avatarUrl'].toString())
           : null,
@@ -830,12 +898,16 @@ class XhareComment {
   factory XhareComment.fromJson(Map<String, dynamic> json) {
     final authorMap = json['author'] is Map
         ? Map<String, dynamic>.from(json['author'] as Map)
-        : <String, dynamic>{'id': '', 'username': 'user', 'displayName': 'Xhare User'};
+        : <String, dynamic>{
+            'id': '',
+            'username': 'user',
+            'displayName': 'Xhare User',
+          };
     final rawReplies = json['replies'] is List
         ? (json['replies'] as List)
-            .whereType<Map>()
-            .map((r) => XhareComment.fromJson(Map<String, dynamic>.from(r)))
-            .toList()
+              .whereType<Map>()
+              .map((r) => XhareComment.fromJson(Map<String, dynamic>.from(r)))
+              .toList()
         : <XhareComment>[];
     return XhareComment(
       id: (json['id'] ?? '').toString(),
@@ -844,7 +916,8 @@ class XhareComment {
       replyCount: _asInt(json['replyCount'], rawReplies.length),
       liked: _asBool(json['liked']),
       author: XhareAuthor.fromJson(authorMap),
-      createdAt: (json['createdAt'] ?? DateTime.now().toIso8601String()).toString(),
+      createdAt: (json['createdAt'] ?? DateTime.now().toIso8601String())
+          .toString(),
       replies: rawReplies,
     );
   }
@@ -865,9 +938,18 @@ class XhareConversation {
     required this.unreadCount,
   });
 
-  factory XhareConversation.fromJson(Map<String, dynamic> json, String myUserId) {
-    final members = (json['members'] is List) ? (json['members'] as List) : const [];
-    XhareAuthor peerAuthor = const XhareAuthor(id: '', username: 'user', displayName: 'Conversation');
+  factory XhareConversation.fromJson(
+    Map<String, dynamic> json,
+    String myUserId,
+  ) {
+    final members = (json['members'] is List)
+        ? (json['members'] as List)
+        : const [];
+    XhareAuthor peerAuthor = const XhareAuthor(
+      id: '',
+      username: 'user',
+      displayName: 'Conversation',
+    );
     for (final m in members) {
       if (m is Map && m['user'] is Map) {
         final u = Map<String, dynamic>.from(m['user'] as Map);
@@ -877,13 +959,22 @@ class XhareConversation {
         }
       }
     }
-    final msgs = (json['messages'] is List) ? (json['messages'] as List) : const [];
-    final last = msgs.isNotEmpty && msgs.first is Map ? msgs.first as Map : null;
+    final msgs = (json['messages'] is List)
+        ? (json['messages'] as List)
+        : const [];
+    final last = msgs.isNotEmpty && msgs.first is Map
+        ? msgs.first as Map
+        : null;
     return XhareConversation(
       id: (json['id'] ?? '').toString(),
       peer: peerAuthor,
       lastMessageBody: (last?['body'] ?? 'Start a conversation').toString(),
-      lastMessageAt: (json['lastMessageAt'] ?? last?['createdAt'] ?? json['updatedAt'] ?? DateTime.now().toIso8601String()).toString(),
+      lastMessageAt:
+          (json['lastMessageAt'] ??
+                  last?['createdAt'] ??
+                  json['updatedAt'] ??
+                  DateTime.now().toIso8601String())
+              .toString(),
       unreadCount: _asInt(json['unreadCount']),
     );
   }
@@ -907,16 +998,38 @@ class XhareMessage {
   });
 
   factory XhareMessage.fromJson(Map<String, dynamic> json) => XhareMessage(
-        id: (json['id'] ?? '').toString(),
-        conversationId: (json['conversationId'] ?? '').toString(),
-        senderId: (json['senderId'] ?? '').toString(),
-        body: (json['body'] ?? '').toString(),
-        createdAt: (json['createdAt'] ?? DateTime.now().toIso8601String()).toString(),
-        sender: json['sender'] is Map
-            ? XhareAuthor.fromJson(Map<String, dynamic>.from(json['sender'] as Map))
-            : null,
-      );
+    id: (json['id'] ?? '').toString(),
+    conversationId: (json['conversationId'] ?? '').toString(),
+    senderId: (json['senderId'] ?? '').toString(),
+    body: (json['body'] ?? '').toString(),
+    createdAt: (json['createdAt'] ?? DateTime.now().toIso8601String())
+        .toString(),
+    sender: json['sender'] is Map
+        ? XhareAuthor.fromJson(Map<String, dynamic>.from(json['sender'] as Map))
+        : null,
+  );
 }
+
+const Set<String> _systemNotificationTypes = <String>{
+  'SYSTEM',
+  'SECURITY',
+  'MODERATION',
+  'COPYRIGHT',
+  'STRIKE_RECEIVED',
+  'VIDEO_APPROVED',
+  'VIDEO_REJECTED',
+};
+
+const Map<String, String> _notificationTargetKeyTypes = <String, String>{
+  'commentId': 'comment',
+  'videoId': 'video',
+  'followerId': 'user',
+  'orderId': 'wallet',
+  'conversationId': 'conversation',
+  'streamId': 'live',
+  'postId': 'post',
+  'giftId': 'wallet',
+};
 
 class XhareNotificationItem {
   final String id;
@@ -926,6 +1039,10 @@ class XhareNotificationItem {
   final bool read;
   final String createdAt;
   final XhareAuthor? actor;
+  final Map<String, dynamic> data;
+  final String? targetType;
+  final String? targetId;
+  final String? targetUrl;
 
   const XhareNotificationItem({
     required this.id,
@@ -935,17 +1052,87 @@ class XhareNotificationItem {
     required this.read,
     required this.createdAt,
     this.actor,
+    this.data = const <String, dynamic>{},
+    this.targetType,
+    this.targetId,
+    this.targetUrl,
   });
 
-  factory XhareNotificationItem.fromJson(Map<String, dynamic> json) => XhareNotificationItem(
-        id: (json['id'] ?? '').toString(),
-        type: (json['type'] ?? 'SYSTEM').toString(),
-        title: (json['title'] ?? 'XHARE Update').toString(),
-        body: (json['body'] ?? '').toString(),
-        read: _asBool(json['read']),
-        createdAt: (json['createdAt'] ?? DateTime.now().toIso8601String()).toString(),
-        actor: json['actor'] is Map
-            ? XhareAuthor.fromJson(Map<String, dynamic>.from(json['actor'] as Map))
-            : null,
-      );
+  bool get isSystem => _systemNotificationTypes.contains(type.toUpperCase());
+
+  XhareNotificationItem copyWith({bool? read}) => XhareNotificationItem(
+    id: id,
+    type: type,
+    title: title,
+    body: body,
+    read: read ?? this.read,
+    createdAt: createdAt,
+    actor: actor,
+    data: data,
+    targetType: targetType,
+    targetId: targetId,
+    targetUrl: targetUrl,
+  );
+
+  factory XhareNotificationItem.fromJson(Map<String, dynamic> json) {
+    final rawData = json['data'];
+    final data = rawData is Map
+        ? Map<String, dynamic>.from(rawData)
+        : <String, dynamic>{};
+    final type = (json['type'] ?? 'SYSTEM').toString();
+    final upperType = type.toUpperCase();
+
+    String? nonEmpty(dynamic value) {
+      final text = value?.toString().trim() ?? '';
+      return text.isEmpty ? null : text;
+    }
+
+    final candidateKeys = <String>[
+      if (upperType == 'COMMENT' || upperType == 'COMMENT_LIKE') 'commentId',
+      'videoId',
+      if (upperType != 'COMMENT' && upperType != 'COMMENT_LIKE') 'commentId',
+      'followerId',
+      'orderId',
+      'conversationId',
+      'streamId',
+      'postId',
+      'giftId',
+    ];
+    String? inferredType;
+    String? inferredId;
+    for (final key in candidateKeys) {
+      final value = nonEmpty(data[key]);
+      if (value == null) continue;
+      inferredType = _notificationTargetKeyTypes[key];
+      inferredId = value;
+      break;
+    }
+
+    final explicitType = nonEmpty(json['targetType']);
+    final explicitId = nonEmpty(json['targetId']);
+    final explicitUrl =
+        nonEmpty(json['targetUrl']) ??
+        nonEmpty(data['targetUrl']) ??
+        nonEmpty(data['url']) ??
+        nonEmpty(data['videoUrl']);
+
+    return XhareNotificationItem(
+      id: (json['id'] ?? '').toString(),
+      type: type,
+      title: (json['title'] ?? 'XHARE Update').toString(),
+      body: (json['body'] ?? '').toString(),
+      read: _asBool(json['read']),
+      createdAt: (json['createdAt'] ?? DateTime.now().toIso8601String())
+          .toString(),
+      actor: json['actor'] is Map
+          ? XhareAuthor.fromJson(
+              Map<String, dynamic>.from(json['actor'] as Map),
+            )
+          : null,
+      data: data,
+      targetType: explicitType ?? inferredType,
+      targetId: explicitId ?? inferredId,
+      targetUrl: explicitUrl,
+    );
+  }
 }

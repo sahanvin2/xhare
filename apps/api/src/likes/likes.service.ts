@@ -1,12 +1,12 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service";
-import { QueueService } from "../queue/queue.service";
+import { NotificationsService } from "../notifications/notifications.service";
 
 @Injectable()
 export class LikesService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly queue: QueueService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   async toggle(userId: string, videoId: string) {
@@ -34,7 +34,7 @@ export class LikesService {
     });
 
     if (video.authorId !== userId) {
-      await this.queue.enqueueNotification({
+      await this.notifications.dispatch({
         userId: video.authorId,
         type: "LIKE",
         actorId: userId,

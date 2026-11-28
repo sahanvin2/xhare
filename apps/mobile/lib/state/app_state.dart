@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+
 import '../core/network/api_client.dart';
 import '../core/network/token_store.dart';
 import '../core/socket/socket_service.dart';
@@ -12,7 +14,7 @@ import '../services/xhare_repository.dart';
 import '../services/xhare_telemetry_service.dart';
 
 /// Root reactive state for Auth session, Dark/Light theme, and Notifications badge.
-class XhareAppState extends ChangeNotifier {
+class XhareAppState extends ChangeNotifier with WidgetsBindingObserver {
   XhareAppState({this.autoFetch = true}) {
     AppStrings.setActive(_languageCode);
     ApiClient.instance.onSessionExpired = _handleExpiredSession;
@@ -20,8 +22,7 @@ class XhareAppState extends ChangeNotifier {
       SocketService.instance.updateToken(token);
     };
     _notifSub = SocketService.instance.notificationEvents.listen((_) {
-      _unreadNotifications += 1;
-      notifyListeners();
+      incrementUnreadNotifications();
     });
   }
 
@@ -29,6 +30,7 @@ class XhareAppState extends ChangeNotifier {
 
   final XhareRepository _repo = XhareRepository.instance;
   StreamSubscription<Map<String, dynamic>>? _notifSub;
+  bool _observingLifecycle = false;
 
   XhareUser? _me;
   ThemeMode _themeMode = ThemeMode.dark;
@@ -50,7 +52,8 @@ class XhareAppState extends ChangeNotifier {
   bool get isReady => _ready;
   int get unreadNotifications => _unreadNotifications;
   bool get needsProfileOnboarding =>
-      _me != null && (_me!.birthday.trim().isEmpty || _me!.gender.trim().isEmpty);
+      _me != null &&
+      (_me!.birthday.trim().isEmpty || _me!.gender.trim().isEmpty);
   Locale get locale => Locale(_languageCode);
   AppStrings get strings => AppStrings.forLanguage(_languageCode);
   String get languageCode => _languageCode;
@@ -61,7 +64,8 @@ class XhareAppState extends ChangeNotifier {
     final autoTranslate = settings['autoTranslate'];
     final bilingualSubs = settings['bilingualSubs'];
     _languagePrefs = <String, dynamic>{
-      'region': (settings['region'] ?? _languagePrefs['region'] ?? 'LK').toString(),
+      'region': (settings['region'] ?? _languagePrefs['region'] ?? 'LK')
+          .toString(),
       'translateLanguage': AppStrings.normalize(
         (settings['translateLanguage'] ??
                 _languagePrefs['translateLanguage'] ??
@@ -132,8 +136,8 @@ class XhareAppState extends ChangeNotifier {
       final response = await _repo.updateLanguageSettings(<String, dynamic>{
         'appLanguage': normalized,
         'region': (_languagePrefs['region'] ?? 'LK').toString(),
-        'translateLanguage':
-            (_languagePrefs['translateLanguage'] ?? 'en').toString(),
+        'translateLanguage': (_languagePrefs['translateLanguage'] ?? 'en')
+            .toString(),
         'autoTranslate': _languagePrefs['autoTranslate'] == true,
         'bilingualSubs': _languagePrefs['bilingualSubs'] != false,
       });
@@ -149,8 +153,14 @@ class XhareAppState extends ChangeNotifier {
   Future<void> _consumeAuthDeepLink(String rawLink) async {
     final uri = Uri.tryParse(rawLink);
     if (uri == null) return;
-    final accessToken = uri.queryParameters['accessToken'] ?? uri.queryParameters['oauth_token'] ?? '';
-    final refreshToken = uri.queryParameters['refreshToken'] ?? uri.queryParameters['oauth_refresh'] ?? '';
+    final accessToken =
+        uri.queryParameters['accessToken'] ??
+        uri.queryParameters['oauth_token'] ??
+        '';
+    final refreshToken =
+        uri.queryParameters['refreshToken'] ??
+        uri.queryParameters['oauth_refresh'] ??
+        '';
     if (accessToken.isEmpty) return;
     await TokenStore.instance.saveSession(
       accessToken: accessToken,
@@ -173,6 +183,10 @@ class XhareAppState extends ChangeNotifier {
   }
 
   Future<void> init() async {
+    if (!_observingLifecycle) {
+      WidgetsBinding.instance.addObserver(this);
+      _observingLifecycle = true;
+    }
     final savedLanguage = await TokenStore.instance.getLanguageCode();
     if (savedLanguage != null && AppStrings.isShipped(savedLanguage)) {
       _languageCode = AppStrings.normalize(savedLanguage);
@@ -216,7 +230,9 @@ class XhareAppState extends ChangeNotifier {
     final cached = await TokenStore.instance.getCachedUserJson();
     if (cached != null && cached.isNotEmpty) {
       try {
-        _me = XhareUser.fromJson(Map<String, dynamic>.from(jsonDecode(cached) as Map));
+        _me = XhareUser.fromJson(
+          Map<String, dynamic>.from(jsonDecode(cached) as Map),
+        );
       } catch (_) {}
     }
 
@@ -234,6 +250,10 @@ class XhareAppState extends ChangeNotifier {
       } catch (_) {
         if (_me == null) {
           await TokenStore.instance.clearSession();
+        } else {
+          SocketService.instance.connect(token);
+          await refreshUnreadCount();
+          await _syncLanguageFromServer();
         }
       }
     }
@@ -249,9 +269,11 @@ class XhareAppState extends ChangeNotifier {
       return;
     }
     try {
-      final list = await _repo.fetchNotifications();
-      _unreadNotifications = list.where((n) => !n.read).length;
-      notifyListeners();
+      final count = await _repo.fetchUnreadNotificationCount();
+      if (_unreadNotifications != count) {
+        _unreadNotifications = count;
+        notifyListeners();
+      }
     } catch (_) {}
   }
 
@@ -259,6 +281,26 @@ class XhareAppState extends ChangeNotifier {
     if (_unreadNotifications == 0) return;
     _unreadNotifications = 0;
     notifyListeners();
+  }
+
+  void incrementUnreadNotifications() {
+    _unreadNotifications += 1;
+    notifyListeners();
+  }
+
+  void decrementUnreadNotifications() {
+    if (_unreadNotifications <= 0) return;
+    _unreadNotifications -= 1;
+    notifyListeners();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    unawaited(SocketService.instance.ensureConnected());
+    if (_me != null) {
+      unawaited(refreshUnreadCount());
+    }
   }
 
   Future<void> login(String identifier, String password) async {
@@ -324,7 +366,9 @@ class XhareAppState extends ChangeNotifier {
   }
 
   Future<void> toggleTheme() async {
-    _themeMode = _themeMode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark;
+    _themeMode = _themeMode == ThemeMode.dark
+        ? ThemeMode.light
+        : ThemeMode.dark;
     await TokenStore.instance.saveThemeMode(
       _themeMode == ThemeMode.dark ? 'dark' : 'light',
     );
@@ -350,6 +394,10 @@ class XhareAppState extends ChangeNotifier {
 
   @override
   void dispose() {
+    if (_observingLifecycle) {
+      WidgetsBinding.instance.removeObserver(this);
+      _observingLifecycle = false;
+    }
     _notifSub?.cancel();
     super.dispose();
   }

@@ -22,6 +22,12 @@ export class NotificationsController {
     return this.notifications.list(userId, cursor, limit ? Number(limit) : 20);
   }
 
+  @Get("unread-count")
+  @ApiBearerAuth()
+  unreadCount(@CurrentUser("id") userId: string) {
+    return this.notifications.unreadCount(userId);
+  }
+
   @Post("subscribe")
   @ApiBearerAuth()
   @ApiOperation({ summary: "Register a Web Push subscription for the signed-in user." })

@@ -517,7 +517,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> with SingleTi
                                                   if (verified) ...[
                                                     const SizedBox(width: 6),
                                                     const Icon(
-                                                      XhareIcons.badgeCheckSolid,
+                                                      Icons.verified_rounded,
                                                       size: 16,
                                                       color: XhareColors.primary,
                                                     ),

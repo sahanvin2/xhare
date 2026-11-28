@@ -17,6 +17,7 @@ import '../services/xhare_repository.dart';
 import '../services/xhare_telemetry_service.dart';
 import '../state/app_state.dart';
 import 'video_platform_view.dart';
+import 'xhare_dropdown.dart';
 
 String formatCompactCount(int value) {
   if (value >= 1000000) {
@@ -2610,17 +2611,14 @@ class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                DropdownButtonFormField<String>(
+                XhareDropdownFormField<String>(
                   initialValue: lang,
-                  borderRadius: BorderRadius.circular(16),
-                  dropdownColor: context.palette.menuBg,
-                  style: TextStyle(color: context.palette.menuText, fontSize: 13.5, fontWeight: FontWeight.w600),
-                  iconEnabledColor: context.palette.textMuted,
+                  label: 'Language',
                   items: const [
-                    DropdownMenuItem(value: 'si', child: Text('Sinhala (si)')),
-                    DropdownMenuItem(value: 'en', child: Text('English (en)')),
-                    DropdownMenuItem(value: 'ta', child: Text('Tamil (ta)')),
-                    DropdownMenuItem(value: 'hi', child: Text('Hindi (hi)')),
+                    XhareDropdownItem(value: 'si', label: 'Sinhala (si)'),
+                    XhareDropdownItem(value: 'en', label: 'English (en)'),
+                    XhareDropdownItem(value: 'ta', label: 'Tamil (ta)'),
+                    XhareDropdownItem(value: 'hi', label: 'Hindi (hi)'),
                   ],
                   onChanged: (v) {
                     if (v != null) {
@@ -2636,7 +2634,6 @@ class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox> {
                       });
                     }
                   },
-                  decoration: const InputDecoration(labelText: 'Language'),
                 ),
                 const SizedBox(height: 10),
                 TextField(
@@ -2708,7 +2705,7 @@ class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox> {
       fit: widget.fit,
       width: double.infinity,
       height: double.infinity,
-      errorBg: const Color(0xFF0A0A0D),
+      errorBg: context.palette.surface1,
     );
 
     final bool isPlaying = kIsWeb ? _webState.playing : _nativePlaying;
@@ -3577,10 +3574,16 @@ class _XhareAuthDialogState extends State<_XhareAuthDialog> {
                   ),
                 ),
                 const SizedBox(height: 10),
-                XhareGenderSelectorField(
-                  value: _gender,
+                XhareDropdownFormField<String>(
+                  initialValue: _gender,
                   label: 'Gender (Optional)',
-                  onChanged: (v) => setState(() => _gender = v),
+                  items: const [
+                    XhareDropdownItem(value: 'PREFER_NOT_TO_SAY', label: 'Prefer not to say', subtitle: 'Private', icon: XhareIcons.user),
+                    XhareDropdownItem(value: 'MALE', label: 'Male', subtitle: 'He / Him', icon: XhareIcons.mars),
+                    XhareDropdownItem(value: 'FEMALE', label: 'Female', subtitle: 'She / Her', icon: XhareIcons.venus),
+                    XhareDropdownItem(value: 'NON_BINARY', label: 'Non-binary', subtitle: 'They / Them', icon: XhareIcons.venusMars),
+                  ],
+                  onChanged: (v) => setState(() => _gender = v ?? 'PREFER_NOT_TO_SAY'),
                 ),
               ],
               const SizedBox(height: 10),
@@ -3830,176 +3833,6 @@ class XhareVideoGridCard extends StatelessWidget {
   }
 }
 
-/// Premium Rounded Gender Selector (replaces flat square default Material dropdown — Image 1).
-class XhareGenderSelectorField extends StatelessWidget {
-  final String value;
-  final String label;
-  final ValueChanged<String> onChanged;
-  final bool useDisplayValues;
-
-  const XhareGenderSelectorField({
-    super.key,
-    required this.value,
-    this.label = 'Gender (Optional)',
-    required this.onChanged,
-    this.useDisplayValues = false,
-  });
-
-  static const _options = [
-    ('PREFER_NOT_TO_SAY', 'Prefer not to say', 'Private', XhareIcons.user),
-    ('MALE', 'Male', 'He / Him', XhareIcons.mars),
-    ('FEMALE', 'Female', 'She / Her', XhareIcons.venus),
-    ('NON_BINARY', 'Non-binary', 'They / Them', XhareIcons.venusMars),
-  ];
-
-  String _resolveLabel(String raw) {
-    final norm = raw.trim().toUpperCase().replaceAll('-', '_').replaceAll(' ', '_');
-    for (final opt in _options) {
-      if (opt.$1 == norm || opt.$2.toUpperCase() == raw.trim().toUpperCase()) {
-        return opt.$2;
-      }
-    }
-    return 'Prefer not to say';
-  }
-
-  IconData _resolveIcon(String raw) {
-    final norm = raw.trim().toUpperCase().replaceAll('-', '_').replaceAll(' ', '_');
-    for (final opt in _options) {
-      if (opt.$1 == norm || opt.$2.toUpperCase() == raw.trim().toUpperCase()) {
-        return opt.$4;
-      }
-    }
-    return XhareIcons.user;
-  }
-
-  Future<void> _openPicker(BuildContext context) async {
-    final currentLabel = _resolveLabel(value);
-    final chosen = await showModalBottomSheet<String>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => Container(
-        margin: const EdgeInsets.fromLTRB(12, 0, 12, 16),
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-        decoration: BoxDecoration(
-          color: context.palette.surface1,
-          borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: context.palette.border),
-          boxShadow: [BoxShadow(color: context.palette.shadow, blurRadius: 24)],
-        ),
-        child: SafeArea(
-          top: false,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Center(
-                child: Container(
-                  width: 38,
-                  height: 4,
-                  margin: const EdgeInsets.only(bottom: 12),
-                  decoration: BoxDecoration(
-                    color: context.palette.border,
-                    borderRadius: BorderRadius.circular(99),
-                  ),
-                ),
-              ),
-              const Text(
-                'Select Gender',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
-              ),
-              const SizedBox(height: 10),
-              ..._options.map((opt) {
-                final selected = opt.$2 == currentLabel;
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: InkWell(
-                    onTap: () => Navigator.of(ctx).pop(useDisplayValues ? opt.$2 : opt.$1),
-                    borderRadius: BorderRadius.circular(16),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                      decoration: BoxDecoration(
-                        color: selected
-                            ? context.palette.primary.withValues(alpha: 0.14)
-                            : context.palette.surface2,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(
-                          color: selected ? context.palette.primary : context.palette.border,
-                        ),
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 34,
-                            height: 34,
-                            decoration: BoxDecoration(
-                              color: selected
-                                  ? context.palette.primary.withValues(alpha: 0.22)
-                                  : context.palette.surface3,
-                              borderRadius: BorderRadius.circular(11),
-                            ),
-                            child: Icon(
-                              opt.$4,
-                              size: 16,
-                              color: selected ? context.palette.primary : context.palette.textMuted,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  opt.$2,
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.w800,
-                                    fontSize: 14,
-                                    color: context.palette.text,
-                                  ),
-                                ),
-                                Text(
-                                  opt.$3,
-                                  style: TextStyle(fontSize: 11.5, color: context.palette.textMuted),
-                                ),
-                              ],
-                            ),
-                          ),
-                          if (selected)
-                            const Icon(XhareIcons.checkCircle, size: 18, color: XhareColors.primary),
-                        ],
-                      ),
-                    ),
-                  ),
-                );
-              }),
-            ],
-          ),
-        ),
-      ),
-    );
-    if (chosen != null) onChanged(chosen);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final currentLabel = _resolveLabel(value);
-    return InkWell(
-      onTap: () => _openPicker(context),
-      borderRadius: BorderRadius.circular(24),
-      child: InputDecorator(
-        decoration: InputDecoration(
-          labelText: label,
-          prefixIcon: Icon(_resolveIcon(value), size: 16),
-          suffixIcon: const Icon(XhareIcons.angleDown, size: 14),
-        ),
-        child: Text(
-          currentLabel,
-          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
-        ),
-      ),
-    );
-  }
-}
-
 /// Post-Google Sign-In onboarding dialog collecting Date of Birth (13+) & Gender
 /// so Google OAuth users get personalized recommendations & age-safe experience.
 Future<void> showXhareCompleteProfileDialog(BuildContext context) async {
@@ -4008,7 +3841,10 @@ Future<void> showXhareCompleteProfileDialog(BuildContext context) async {
   if (me == null) return;
 
   DateTime selectedDob = DateTime.tryParse(me.birthday) ?? DateTime(2002, 1, 1);
-  String gender = me.gender.isNotEmpty ? me.gender : 'Prefer not to say';
+  String gender = me.gender.trim().toUpperCase().replaceAll('-', '_').replaceAll(' ', '_');
+  if (!const ['MALE', 'FEMALE', 'OTHER', 'NON_BINARY', 'PREFER_NOT_TO_SAY'].contains(gender)) {
+    gender = 'PREFER_NOT_TO_SAY';
+  }
   bool saving = false;
   String? error;
 
@@ -4090,11 +3926,17 @@ Future<void> showXhareCompleteProfileDialog(BuildContext context) async {
                   ),
                 ),
                 const SizedBox(height: 12),
-                XhareGenderSelectorField(
-                  value: gender,
+                XhareDropdownFormField<String>(
+                  initialValue: gender,
                   label: 'Gender',
-                  useDisplayValues: true,
-                  onChanged: (v) => setDlg(() => gender = v),
+                  items: const [
+                    XhareDropdownItem(value: 'PREFER_NOT_TO_SAY', label: 'Prefer not to say', subtitle: 'Private', icon: XhareIcons.user),
+                    XhareDropdownItem(value: 'MALE', label: 'Male', subtitle: 'He / Him', icon: XhareIcons.mars),
+                    XhareDropdownItem(value: 'FEMALE', label: 'Female', subtitle: 'She / Her', icon: XhareIcons.venus),
+                    XhareDropdownItem(value: 'NON_BINARY', label: 'Non-binary', subtitle: 'They / Them', icon: XhareIcons.venusMars),
+                    XhareDropdownItem(value: 'OTHER', label: 'Other'),
+                  ],
+                  onChanged: (v) => setDlg(() => gender = v ?? gender),
                 ),
                 const SizedBox(height: 18),
                 Row(

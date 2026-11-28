@@ -3,6 +3,7 @@ import '../../core/theme/xhare_icons.dart';
 import '../../core/theme/xhare_theme.dart';
 import '../../models/xhare_models.dart';
 import '../../services/xhare_repository.dart';
+import '../../widgets/xhare_dropdown.dart';
 import '../../widgets/xhare_widgets.dart';
 import '../posts/post_detail_screen.dart';
 import '../posts/post_editor_sheet.dart';
@@ -64,7 +65,7 @@ class _CommunitiesScreenState extends State<CommunitiesScreen> {
             decoration: BoxDecoration(
               color: Theme.of(context).colorScheme.surface,
               borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-              border: Border.all(color: XhareColors.darkBorder),
+              border: Border.all(color: context.palette.border),
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -78,12 +79,14 @@ class _CommunitiesScreenState extends State<CommunitiesScreen> {
                 const SizedBox(height: 8),
                 TextField(controller: descCtrl, maxLines: 3, decoration: const InputDecoration(labelText: 'Description *')),
                 const SizedBox(height: 8),
-                DropdownButtonFormField<String>(
+                XhareDropdownFormField<String>(
                   initialValue: category,
+                  label: 'Category',
                   items: const ['Technology', 'Gaming', 'Movies & Cinema', 'Music', 'Education', 'General']
-                      .map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
+                      .map((c) => XhareDropdownItem(value: c, label: c))
+                      .toList(),
+                  enabled: !creating,
                   onChanged: (v) { if (v != null) setSheetState(() => category = v); },
-                  decoration: const InputDecoration(labelText: 'Category', isDense: true),
                 ),
                 const SizedBox(height: 14),
                 FilledButton(
@@ -130,7 +133,7 @@ class _CommunitiesScreenState extends State<CommunitiesScreen> {
       backgroundColor: Colors.black,
       appBar: AppBar(
         backgroundColor: Colors.black,
-        leading: IconButton(icon: const Icon(XhareIcons.angleLeft, size: 19), onPressed: () => Navigator.of(context).pop()),
+        leading: IconButton(icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 19), onPressed: () => Navigator.of(context).pop()),
         title: const Text('Communities', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 18)),
         actions: [
           Padding(
@@ -172,7 +175,7 @@ class _CommunitiesScreenState extends State<CommunitiesScreen> {
                           borderRadius: BorderRadius.circular(16),
                           child: Container(
                             padding: const EdgeInsets.all(14),
-                            decoration: BoxDecoration(color: XhareColors.darkSurface1, borderRadius: BorderRadius.circular(16), border: Border.all(color: XhareColors.darkBorder)),
+                            decoration: BoxDecoration(color: context.palette.surface1, borderRadius: BorderRadius.circular(16), border: Border.all(color: context.palette.border)),
                             child: Row(
                               children: [
                                 CircleAvatar(
@@ -186,13 +189,13 @@ class _CommunitiesScreenState extends State<CommunitiesScreen> {
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
                                       Text(c.name, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14.5)),
-                                      Text('${c.category} · ${formatCompactCount(c.memberCount)} members', style: const TextStyle(fontSize: 11.5, color: XhareColors.accent)),
+                                      Text('${c.category} · ${formatCompactCount(c.memberCount)} members', style: TextStyle(fontSize: 11.5, color: context.palette.textMuted)),
                                       if (c.tagline.isNotEmpty)
-                                        Text(c.tagline, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: XhareColors.darkTextMuted)),
+                                        Text(c.tagline, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: context.palette.textMuted)),
                                     ],
                                   ),
                                 ),
-                                const Icon(XhareIcons.angleRight, size: 15, color: XhareColors.darkTextMuted),
+                                Icon(XhareIcons.angleRight, size: 15, color: context.palette.textMuted),
                               ],
                             ),
                           ),
@@ -264,13 +267,13 @@ class _CommunityDetailScreenState extends State<CommunityDetailScreen> with Sing
       backgroundColor: Colors.black,
       appBar: AppBar(
         backgroundColor: Colors.black,
-        leading: IconButton(icon: const Icon(XhareIcons.angleLeft, size: 19), onPressed: () => Navigator.of(context).pop()),
+        leading: IconButton(icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 19), onPressed: () => Navigator.of(context).pop()),
         title: Text(widget.community.name, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16.5)),
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: 10),
             child: FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: _joined ? XhareColors.darkSurface2 : XhareColors.primary),
+              style: FilledButton.styleFrom(backgroundColor: _joined ? context.palette.surface2 : XhareColors.primary),
               onPressed: () async {
                 if (!await requireSignedIn(context)) return;
                 final next = await _repo.toggleJoinCommunity(widget.community.id);
@@ -311,10 +314,10 @@ class _CommunityDetailScreenState extends State<CommunityDetailScreen> with Sing
                     }
                     final p = _posts[i - 1];
                     return ListTile(
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: const BorderSide(color: XhareColors.darkBorder)),
-                      tileColor: XhareColors.darkSurface1,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: context.palette.border)),
+                      tileColor: context.palette.surface1,
                       title: Text(p.title, style: const TextStyle(fontWeight: FontWeight.w800)),
-                      subtitle: Text('@${p.author.username} · ${p.category}', style: const TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted)),
+                      subtitle: Text('@${p.author.username} · ${p.category}', style: TextStyle(fontSize: 11.5, color: context.palette.textMuted)),
                       onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => PostDetailScreen(post: p))),
                     );
                   },
@@ -332,7 +335,7 @@ class _CommunityDetailScreenState extends State<CommunityDetailScreen> with Sing
                             child: Text.rich(
                               TextSpan(
                                 children: [
-                                  TextSpan(text: '${m['displayName'] ?? m['username'] ?? 'Member'}: ', style: const TextStyle(fontWeight: FontWeight.w900, color: XhareColors.accent)),
+                                  TextSpan(text: '${m['displayName'] ?? m['username'] ?? 'Member'}: ', style: TextStyle(fontWeight: FontWeight.w900, color: context.palette.primary)),
                                   TextSpan(text: (m['body'] ?? m['message'] ?? '').toString(), style: const TextStyle(color: Colors.white)),
                                 ],
                               ),

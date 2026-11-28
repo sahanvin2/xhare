@@ -5,6 +5,8 @@ import '../../l10n/app_strings.dart';
 import '../../models/xhare_models.dart';
 import '../../services/xhare_repository.dart';
 import '../../widgets/xhare_widgets.dart';
+import 'help/help_catalog.dart' as help_data;
+import 'help/help_center_screen.dart' as help_center;
 
 /// Native Wallet & Coins screen wired to `/api/v1/wallet` and `/api/v1/wallet/ledger`.
 class WalletScreen extends StatefulWidget {
@@ -450,22 +452,6 @@ class _WalletScreenState extends State<WalletScreen> {
   }
 }
 
-class _HelpArticleData {
-  final String slug;
-  final String title;
-  final String category;
-  final String summary;
-  final List<(String heading, String body)> sections;
-
-  const _HelpArticleData({
-    required this.slug,
-    required this.title,
-    required this.category,
-    required this.summary,
-    required this.sections,
-  });
-}
-
 class _LegalDocData {
   final String title;
   final String description;
@@ -480,9 +466,8 @@ class _LegalDocData {
   });
 }
 
-/// Complete Web-parity Help Center & Legal Center matching `apps/web/app/help`
-/// and `apps/web/app/legal` — searchable, filterable by category, with full readable
-/// in-app guides & legal documents PLUS working links to the live web pages.
+/// Help & Support hub preserving the native Legal Center and support ticket flow.
+/// The complete searchable article catalog now lives in `help/help_center_screen.dart`.
 class HelpCenterScreen extends StatefulWidget {
   const HelpCenterScreen({super.key});
 
@@ -491,187 +476,6 @@ class HelpCenterScreen extends StatefulWidget {
 }
 
 class _HelpCenterScreenState extends State<HelpCenterScreen> {
-  final _searchCtrl = TextEditingController();
-  String _selectedCat = 'All';
-
-  static const _categories = [
-    'All',
-    'Getting started',
-    'Account',
-    'Security',
-    'Creating',
-    'Safety',
-    'Payments',
-    'Privacy',
-  ];
-
-  static const List<_HelpArticleData> _articles = [
-    _HelpArticleData(
-      slug: 'create-account',
-      title: 'How to create an account',
-      category: 'Getting started',
-      summary: 'Set up your Xhare account with email, Google Sign-In, username, and date of birth.',
-      sections: [
-        (
-          'Before you begin',
-          'You must be at least 13 years old to create an account on Xhare. Accounts between 13 and 17 receive tailored teen privacy defaults automatically. You can register directly with your email address or join in one click using Google Sign-In.'
-        ),
-        (
-          'Step by step',
-          'Open Sign up, enter your email and password, choose a unique lowercase username (3–24 letters, digits, dots, or underscores), and select your date of birth using the calendar picker.'
-        ),
-      ],
-    ),
-    _HelpArticleData(
-      slug: 'reset-password',
-      title: 'Reset a forgotten password',
-      category: 'Account',
-      summary: 'Recover access cleanly via verified email reset links.',
-      sections: [
-        (
-          'Request a reset',
-          'From the login page on a.xhare.cc/forgot-password, enter the email associated with your Xhare account to receive a single-use reset link valid for 30 minutes.'
-        ),
-        (
-          'Choose a strong password',
-          'Pick at least 10 characters with mixed letters and symbols, and enable SMS 2FA or authenticator protection in Settings > Security.'
-        ),
-      ],
-    ),
-    _HelpArticleData(
-      slug: 'two-factor',
-      title: 'Two-factor authentication, SMS OTP & Passkeys',
-      category: 'Security',
-      summary: 'Protect your account with SMS verification, Authenticator TOTP 2FA, and Passkeys.',
-      sections: [
-        (
-          'SMS Verification & 2FA',
-          'Go to Settings > Security on Xhare, enter your mobile number in local or international format, and send a real-time 6-digit OTP via Text.lk.'
-        ),
-        (
-          'Authenticator apps & Passkeys',
-          'Pair Google Authenticator, Authy, or 1Password via TOTP, or register a biometric Passkey inside the Security panel.'
-        ),
-      ],
-    ),
-    _HelpArticleData(
-      slug: 'upload-video',
-      title: 'Upload & schedule your first HD video',
-      category: 'Creating',
-      summary: 'Publish short or long-form video to Bunny Stream HLS with custom covers and schedules.',
-      sections: [
-        (
-          'Supported formats & Bunny Stream HLS',
-          'Tap the center gradient + button, choose Upload & Schedule Video, select MP4/MOV/WebM video and optional cover thumbnail. Xhare automatically transcodes multi-resolution HLS streams (240p to 1080p).'
-        ),
-        (
-          'Scheduling releases',
-          'Toggle "Schedule Publish" and pick your release date and time. Manage scheduled items or publish immediately anytime inside Creator Studio.'
-        ),
-      ],
-    ),
-    _HelpArticleData(
-      slug: 'edit-videos',
-      title: 'Edit, add hashtags, or remove uploaded videos',
-      category: 'Creating',
-      summary: 'Update titles, descriptions, #hashtags, visibility, schedule, or delete videos anytime.',
-      sections: [
-        (
-          'Manage inside Creator Studio',
-          'Open Profile > Creator Studio to view 28-day views, likes, followers, coin earnings, reschedule queued videos, publish drafts live, or delete videos and posts.'
-        ),
-      ],
-    ),
-    _HelpArticleData(
-      slug: 'playlists-and-studio',
-      title: 'Playlists, Scheduling & Creator Studio Guide',
-      category: 'Creating',
-      summary: 'Create multi-video playlists, manage scheduled videos, and track analytics in Studio.',
-      sections: [
-        (
-          'Organizing playlists',
-          'Open Profile > Playlists and tap Create Playlist to group related episodes, tutorials, or cinema collections for viewers.'
-        ),
-      ],
-    ),
-    _HelpArticleData(
-      slug: 'languages-subtitles',
-      title: 'Subtitles (CC), Quality Selection & Speed',
-      category: 'Account',
-      summary: 'Switch HLS quality (240p–1080p), playback speed, and upload/share .srt or .vtt subtitles.',
-      sections: [
-        (
-          'Using Playback Options',
-          'Tap the Playback Options button (☰) on any video player to switch between Auto, 1080p, 720p, 480p, 360p, and 240p, change playback speed (0.5x–2x), enable Sinhala/English/Tamil/Hindi subtitles, or upload & share your own .srt/.vtt file.'
-        ),
-      ],
-    ),
-    _HelpArticleData(
-      slug: 'linked-accounts',
-      title: 'Linked social accounts & Google Sign-In',
-      category: 'Account',
-      summary: 'Connect or disconnect Google and external identity providers safely.',
-      sections: [
-        (
-          'Google Sign-In',
-          'Use "Continue with Google" on any login or signup screen for instant one-click authentication synced with your Xhare profile.'
-        ),
-      ],
-    ),
-    _HelpArticleData(
-      slug: 'coins-payouts',
-      title: 'Coins, gifts, and creator payouts',
-      category: 'Payments',
-      summary: 'Send gifts with your existing Coin balance (60/40). Coin purchases and creator payouts are coming soon.',
-      sections: [
-        (
-          'Sending gifts & 60/40 split',
-          'Tap Gift on any video or creator profile to send virtual gifts using your existing Xhare Coin balance. Creators earn 60% of the coin value and 40% supports platform infrastructure & Bunny CDN streaming.'
-        ),
-        (
-          'Recharging & payouts \u2014 coming soon',
-          'Coin purchases and creator payouts are not available yet \u2014 PayHere checkout and the payout provider are coming soon. Your existing Coin balance keeps working for gifts, and wallet activity remains visible in Wallet & Coins.'
-        ),
-      ],
-    ),
-    _HelpArticleData(
-      slug: 'ai-labeling',
-      title: 'Disclosing AI-generated content',
-      category: 'Safety',
-      summary: 'When and how to label synthetic or AI-assisted media.',
-      sections: [
-        (
-          'Transparency standards',
-          'Label any realistic audio, video, or likeness generated or substantially altered with AI tools so viewers have clear context.'
-        ),
-      ],
-    ),
-    _HelpArticleData(
-      slug: 'report-content',
-      title: 'Report a video, post, or account',
-      category: 'Safety',
-      summary: 'Flag content, mute/block users, or submit moderation and DMCA reports.',
-      sections: [
-        (
-          'How to report or hide content',
-          'Tap the three-dot (•••) menu on any feed post or video, or tap Report on any Watch page, to choose a policy reason, mark Not interested, hide the item, or mute/block the creator.'
-        ),
-      ],
-    ),
-    _HelpArticleData(
-      slug: 'privacy-controls',
-      title: 'Control your privacy & data archive',
-      category: 'Privacy',
-      summary: 'Manage private accounts, interaction filters, or download your GDPR data archive.',
-      sections: [
-        (
-          'Privacy controls',
-          'Control who can message or comment on your account and request a complete data export anytime in Settings > Privacy.'
-        ),
-      ],
-    ),
-  ];
-
   static const List<_LegalDocData> _legalDocs = [
     _LegalDocData(
       title: 'Community Guidelines',
@@ -762,26 +566,13 @@ class _HelpCenterScreenState extends State<HelpCenterScreen> {
   ];
 
   @override
-  void dispose() {
-    _searchCtrl.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final q = _searchCtrl.text.trim().toLowerCase();
-    final filtered = _articles.where((a) {
-      if (_selectedCat != 'All' && a.category != _selectedCat) return false;
-      if (q.isEmpty) return true;
-      return a.title.toLowerCase().contains(q) ||
-          a.summary.toLowerCase().contains(q) ||
-          a.category.toLowerCase().contains(q);
-    }).toList();
-
+    final palette = context.palette;
+    final articleCount = help_data.helpCatalog.articles.length;
     return Scaffold(
-      backgroundColor: Colors.black,
+      backgroundColor: palette.bg,
       appBar: AppBar(
-        backgroundColor: Colors.black,
+        backgroundColor: palette.bg,
         leading: IconButton(
           icon: const Icon(XhareIcons.angleLeft, size: 19),
           onPressed: () => Navigator.of(context).pop(),
@@ -794,106 +585,38 @@ class _HelpCenterScreenState extends State<HelpCenterScreen> {
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: const Color(0xFF101014),
+              color: palette.surface1,
               borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: const Color(0xFF23232A)),
+              border: Border.all(color: palette.border),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const XhareBrandLogo(height: 22),
-                const SizedBox(height: 8),
-                const Text('How can we help?', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
-                const SizedBox(height: 4),
-                const Text(
-                  'Search XHARE guides, account & security help, creator tools, and full legal policies.',
-                  style: TextStyle(fontSize: 12.5, color: XhareColors.darkTextMuted, height: 1.45),
+                const SizedBox(height: 10),
+                Text(
+                  'Help & support hub',
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: palette.text),
                 ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _searchCtrl,
-                  onChanged: (_) => setState(() {}),
-                  decoration: InputDecoration(
-                    hintText: 'Search help articles...',
-                    isDense: true,
-                    prefixIcon: const Icon(XhareIcons.search, size: 16),
-                    suffixIcon: _searchCtrl.text.isNotEmpty
-                        ? IconButton(
-                            icon: const Icon(XhareIcons.cross, size: 13),
-                            onPressed: () {
-                              _searchCtrl.clear();
-                              setState(() {});
-                            },
-                          )
-                        : null,
-                  ),
+                const SizedBox(height: 4),
+                Text(
+                  'Open the searchable Help Center, review legal policies, or contact the XHARE support team.',
+                  style: TextStyle(fontSize: 12.5, color: palette.textMuted, height: 1.45),
                 ),
               ],
             ),
           ),
           const SizedBox(height: 12),
-          SizedBox(
-            height: 36,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              children: _categories.map((cat) {
-                final active = _selectedCat == cat;
-                return GestureDetector(
-                  onTap: () => setState(() => _selectedCat = cat),
-                  child: Container(
-                    margin: const EdgeInsets.only(right: 8),
-                    padding: const EdgeInsets.symmetric(horizontal: 13),
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: active ? XhareColors.primary : const Color(0xFF16161C),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: active ? XhareColors.primary : const Color(0xFF272730)),
-                    ),
-                    child: Text(
-                      cat,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                        color: active ? Colors.white : Colors.white70,
-                      ),
-                    ),
-                  ),
-                );
-              }).toList(),
+          _LauncherTile(
+            icon: Icons.help_outline_rounded,
+            title: 'Help Center',
+            subtitle: '$articleCount guides across account, security, creating, safety, payments & privacy',
+            accentColor: palette.primary,
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const help_center.HelpCenterScreen()),
             ),
           ),
-          const SizedBox(height: 14),
-          Text(
-            'HELP GUIDES (${filtered.length})',
-            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: XhareColors.darkTextMuted),
-          ),
-          const SizedBox(height: 8),
-          ...filtered.map(
-            (art) => Container(
-              margin: const EdgeInsets.only(bottom: 10),
-              decoration: BoxDecoration(
-                color: const Color(0xFF101014),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: const Color(0xFF23232A)),
-              ),
-              child: ListTile(
-                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-                title: Text(art.title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
-                subtitle: Padding(
-                  padding: const EdgeInsets.only(top: 3),
-                  child: Text(art.summary,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 12, color: XhareColors.darkTextMuted)),
-                ),
-                trailing: const Icon(XhareIcons.angleRight, size: 15, color: XhareColors.darkTextMuted),
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => _HelpArticleDetailScreen(article: art)),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 18),
           const Text(
             'LEGAL CENTER & POLICIES',
             style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: XhareColors.darkTextMuted),
@@ -1009,43 +732,69 @@ class _HelpCenterScreenState extends State<HelpCenterScreen> {
   }
 }
 
-class _HelpArticleDetailScreen extends StatelessWidget {
-  final _HelpArticleData article;
-  const _HelpArticleDetailScreen({required this.article});
+class _LauncherTile extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final Color accentColor;
+  final VoidCallback onTap;
+
+  const _LauncherTile({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.accentColor,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.black,
-      appBar: AppBar(
-        backgroundColor: Colors.black,
-        leading: IconButton(
-          icon: const Icon(XhareIcons.angleLeft, size: 19),
-          onPressed: () => Navigator.of(context).pop(),
-        ),
-        title: Text(article.category, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+    final palette = context.palette;
+    return Material(
+      color: palette.surface1,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: palette.border),
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(18),
-        children: [
-          Text(article.title, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, height: 1.25)),
-          const SizedBox(height: 8),
-          Text(article.summary, style: const TextStyle(fontSize: 14, color: XhareColors.darkTextMuted, height: 1.45)),
-          const Divider(height: 28),
-          ...article.sections.map(
-            (s) => Padding(
-              padding: const EdgeInsets.only(bottom: 18),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(s.$1, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
-                  const SizedBox(height: 6),
-                  Text(s.$2, style: const TextStyle(fontSize: 14, height: 1.55, color: Colors.white70)),
-                ],
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: accentColor.withValues(alpha: 0.14),
+                  border: Border.all(color: accentColor.withValues(alpha: 0.3)),
+                ),
+                child: Icon(icon, size: 19, color: accentColor),
               ),
-            ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: palette.text),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      subtitle,
+                      style: TextStyle(fontSize: 11.5, height: 1.35, color: palette.textMuted),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Icon(XhareIcons.angleRight, size: 15, color: palette.textMuted),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
