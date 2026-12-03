@@ -56,15 +56,24 @@ export const Avatar = forwardRef<HTMLImageElement, AvatarProps>(function Avatar(
   ref,
 ) {
   const [hasError, setHasError] = useState(false);
+  const [useProxy, setUseProxy] = useState(false);
 
   useEffect(() => {
     setHasError(false);
+    setUseProxy(false);
   }, [src]);
 
   const fallback = initials(name);
   const altText = alt ?? name ?? 'Avatar';
 
-  const showFallback = !src || hasError;
+  // Google / Backblaze avatars sometimes fail to hotlink (rate limits, blockers).
+  // Retry once through the same-origin WebP image proxy before showing initials.
+  const canProxy = !!src && /^https?:\/\//i.test(src) && !src.includes('/media/image?');
+  const effectiveSrc =
+    useProxy && canProxy ? `/api/v1/media/image?url=${encodeURIComponent(src as string)}&w=256` : src;
+
+  // Placeholder single-letter values from legacy data are not real images.
+  const showFallback = !src || src.length < 2 || hasError;
 
   const image = (
     <span
@@ -78,12 +87,15 @@ export const Avatar = forwardRef<HTMLImageElement, AvatarProps>(function Avatar(
       {!showFallback ? (
         <img
           ref={ref}
-          src={src}
+          src={effectiveSrc}
           alt={altText}
           loading="lazy"
           decoding="async"
           referrerPolicy="no-referrer"
-          onError={() => setHasError(true)}
+          onError={() => {
+            if (!useProxy && canProxy) setUseProxy(true);
+            else setHasError(true);
+          }}
           className="h-full w-full object-cover"
           {...rest}
         />

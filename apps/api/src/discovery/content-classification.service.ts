@@ -451,10 +451,10 @@ export class ContentClassificationService implements OnModuleInit {
       this.prisma.client.video.findMany({
         where: { deletedAt: null },
         select: { id: true },
-        take: 500,
+        take: 5000,
       }),
       this.prisma.client
-        .$queryRawUnsafe<Array<{ id: string }>>(`SELECT id FROM xhare_posts LIMIT 500`)
+        .$queryRawUnsafe<Array<{ id: string }>>(`SELECT id FROM xhare_posts WHERE deleted_at IS NULL LIMIT 5000`)
         .catch(() => [] as Array<{ id: string }>),
     ]);
 

@@ -11,6 +11,33 @@ import { adaptiveHlsConfig, attachAdaptiveHls, attachNativeAdaptive, levelAtOrBe
 import { BottomSheet } from './BottomSheet';
 import { ProgressBar, type ProgressBarChapter } from './ProgressBar';
 
+let globalAudioUnlocked = false;
+const audioUnlockListeners = new Set<() => void>();
+let audioUnlockInstalled = false;
+
+function ensureGlobalAudioUnlockListener(): void {
+  if (typeof window === 'undefined' || audioUnlockInstalled) return;
+  audioUnlockInstalled = true;
+  const unlock = () => {
+    if (globalAudioUnlocked) return;
+    globalAudioUnlocked = true;
+    audioUnlockListeners.forEach((cb) => cb());
+    window.removeEventListener('pointerdown', unlock, true);
+    window.removeEventListener('keydown', unlock, true);
+    window.removeEventListener('click', unlock, true);
+  };
+  window.addEventListener('pointerdown', unlock, { capture: true, passive: true });
+  window.addEventListener('keydown', unlock, { capture: true, passive: true });
+  window.addEventListener('click', unlock, { capture: true, passive: true });
+}
+
+function markGlobalAudioUnlocked(): void {
+  if (!globalAudioUnlocked) {
+    globalAudioUnlocked = true;
+    audioUnlockListeners.forEach((cb) => cb());
+  }
+}
+
 export interface HlsLike extends AdaptiveHls {
   loadSource(url: string): void;
   attachMedia(video: HTMLVideoElement): void;
@@ -69,6 +96,9 @@ export interface VerticalPlayerProps {
   loop?: boolean;
   muted?: boolean;
   isActive?: boolean;
+  durationMs?: number;
+  viewCount?: number;
+  isLive?: boolean;
   initialOrientation?: 'portrait' | 'landscape';
   chapters?: VerticalPlayerChapter[];
   onMuteChange?: (muted: boolean) => void;
@@ -130,6 +160,9 @@ export function VerticalPlayer({
   loop = mode === 'feed',
   muted: initialMuted = false,
   isActive = true,
+  durationMs = 0,
+  viewCount = 0,
+  isLive = false,
   initialOrientation = mode === 'watch' ? 'landscape' : 'portrait',
   chapters,
   onMuteChange,
@@ -152,8 +185,10 @@ export function VerticalPlayer({
   const [muted, setMuted] = useState(initialMuted);
   const [volume, setVolume] = useState<number>(() => {
     if (typeof window === 'undefined') return 1;
-    const saved = Number(window.localStorage.getItem('xhare-player-volume'));
-    return Number.isFinite(saved) && saved >= 0 && saved <= 1 ? saved : 1;
+    const raw = window.localStorage.getItem('xhare-player-volume');
+    if (raw === null || raw === '') return 1;
+    const saved = Number(raw);
+    return Number.isFinite(saved) && saved > 0 && saved <= 1 ? saved : 1;
   });
   const [volumeOpen, setVolumeOpen] = useState(false);
   const [browserLockedMute, setBrowserLockedMute] = useState(false);
@@ -170,11 +205,19 @@ export function VerticalPlayer({
   mutedRef.current = muted;
   const onReadyRef = useRef(onReady);
   onReadyRef.current = onReady;
+  const p2pMetaRef = useRef({ durationMs, viewCount, isLive, mode });
+  p2pMetaRef.current = { durationMs, viewCount, isLive, mode };
+  const highBitrate = mode === 'watch' || durationMs >= 60_000 || isLive;
+  const maxAutoResolution = highBitrate ? 720 : mode === 'embedded' ? 360 : 480;
 
   const { ref: videoRef, paused, play, pause } = useVisibilityPlayback({
     threshold: mode === 'watch' ? 0.35 : 0.7,
     enabled: isActive,
-    onAutoplayBlocked: () => setBrowserLockedMute(true),
+    onAutoplayBlocked: () => {
+      if (!globalAudioUnlocked) {
+        setBrowserLockedMute(true);
+      }
+    },
   });
   const reduced = useReducedMotion();
 
@@ -231,23 +274,33 @@ export function VerticalPlayer({
 
   useEffect(() => {
     setMuted(initialMuted);
-    if (initialMuted) setBrowserLockedMute(false);
-  }, [initialMuted]);
+    if (initialMuted || globalAudioUnlocked) {
+      setBrowserLockedMute(false);
+    }
+    const video = videoRef.current;
+    if (video && isActive && globalAudioUnlocked) {
+      video.muted = initialMuted;
+    }
+  }, [initialMuted, isActive, videoRef]);
 
   useEffect(() => {
-    if (!browserLockedMute || !isActive) return;
-    const unlock = () => {
+    ensureGlobalAudioUnlockListener();
+    const syncUnlock = () => {
       setBrowserLockedMute(false);
       const video = videoRef.current;
-      if (video && !mutedRef.current && !video.paused && isActive) {
+      if (video && !mutedRef.current && isActive) {
         video.muted = false;
+        if (video.paused) {
+          video.play().catch(() => {});
+        }
       }
     };
-    window.addEventListener('pointerdown', unlock, { once: true, capture: true });
-    window.addEventListener('keydown', unlock, { once: true, capture: true });
+    audioUnlockListeners.add(syncUnlock);
+    if (globalAudioUnlocked && browserLockedMute) {
+      syncUnlock();
+    }
     return () => {
-      window.removeEventListener('pointerdown', unlock, true);
-      window.removeEventListener('keydown', unlock, true);
+      audioUnlockListeners.delete(syncUnlock);
     };
   }, [browserLockedMute, isActive, videoRef]);
 
@@ -322,6 +375,7 @@ export function VerticalPlayer({
     if (!video) return;
     let instance: HlsLike | null = null;
     let cleanupAdaptive: (() => void) | undefined;
+    let cleanupP2p: (() => void) | undefined;
     const isHlsSource = activeSrc.includes('.m3u8');
 
     const restoreSavedPosition = () => {
@@ -337,16 +391,31 @@ export function VerticalPlayer({
     video.addEventListener('loadedmetadata', restoreSavedPosition, { once: true });
 
     if (hls && isHlsSource && hls.isSupported()) {
-      instance = new hls(adaptiveHlsConfig());
+      instance = new hls(adaptiveHlsConfig({ highBitrate }));
       hlsInstanceRef.current = instance;
-      cleanupAdaptive = attachAdaptiveHls(instance, (levels) => {
-        setDiscoveredQualities([
-          { label: 'Auto', src: activeSrc },
-          ...levels.map((level, index) => ({ label: `${shortSide(level)}p`, src: activeSrc, level: index }))
-            .filter((quality) => quality.label !== '0p')
-            .sort((a, b) => parseInt(b.label) - parseInt(a.label)),
-        ]);
-      });
+      cleanupAdaptive = attachAdaptiveHls(
+        instance,
+        (levels) => {
+          setDiscoveredQualities([
+            { label: 'Auto', src: activeSrc },
+            ...levels.map((level, index) => ({ label: `${shortSide(level)}p`, src: activeSrc, level: index }))
+              .filter((quality) => quality.label !== '0p')
+              .sort((a, b) => parseInt(b.label) - parseInt(a.label)),
+          ]);
+        },
+        maxAutoResolution,
+      );
+      const attachP2p = (
+        window as unknown as {
+          __xhareAttachP2p?: (
+            hlsInstance: unknown,
+            meta: { src: string; durationMs?: number; viewCount?: number; isLive?: boolean; mode?: string },
+          ) => (() => void) | undefined;
+        }
+      ).__xhareAttachP2p;
+      if (attachP2p) {
+        cleanupP2p = attachP2p(instance, { src: activeSrc, ...p2pMetaRef.current });
+      }
       instance.loadSource(activeSrc);
       instance.attachMedia(video);
     } else if (isHlsSource && video.canPlayType('application/vnd.apple.mpegurl')) {
@@ -367,21 +436,22 @@ export function VerticalPlayer({
     return () => {
       video.removeEventListener('loadedmetadata', restoreSavedPosition);
       video.pause();
+      cleanupP2p?.();
       cleanupAdaptive?.();
       hlsInstanceRef.current = null;
       instance?.detachMedia?.();
       instance?.destroy();
     };
-  }, [activeSrc, hls, videoRef]);
+  }, [activeSrc, hls, videoRef, highBitrate, maxAutoResolution]);
 
   useEffect(() => {
     const instance = hlsInstanceRef.current;
     if (!instance?.levels?.length) return;
     const selected = effectiveQualities[qualityIdx];
     const auto = !selected || selected.label.startsWith('Auto');
-    instance.autoLevelCapping = auto ? levelAtOrBelow(instance.levels, mode === 'embedded' ? 360 : 480) : -1;
+    instance.autoLevelCapping = auto ? levelAtOrBelow(instance.levels, maxAutoResolution) : -1;
     instance.nextLevel = auto ? -1 : selected.level ?? levelAtOrBelow(instance.levels, parseInt(selected.label));
-  }, [qualityIdx, effectiveQualities, mode]);
+  }, [qualityIdx, effectiveQualities, maxAutoResolution]);
 
   const switchQuality = useCallback(
     (nextIndex: number) => {
@@ -459,20 +529,28 @@ export function VerticalPlayer({
 
   const toggleMute = useCallback(() => {
     clearPendingTap();
-    if (browserLockedMute) {
+    markGlobalAudioUnlocked();
+    const isCurrentlyEffectiveMuted = muted || browserLockedMute || volume === 0;
+    if (isCurrentlyEffectiveMuted) {
       setBrowserLockedMute(false);
+      if (volume === 0) {
+        setVolume(1);
+        try {
+          window.localStorage.setItem('xhare-player-volume', '1');
+        } catch {}
+        if (videoRef.current) videoRef.current.volume = 1;
+        onVolumeChange?.(1);
+      }
       setMuted(false);
       onMuteChange?.(false);
       if (videoRef.current) videoRef.current.muted = false;
     } else {
-      setMuted((prev) => {
-        const next = !prev;
-        onMuteChange?.(next);
-        return next;
-      });
+      setMuted(true);
+      onMuteChange?.(true);
+      if (videoRef.current) videoRef.current.muted = true;
     }
     revealTopChromeBriefly(2400);
-  }, [browserLockedMute, clearPendingTap, onMuteChange, revealTopChromeBriefly, videoRef]);
+  }, [browserLockedMute, clearPendingTap, muted, onMuteChange, onVolumeChange, revealTopChromeBriefly, videoRef, volume]);
 
   const toggleFullscreen = useCallback(async () => {
     clearPendingTap();
@@ -814,15 +892,7 @@ export function VerticalPlayer({
           onContextMenu={(event) => event.preventDefault()}
           className={cn(
             'h-full w-full',
-            effectiveFullscreen
-              ? fullscreenFill
-                ? 'object-cover'
-                : 'object-contain'
-              : rotatedTheater || mode === 'watch'
-                ? 'object-contain'
-                : isLandscapeVideo
-                  ? 'object-contain'
-                  : 'object-cover',
+            effectiveFullscreen && fullscreenFill ? 'object-cover' : 'object-contain',
           )}
           onLoadedMetadata={(event) => {
             const el = event.currentTarget;
@@ -983,9 +1053,7 @@ export function VerticalPlayer({
             'absolute z-30 flex items-center gap-2 transition-opacity duration-200',
             rotatedTheater || effectiveFullscreen
               ? 'right-4 top-3.5'
-              : mode === 'watch'
-                ? 'right-3 top-3'
-                : 'right-3 top-[52px] md:left-3 md:right-auto md:top-3',
+              : 'right-3 top-[60px] md:left-3 md:right-auto md:top-3',
             // Always keep subtly reachable on hover of the corner area, and fully crisp when active
             showTopBar
               ? 'opacity-100'

@@ -4,6 +4,7 @@ import {
   Controller,
   ForbiddenException,
   Get,
+  Header,
   Param,
   Patch,
   Post,
@@ -49,6 +50,7 @@ export class DiscoveryController {
 
   @Public()
   @Get("feed/for-you")
+  @Header("Cache-Control", "private, no-store")
   forYouUnified(
     @CurrentUser("id") viewerId: string | undefined,
     @Query("format") format?: "all" | "video" | "article" | "community",
@@ -69,6 +71,7 @@ export class DiscoveryController {
 
   @Public()
   @Get("feed/following-unified")
+  @Header("Cache-Control", "private, no-store")
   followingUnified(
     @CurrentUser("id") viewerId: string | undefined,
     @Query("format") format?: "all" | "video" | "article",
@@ -89,6 +92,7 @@ export class DiscoveryController {
 
   @Public()
   @Get("feed/explore-unified")
+  @Header("Cache-Control", "private, no-store")
   exploreUnified(
     @CurrentUser("id") viewerId: string | undefined,
     @Query("topic") topic?: string,
@@ -118,6 +122,7 @@ export class DiscoveryController {
 
   @Public()
   @Get("topics/:slug/content")
+  @Header("Cache-Control", "private, no-store")
   getTopicContent(
     @Param("slug") slug: string,
     @CurrentUser("id") viewerId: string | undefined,

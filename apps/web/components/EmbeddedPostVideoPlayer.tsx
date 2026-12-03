@@ -338,6 +338,7 @@ export function EmbeddedPostVideoPlayer({
               poster={resolvedPoster || '/images/og-image.jpg'}
               title={resolvedTitle}
               hls={Hls as any}
+              durationMs={durationMs}
               sharedSubtitles={subtitles}
               onUploadSharedSubtitle={videoId ? handleUploadSubtitle : undefined}
               muted={isMuted}

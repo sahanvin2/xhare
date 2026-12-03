@@ -88,7 +88,7 @@ export function MobileBottomBar() {
         <Link
           href="/upload"
           aria-label="Upload"
-          className="absolute -top-5 flex h-[54px] w-[54px] items-center justify-center rounded-full bg-gradient-to-br from-accent to-primary text-white shadow-glow-primary ring-4 ring-bg/95 transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          className="absolute -top-5 flex h-[54px] w-[54px] items-center justify-center rounded-full bg-primary text-white shadow-glow-primary ring-4 ring-bg/95 transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         >
           <Icon name="plus" size="xl" />
         </Link>

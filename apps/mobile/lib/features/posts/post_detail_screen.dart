@@ -6,8 +6,10 @@ import '../../models/xhare_models.dart';
 import '../../services/xhare_repository.dart';
 import '../../services/xhare_telemetry_service.dart';
 import '../../state/app_state.dart';
+import '../../widgets/xhare_rich_article.dart';
 import '../../widgets/xhare_widgets.dart';
 import '../comments/comments_sheet.dart';
+import '../communities/communities_screen.dart';
 import '../profile/public_profile_screen.dart';
 import 'post_editor_sheet.dart';
 
@@ -27,6 +29,7 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
   bool _following = false;
   late final DateTime _openedAt;
   double _maxScrollDepth = 0.0;
+  String? _gateMessage;
 
   @override
   void initState() {
@@ -35,6 +38,7 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
     _following = widget.post.author.following;
     _openedAt = DateTime.now();
     _scrollCtrl.addListener(_onScroll);
+    _loadFullPost();
     XhareTelemetryService.instance.trackPage('/mobile/posts/${_post.id}');
     XhareTelemetryService.instance.trackEvent(
       eventType: 'ARTICLE_OPENED',
@@ -44,6 +48,31 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
       creatorId: _post.authorId,
       surface: 'article_reader',
     );
+  }
+
+  Future<void> _loadFullPost() async {
+    final fresh = await _repo.fetchPostById(_post.id);
+    if (!mounted || fresh == null) return;
+    setState(() {
+      _post = fresh;
+      _following = fresh.author.following;
+    });
+  }
+
+  Future<void> _signInToUnlock() async {
+    final signedIn = await showXhareAuthDialog(context);
+    if (!signedIn || !mounted) return;
+    final fresh = await _repo.fetchPostById(_post.id);
+    if (!mounted) return;
+    setState(() {
+      if (fresh != null) {
+        _post = fresh;
+        _following = fresh.author.following;
+      }
+      _gateMessage = (fresh == null || fresh.requiresAuth)
+          ? 'We could not unlock the full article. Please try signing in again.'
+          : null;
+    });
   }
 
   void _onScroll() {
@@ -57,13 +86,15 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
 
   @override
   void dispose() {
-    final readMs = DateTime.now().difference(_openedAt).inMilliseconds;
-    XhareTelemetryService.instance.recordArticleReadSession(
-      postId: _post.id,
-      creatorId: _post.authorId,
-      readMs: readMs,
-      scrollDepth: _maxScrollDepth > 0 ? _maxScrollDepth : 0.35,
-    );
+    if (!_post.requiresAuth) {
+      final readMs = DateTime.now().difference(_openedAt).inMilliseconds;
+      XhareTelemetryService.instance.recordArticleReadSession(
+        postId: _post.id,
+        creatorId: _post.authorId,
+        readMs: readMs,
+        scrollDepth: _maxScrollDepth > 0 ? _maxScrollDepth : 0.35,
+      );
+    }
     _scrollCtrl.dispose();
     super.dispose();
   }
@@ -123,6 +154,79 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
         showXhareToast(context, e.toString(), isError: true);
       }
     }
+  }
+
+  Widget _buildGatedArticle() {
+    final rawTeaser = (_post.teaser != null && _post.teaser!.trim().isNotEmpty)
+        ? _post.teaser!
+        : _post.body;
+    final teaserText = stripFormattingForExcerpt(rawTeaser, maxLen: 900);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (teaserText.isNotEmpty)
+          Text(
+            teaserText,
+            style: const TextStyle(
+              fontSize: 14.5,
+              height: 1.5,
+              color: Colors.white70,
+            ),
+          ),
+        const SizedBox(height: 18),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: const Color(0xFF14141A),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: XhareColors.darkBorder),
+          ),
+          child: Column(
+            children: [
+              const Icon(XhareIcons.lock, size: 22, color: XhareColors.accent),
+              const SizedBox(height: 8),
+              const Text(
+                'This is a long-form article',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'Sign in to read the full article.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12.5, color: XhareColors.darkTextMuted),
+              ),
+              if (_gateMessage != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  _gateMessage!,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 12.5, color: XhareColors.danger),
+                ),
+              ],
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  onPressed: _signInToUnlock,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: XhareColors.primary,
+                    foregroundColor: Colors.white,
+                    shape: const StadiumBorder(),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                  ),
+                  child: const Text(
+                    'Sign in to read the full article',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
   }
 
   @override
@@ -249,17 +353,47 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                           ],
                         ),
                         const SizedBox(height: 4),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF1A1A22),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: const Color(0xFF2B2B36)),
-                          ),
-                          child: Text(
-                            _post.category,
-                            style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: Colors.white70),
-                          ),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF1A1A22),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: const Color(0xFF2B2B36)),
+                              ),
+                              child: Text(
+                                _post.category,
+                                style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: Colors.white70),
+                              ),
+                            ),
+                            if (_post.communitySlug != null && _post.communitySlug!.isNotEmpty)
+                              GestureDetector(
+                                onTap: _post.communityId != null && _post.communityId!.isNotEmpty
+                                    ? () => Navigator.of(context).push(
+                                          MaterialPageRoute(
+                                            builder: (_) => CommunitiesScreen(
+                                              initialCommunityId: _post.communityId!,
+                                            ),
+                                          ),
+                                        )
+                                    : null,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: XhareColors.accent.withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(color: XhareColors.accent.withValues(alpha: 0.35)),
+                                  ),
+                                  child: Text(
+                                    'r/${_post.communitySlug}',
+                                    style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: XhareColors.accent),
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
                         const SizedBox(height: 3),
                         Text(
@@ -340,31 +474,37 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
               ),
             ],
             const SizedBox(height: 14),
-            Text(
-              _post.body.replaceAll(RegExp(r'<[^>]*>'), ''),
-              style: const TextStyle(fontSize: 15, height: 1.62, color: Colors.white),
-            ),
-            if (_post.attachments.isNotEmpty) ...[
-              const SizedBox(height: 20),
-              const Text('Resources & Direct Downloads',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
-              const SizedBox(height: 8),
-              ..._post.attachments.map(
-                (att) => Card(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  child: ListTile(
-                    leading: const Icon(XhareIcons.download, color: XhareColors.accent, size: 19),
-                    title: Text(att.label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-                    subtitle: Text('${att.provider}${att.fileSize != null ? ' \u00b7 ${att.fileSize}' : ''}'),
-                    trailing: const Icon(XhareIcons.angleRight, size: 15),
-                    onTap: () {
-                      _repo.recordAttachmentDownload(_post.id, att.id);
-                      final uri = Uri.tryParse(att.url);
-                      if (uri != null) launchUrl(uri, mode: LaunchMode.externalApplication);
-                    },
+            if (_post.requiresAuth) ...[
+              _buildGatedArticle(),
+            ] else ...[
+              XhareRichArticleView(
+                body: _post.body,
+                postId: _post.id,
+                creatorId: _post.authorId,
+                surface: 'article_reader',
+              ),
+              if (_post.attachments.isNotEmpty) ...[
+                const SizedBox(height: 20),
+                const Text('Resources & Direct Downloads',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 8),
+                ..._post.attachments.map(
+                  (att) => Card(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    child: ListTile(
+                      leading: const Icon(XhareIcons.download, color: XhareColors.accent, size: 19),
+                      title: Text(att.label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                      subtitle: Text('${att.provider}${att.fileSize != null ? ' \u00b7 ${att.fileSize}' : ''}'),
+                      trailing: const Icon(XhareIcons.angleRight, size: 15),
+                      onTap: () {
+                        _repo.recordAttachmentDownload(_post.id, att.id);
+                        final uri = Uri.tryParse(att.url);
+                        if (uri != null) launchUrl(uri, mode: LaunchMode.externalApplication);
+                      },
+                    ),
                   ),
                 ),
-              ),
+              ],
             ],
             const SizedBox(height: 22),
             Row(

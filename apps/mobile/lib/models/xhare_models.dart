@@ -338,7 +338,14 @@ class XhareVideo {
       for (final rawAsset in assets) {
         if (rawAsset is Map) {
           final u = (rawAsset['url'] ?? '').toString();
-          if (u.contains('.m3u8') || u.endsWith('.mp4')) {
+          final t = (rawAsset['type'] ?? '').toString().toLowerCase();
+          if (u.isNotEmpty &&
+              (t == 'raw' ||
+                  t == 'mp4' ||
+                  u.contains('.m3u8') ||
+                  u.contains('.mp4') ||
+                  u.contains('.webm') ||
+                  u.contains('.mov'))) {
             resolvedVideo = u;
             break;
           }
@@ -552,6 +559,42 @@ class XharePostAttachment {
       );
 }
 
+class XhareCollabEntry {
+  final String id;
+  final String authorUsername;
+  final String authorName;
+  final String role;
+  final String content;
+  final String? videoUrl;
+  final String createdAt;
+
+  const XhareCollabEntry({
+    required this.id,
+    required this.authorUsername,
+    required this.authorName,
+    required this.role,
+    required this.content,
+    this.videoUrl,
+    required this.createdAt,
+  });
+
+  factory XhareCollabEntry.fromJson(Map<String, dynamic> json) =>
+      XhareCollabEntry(
+        id: (json['id'] ?? '').toString(),
+        authorUsername: (json['authorUsername'] ?? 'creator').toString(),
+        authorName: (json['authorName'] ?? json['authorUsername'] ?? 'Creator')
+            .toString(),
+        role: (json['role'] ?? 'Co-Creator').toString(),
+        content: (json['content'] ?? '').toString(),
+        videoUrl: json['videoUrl'] != null &&
+                json['videoUrl'].toString().trim().isNotEmpty
+            ? AppConfig.resolveMediaUrl(json['videoUrl'].toString())
+            : null,
+        createdAt: (json['createdAt'] ?? DateTime.now().toIso8601String())
+            .toString(),
+      );
+}
+
 class XharePost {
   final String id;
   final String authorId;
@@ -564,6 +607,7 @@ class XharePost {
   final String subtitle;
   final String body;
   final String category;
+  final List<String> tags;
   final String? coverUrl;
   final String? videoId;
   final String? videoUrl;
@@ -580,7 +624,16 @@ class XharePost {
   final bool liked;
   final bool saved;
   final bool commentsDisabled;
+  final bool isCollab;
+  final String? collabType;
+  final bool isPinned;
+  final String? moderationStatus;
+  final String? authorCommunityRole;
+  final List<XhareCollabEntry> collabEntries;
   final List<XharePostAttachment> attachments;
+  final bool requiresAuth;
+  final bool isLongForm;
+  final String? teaser;
   final String createdAt;
 
   const XharePost({
@@ -595,6 +648,7 @@ class XharePost {
     required this.subtitle,
     required this.body,
     required this.category,
+    this.tags = const [],
     this.coverUrl,
     this.videoId,
     this.videoUrl,
@@ -611,7 +665,16 @@ class XharePost {
     required this.liked,
     required this.saved,
     required this.commentsDisabled,
+    this.isCollab = false,
+    this.collabType,
+    this.isPinned = false,
+    this.moderationStatus,
+    this.authorCommunityRole,
+    this.collabEntries = const [],
     this.attachments = const [],
+    this.requiresAuth = false,
+    this.isLongForm = false,
+    this.teaser,
     required this.createdAt,
   });
 
@@ -627,9 +690,16 @@ class XharePost {
     String? subtitle,
     String? body,
     String? category,
+    List<String>? tags,
     String? coverUrl,
     bool? commentsDisabled,
+    bool? isPinned,
+    String? moderationStatus,
+    List<XhareCollabEntry>? collabEntries,
     List<XharePostAttachment>? attachments,
+    bool? requiresAuth,
+    bool? isLongForm,
+    String? teaser,
   }) => XharePost(
     id: id,
     authorId: authorId,
@@ -642,6 +712,7 @@ class XharePost {
     subtitle: subtitle ?? this.subtitle,
     body: body ?? this.body,
     category: category ?? this.category,
+    tags: tags ?? this.tags,
     coverUrl: coverUrl ?? this.coverUrl,
     videoId: videoId,
     videoUrl: videoUrl,
@@ -658,7 +729,16 @@ class XharePost {
     liked: liked ?? this.liked,
     saved: saved ?? this.saved,
     commentsDisabled: commentsDisabled ?? this.commentsDisabled,
+    isCollab: isCollab,
+    collabType: collabType,
+    isPinned: isPinned ?? this.isPinned,
+    moderationStatus: moderationStatus ?? this.moderationStatus,
+    authorCommunityRole: authorCommunityRole,
+    collabEntries: collabEntries ?? this.collabEntries,
     attachments: attachments ?? this.attachments,
+    requiresAuth: requiresAuth ?? this.requiresAuth,
+    isLongForm: isLongForm ?? this.isLongForm,
+    teaser: teaser ?? this.teaser,
     createdAt: createdAt,
   );
 
@@ -679,6 +759,17 @@ class XharePost {
               )
               .toList()
         : <XharePostAttachment>[];
+    final collabs = (json['collabEntries'] is List)
+        ? (json['collabEntries'] as List)
+              .whereType<Map>()
+              .map(
+                (e) => XhareCollabEntry.fromJson(Map<String, dynamic>.from(e)),
+              )
+              .toList()
+        : <XhareCollabEntry>[];
+    final rawTags = (json['tags'] is List)
+        ? (json['tags'] as List).map((e) => e.toString()).toList()
+        : <String>[];
 
     return XharePost(
       id: (json['id'] ?? '').toString(),
@@ -692,6 +783,7 @@ class XharePost {
       subtitle: (json['subtitle'] ?? '').toString(),
       body: (json['body'] ?? '').toString(),
       category: (json['category'] ?? 'General').toString(),
+      tags: rawTags,
       coverUrl: json['coverUrl'] != null
           ? AppConfig.resolveMediaUrl(json['coverUrl'].toString())
           : null,
@@ -714,7 +806,16 @@ class XharePost {
       liked: _asBool(json['liked']),
       saved: _asBool(json['saved']),
       commentsDisabled: _asBool(json['commentsDisabled']),
+      isCollab: _asBool(json['isCollab']),
+      collabType: json['collabType']?.toString(),
+      isPinned: _asBool(json['isPinned']),
+      moderationStatus: json['moderationStatus']?.toString(),
+      authorCommunityRole: json['authorCommunityRole']?.toString(),
+      collabEntries: collabs,
       attachments: atts,
+      requiresAuth: _asBool(json['requiresAuth']),
+      isLongForm: _asBool(json['isLongForm']),
+      teaser: json['teaser']?.toString(),
       createdAt: (json['createdAt'] ?? DateTime.now().toIso8601String())
           .toString(),
     );
@@ -805,6 +906,33 @@ class UnifiedFeedEntry {
   }
 }
 
+const Map<String, ({String avatar, String banner})> _kCommunityPresets = {
+  'sl-creators': (
+    avatar:
+        'https://images.unsplash.com/photo-1485846234645-a62644f84728?auto=format&fit=crop&w=400&q=80',
+    banner:
+        'https://images.unsplash.com/photo-1485846234645-a62644f84728?auto=format&fit=crop&w=1200&q=80',
+  ),
+  'srilanka-creators': (
+    avatar:
+        'https://images.unsplash.com/photo-1485846234645-a62644f84728?auto=format&fit=crop&w=400&q=80',
+    banner:
+        'https://images.unsplash.com/photo-1485846234645-a62644f84728?auto=format&fit=crop&w=1200&q=80',
+  ),
+  'sinhala-cinema-club': (
+    avatar:
+        'https://images.unsplash.com/photo-1517604931442-7e0c8ed2963c?auto=format&fit=crop&w=400&q=80',
+    banner:
+        'https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?auto=format&fit=crop&w=1200&q=80',
+  ),
+  'tech-builders-lk': (
+    avatar:
+        'https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?auto=format&fit=crop&w=400&q=80',
+    banner:
+        'https://images.unsplash.com/photo-1518770660439-4636190af475?auto=format&fit=crop&w=1200&q=80',
+  ),
+};
+
 class XhareCommunity {
   final String id;
   final String slug;
@@ -819,12 +947,74 @@ class XhareCommunity {
   final String creatorId;
   final String creatorUsername;
   final int memberCount;
+  final int pendingMembersCount;
   final int postCount;
+  final int pendingPostsCount;
+  final int collabCount;
+  final bool allowCollab;
+  final String approvalStatus;
+  final bool requireRuleAcceptance;
+  final bool requirePostApproval;
   final bool joined;
   final String? myRole;
+  final String? myMembershipStatus;
+  final bool canManage;
+  final bool canModerate;
+  final String createdAt;
 
-  String get displayAvatarUrl =>
-      (avatarUrl != null && avatarUrl!.isNotEmpty) ? avatarUrl! : bannerUrl;
+  static bool _isPlaceholder(String? url) {
+    final s = (url ?? '').trim();
+    return s.isEmpty || s.endsWith('/icon.png') || s.endsWith('/og-image.jpg');
+  }
+
+  ({String avatar, String banner}) _presetPair() {
+    final direct = _kCommunityPresets[slug] ?? _kCommunityPresets[id];
+    if (direct != null) return direct;
+    final low = '${category.toLowerCase()} ${slug.toLowerCase()} ${name.toLowerCase()}';
+    if (low.contains('film') || low.contains('video') || low.contains('creator')) {
+      return _kCommunityPresets['sl-creators']!;
+    }
+    if (low.contains('movie') || low.contains('cinema')) {
+      return _kCommunityPresets['sinhala-cinema-club']!;
+    }
+    if (low.contains('tech') || low.contains('ai') || low.contains('code')) {
+      return _kCommunityPresets['tech-builders-lk']!;
+    }
+    if (low.contains('music') || low.contains('audio')) {
+      return (
+        avatar:
+            'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?auto=format&fit=crop&w=400&q=80',
+        banner:
+            'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?auto=format&fit=crop&w=1200&q=80',
+      );
+    }
+    if (low.contains('gam') || low.contains('esport')) {
+      return (
+        avatar:
+            'https://images.unsplash.com/photo-1542751371-adc38448a05e?auto=format&fit=crop&w=400&q=80',
+        banner:
+            'https://images.unsplash.com/photo-1542751371-adc38448a05e?auto=format&fit=crop&w=1200&q=80',
+      );
+    }
+    return _kCommunityPresets['sl-creators']!;
+  }
+
+  String get effectiveAvatarUrl {
+    if (!_isPlaceholder(avatarUrl)) return avatarUrl!;
+    return _presetPair().avatar;
+  }
+
+  String get effectiveBannerUrl {
+    if (!_isPlaceholder(bannerUrl)) return bannerUrl;
+    return _presetPair().banner;
+  }
+
+  String get displayAvatarUrl => effectiveAvatarUrl;
+
+  bool get isModOrAdmin =>
+      canModerate || myRole == 'ADMIN' || myRole == 'MODERATOR';
+
+  bool get isAdmin => canManage || myRole == 'ADMIN';
 
   const XhareCommunity({
     required this.id,
@@ -840,15 +1030,28 @@ class XhareCommunity {
     this.creatorId = '',
     this.creatorUsername = '',
     this.memberCount = 1,
+    this.pendingMembersCount = 0,
     this.postCount = 0,
+    this.pendingPostsCount = 0,
+    this.collabCount = 0,
+    this.allowCollab = true,
+    this.approvalStatus = 'APPROVED',
+    this.requireRuleAcceptance = false,
+    this.requirePostApproval = false,
     this.joined = false,
     this.myRole,
+    this.myMembershipStatus,
+    this.canManage = false,
+    this.canModerate = false,
+    this.createdAt = '',
   });
 
   factory XhareCommunity.fromJson(Map<String, dynamic> json) {
     final rawRules = json['rules'] is List
         ? (json['rules'] as List).map((e) => e.toString()).toList()
         : <String>[];
+    final bannerRaw = (json['bannerUrl'] ?? json['banner_url'])?.toString();
+    final avatarRaw = (json['avatarUrl'] ?? json['avatar_url'])?.toString();
     return XhareCommunity(
       id: (json['id'] ?? '').toString(),
       slug: (json['slug'] ?? '').toString(),
@@ -857,19 +1060,32 @@ class XhareCommunity {
       description: (json['description'] ?? '').toString(),
       category: (json['category'] ?? 'General').toString(),
       privacy: (json['privacy'] ?? 'PUBLIC').toString(),
-      bannerUrl: AppConfig.resolveMediaUrl(
-        (json['bannerUrl'] ?? json['banner_url'])?.toString(),
-      ),
-      avatarUrl: json['avatarUrl'] != null
-          ? AppConfig.resolveMediaUrl(json['avatarUrl'].toString())
+      bannerUrl: (bannerRaw != null && !bannerRaw.endsWith('/og-image.jpg'))
+          ? AppConfig.resolveMediaUrl(bannerRaw)
+          : '',
+      avatarUrl: (avatarRaw != null &&
+              avatarRaw.trim().isNotEmpty &&
+              !avatarRaw.endsWith('/icon.png'))
+          ? AppConfig.resolveMediaUrl(avatarRaw)
           : null,
       rules: rawRules,
       creatorId: (json['creatorId'] ?? '').toString(),
       creatorUsername: (json['creatorUsername'] ?? '').toString(),
       memberCount: _asInt(json['memberCount'], 1),
+      pendingMembersCount: _asInt(json['pendingMembersCount']),
       postCount: _asInt(json['postCount']),
+      pendingPostsCount: _asInt(json['pendingPostsCount']),
+      collabCount: _asInt(json['collabCount']),
+      allowCollab: json['allowCollab'] == null ? true : _asBool(json['allowCollab']),
+      approvalStatus: (json['approvalStatus'] ?? 'APPROVED').toString(),
+      requireRuleAcceptance: _asBool(json['requireRuleAcceptance']),
+      requirePostApproval: _asBool(json['requirePostApproval']),
       joined: _asBool(json['joined']),
       myRole: json['myRole']?.toString(),
+      myMembershipStatus: json['myMembershipStatus']?.toString(),
+      canManage: _asBool(json['canManage']),
+      canModerate: _asBool(json['canModerate']),
+      createdAt: (json['createdAt'] ?? '').toString(),
     );
   }
 }

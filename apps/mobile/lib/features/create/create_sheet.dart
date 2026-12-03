@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/xhare_icons.dart';
 import '../../core/theme/xhare_theme.dart';
+import '../../services/xhare_audio_controller.dart';
 import '../../services/xhare_repository.dart';
 import '../../widgets/xhare_dropdown.dart';
 import '../../widgets/xhare_widgets.dart';
@@ -48,6 +49,9 @@ class _UploadVideoSheetState extends State<_UploadVideoSheet> {
 
   String _visibility = 'PUBLIC';
   String _category = kUploadCategories.first;
+  String _soundId = 'none';
+  List<XhareMusicTrack> _sounds = const [];
+  bool _loadingSounds = true;
   DateTime? _scheduledAt;
   bool _allowComments = true;
   bool _allowDuet = true;
@@ -66,6 +70,22 @@ class _UploadVideoSheetState extends State<_UploadVideoSheet> {
   String _stage = '';
 
   String get _detectedKind => _videoDurationMs >= 60000 ? 'LONG' : 'SHORT';
+
+  List<XhareDropdownItem<String>> get _soundItems => <XhareDropdownItem<String>>[
+        const XhareDropdownItem<String>(
+          value: 'none',
+          label: 'Original video audio',
+          subtitle: 'Keep original sound from your clip',
+          icon: XhareIcons.volume,
+        ),
+        for (final t in _sounds)
+          XhareDropdownItem<String>(
+            value: t.id,
+            label: t.title,
+            subtitle: '${t.artistName} · ${t.genre}',
+            icon: XhareIcons.music,
+          ),
+      ];
 
   static const _visibilityItems = <XhareDropdownItem<String>>[
     XhareDropdownItem(
@@ -104,6 +124,21 @@ class _UploadVideoSheetState extends State<_UploadVideoSheet> {
     _seoDescCtrl.addListener(_onSeoEdited);
     _seoKeywordsCtrl.addListener(_onSeoEdited);
     _syncSeo();
+    _loadSounds();
+  }
+
+  Future<void> _loadSounds() async {
+    try {
+      final list = await XhareRepository.instance.fetchMusicTracks(limit: 30);
+      if (mounted) {
+        setState(() {
+          _sounds = list;
+          _loadingSounds = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _loadingSounds = false);
+    }
   }
 
   @override
@@ -269,13 +304,13 @@ class _UploadVideoSheetState extends State<_UploadVideoSheet> {
   String get _visibilityLabel => _visibilityItems
       .firstWhere((item) => item.value == _visibility)
       .label;
-  Future<void> _submit() async {
+  Future<void> _submit({bool asDraft = false}) async {
     final picked = _pickedVideo;
     if (picked == null) {
       showXhareToast(context, 'Select a video file first.', isError: true);
       return;
     }
-    if (_visibility == 'SCHEDULED') {
+    if (!asDraft && _visibility == 'SCHEDULED') {
       final scheduled = _scheduledAt;
       if (scheduled == null) {
         showXhareToast(context, 'Choose a schedule date & time first.', isError: true);
@@ -331,7 +366,8 @@ class _UploadVideoSheetState extends State<_UploadVideoSheet> {
           ? derivedTitle.substring(0, 200)
           : derivedTitle;
       final kind = durationMs >= 60000 ? 'LONG' : 'SHORT';
-      final scheduled = _visibility == 'SCHEDULED' ? _scheduledAt : null;
+      final effectiveVisibility = asDraft ? 'PRIVATE' : _visibility;
+      final scheduled = (!asDraft && _visibility == 'SCHEDULED') ? _scheduledAt : null;
 
       final video = await XhareRepository.instance.createAndUploadVideo(
         title: title,
@@ -341,8 +377,9 @@ class _UploadVideoSheetState extends State<_UploadVideoSheet> {
         bytes: bytes,
         thumbnailBytes: _thumbBytes,
         thumbnailFilename: _thumbFilename,
-        visibility: _visibility,
+        visibility: effectiveVisibility,
         category: _category,
+        soundId: _soundId != 'none' ? _soundId : null,
         hashtags: hashtags,
         mentions: mentions,
         scheduledAt: scheduled,
@@ -393,7 +430,15 @@ class _UploadVideoSheetState extends State<_UploadVideoSheet> {
 
       if (!mounted) return;
       if (ready) setState(() => _progress = 1.0);
+      final isImmediatePublic = !asDraft && scheduled == null;
+      final repo = XhareRepository.instance;
       Navigator.of(context).pop();
+      repo.announceUploadedVideo(video, openVideos: isImmediatePublic);
+      if (!ready) {
+        // Encoding finishes in the background: reload the feeds again once it is likely live.
+        Future<void>.delayed(const Duration(seconds: 15), repo.requestFeedRefresh);
+        Future<void>.delayed(const Duration(seconds: 35), repo.requestFeedRefresh);
+      }
       if (scheduled != null) {
         showXhareToast(
           context,
@@ -430,6 +475,17 @@ class _UploadVideoSheetState extends State<_UploadVideoSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: 12),
+                decoration: BoxDecoration(
+                  color: palette.border,
+                  borderRadius: BorderRadius.circular(99),
+                ),
+              ),
+            ),
             Row(
               children: [
                 const Expanded(
@@ -449,17 +505,56 @@ class _UploadVideoSheetState extends State<_UploadVideoSheet> {
               style: TextStyle(fontSize: 11.5, color: palette.textMuted),
             ),
             const SizedBox(height: 12),
-            OutlinedButton.icon(
-              onPressed: _uploading ? null : _pickVideo,
-              icon: const Icon(XhareIcons.videoCamera, size: 16),
-              label: Text(
-                _pickedVideo == null ? 'Select video file *' : _pickedVideo!.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              style: OutlinedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            InkWell(
+              onTap: _uploading ? null : _pickVideo,
+              borderRadius: BorderRadius.circular(18),
+              child: Container(
+                padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 14),
+                decoration: BoxDecoration(
+                  color: palette.surface2,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(
+                    color: _pickedVideo != null ? palette.text.withValues(alpha: 0.45) : palette.border,
+                    width: _pickedVideo != null ? 1.4 : 1,
+                  ),
+                ),
+                child: Column(
+                  children: [
+                    Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        color: palette.surface3,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: palette.border),
+                      ),
+                      child: Icon(
+                        _pickedVideo == null ? XhareIcons.cloudUpload : XhareIcons.videoCamera,
+                        size: 20,
+                        color: palette.text,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      _pickedVideo == null ? 'Drop or select video file *' : _pickedVideo!.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w800,
+                        color: palette.text,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      _pickedVideo == null
+                          ? 'MP4, MOV, or WebM · Up to 4 GB'
+                          : 'Tap to choose another video file',
+                      style: TextStyle(fontSize: 11.5, color: palette.textMuted),
+                    ),
+                  ],
+                ),
               ),
             ),
             if (_pickedVideo != null) ...[
@@ -560,6 +655,18 @@ class _UploadVideoSheetState extends State<_UploadVideoSheet> {
                 onPick: _pickScheduleDateTime,
               ),
             ],
+            const SizedBox(height: 10),
+            XhareDropdownFormField<String>(
+              initialValue: _soundId,
+              label: _loadingSounds ? 'Sound / Music (loading...)' : 'Sound / Music',
+              items: _soundItems,
+              enabled: !_uploading,
+              searchable: true,
+              onChanged: (value) {
+                if (value == null) return;
+                setState(() => _soundId = value);
+              },
+            ),
             const SizedBox(height: 10),
             TextField(
               controller: _locationCtrl,
@@ -774,7 +881,7 @@ class _UploadVideoSheetState extends State<_UploadVideoSheet> {
               const SizedBox(height: 14),
               LinearProgressIndicator(
                 value: _progress > 0 ? _progress.clamp(0.0, 1.0).toDouble() : null,
-                color: XhareColors.primary,
+                color: palette.text,
                 backgroundColor: palette.surface3,
                 borderRadius: BorderRadius.circular(8),
               ),
@@ -790,25 +897,44 @@ class _UploadVideoSheetState extends State<_UploadVideoSheet> {
               ),
             ],
             const SizedBox(height: 16),
-            FilledButton(
-              onPressed: _uploading ? null : _submit,
-              style: FilledButton.styleFrom(
-                backgroundColor: XhareColors.primary,
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                shape: const StadiumBorder(),
-              ),
-              child: _uploading
-                  ? const SizedBox(
-                      height: 18,
-                      width: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                    )
-                  : Text(
-                      _visibility == 'SCHEDULED'
-                          ? 'Upload & Schedule Video'
-                          : 'Upload & Publish to XHARE',
-                      style: const TextStyle(fontWeight: FontWeight.w800),
+            Row(
+              children: [
+                OutlinedButton(
+                  onPressed: _uploading ? null : () => _submit(asDraft: true),
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+                    shape: const StadiumBorder(),
+                  ),
+                  child: const Text('Save draft', style: TextStyle(fontWeight: FontWeight.w800)),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: FilledButton(
+                    onPressed: _uploading ? null : () => _submit(),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: XhareColors.primary,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: const StadiumBorder(),
                     ),
+                    child: _uploading
+                        ? const SizedBox(
+                            height: 18,
+                            width: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : Text(
+                            _visibility == 'SCHEDULED'
+                                ? 'Schedule Video'
+                                : 'Publish Video',
+                            style: const TextStyle(fontWeight: FontWeight.w800),
+                          ),
+                  ),
+                ),
+              ],
             ),
           ],
         ),
@@ -920,12 +1046,8 @@ class _PreviewCard extends StatelessWidget {
                   : Stack(
                       fit: StackFit.expand,
                       children: [
-                        Center(
-                          child: Icon(
-                            XhareIcons.playCircle,
-                            size: 44,
-                            color: palette.primary,
-                          ),
+                        const Center(
+                          child: XhareMediaPlayButton(size: 52),
                         ),
                         Positioned(
                           left: 8,
@@ -1056,7 +1178,7 @@ class _ThumbnailSection extends StatelessWidget {
       children: [
         Row(
           children: [
-            Icon(XhareIcons.picture, size: 15, color: palette.primary),
+            Icon(XhareIcons.picture, size: 15, color: palette.textMuted),
             const SizedBox(width: 7),
             const Expanded(
               child: Text(
@@ -1104,7 +1226,7 @@ class _ThumbnailSection extends StatelessWidget {
                 onPressed: enabled ? onAuto : null,
                 child: Text(
                   'Use auto frame',
-                  style: TextStyle(fontSize: 11.5, color: palette.primary),
+                  style: TextStyle(fontSize: 11.5, color: palette.text),
                 ),
               ),
           ],
@@ -1174,7 +1296,7 @@ class _ScheduleCard extends StatelessWidget {
             onPressed: enabled ? onPick : null,
             child: Text(
               scheduledAt == null ? 'Pick' : 'Change',
-              style: TextStyle(color: palette.primary, fontSize: 12),
+              style: TextStyle(color: palette.text, fontSize: 12),
             ),
           ),
         ],
@@ -1202,7 +1324,7 @@ class _SectionHeader extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(icon, size: 15, color: palette.primary),
+        Icon(icon, size: 15, color: palette.textMuted),
         const SizedBox(width: 7),
         Expanded(
           child: Column(
@@ -1262,7 +1384,7 @@ class _SwitchRow extends StatelessWidget {
               style: TextStyle(fontSize: 10.5, color: palette.textMuted),
             ),
       value: value,
-      activeThumbColor: danger ? XhareColors.warning : XhareColors.primary,
+      activeThumbColor: danger ? XhareColors.warning : palette.text,
       onChanged: onChanged,
     );
   }

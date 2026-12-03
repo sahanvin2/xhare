@@ -194,17 +194,11 @@ class _DataExportScreenState extends State<DataExportScreen> {
                     ChoiceChip(
                       label: const Text('JSON'),
                       selected: _format == 'json',
-                      selectedColor: XhareColors.primary.withValues(
-                        alpha: 0.24,
-                      ),
                       onSelected: (_) => setState(() => _format = 'json'),
                     ),
                     ChoiceChip(
                       label: const Text('HTML'),
                       selected: _format == 'html',
-                      selectedColor: XhareColors.primary.withValues(
-                        alpha: 0.24,
-                      ),
                       onSelected: (_) => setState(() => _format = 'html'),
                     ),
                   ],
@@ -252,7 +246,6 @@ class _DataExportScreenState extends State<DataExportScreen> {
           FilledButton.icon(
             onPressed: _busy ? null : _generate,
             style: FilledButton.styleFrom(
-              backgroundColor: XhareColors.primary,
               shape: const StadiumBorder(),
               padding: const EdgeInsets.symmetric(vertical: 13),
             ),

@@ -31,6 +31,7 @@ interface AdminUserRow {
   videoCount: number;
   followerCount: number;
   isVerified: boolean;
+  avatarKey?: string | null;
   isSuspended: boolean;
   createdAt: string;
 }
@@ -44,6 +45,8 @@ export default function AdminUsersPage() {
   const token = useAdminToken();
   const toast = useToast();
   const [users, setUsers] = useState<AdminUserRow[]>([]);
+  const [total, setTotal] = useState<number | null>(null);
+  const [stats, setStats] = useState<{ total: number; withAvatar: number; verified: number } | null>(null);
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState<'all' | 'officers'>('all');
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -61,11 +64,20 @@ export default function AdminUsersPage() {
 
   const loadUsers = async () => {
     try {
-      const res = await adminFetch<{ items: AdminUserRow[] }>(
-        `/admin/users?q=${encodeURIComponent(query)}`,
-        token,
-      );
-      const list = res.items ?? [];
+      // Load every page (100 per request) so the list is never capped at 50.
+      const list: AdminUserRow[] = [];
+      let cursor: string | null = null;
+      for (let page = 0; page < 50; page += 1) {
+        const qs: string = `/admin/users?limit=100&q=${encodeURIComponent(query)}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
+        const res: { items: AdminUserRow[]; total?: number; stats?: { total: number; withAvatar: number; verified: number }; nextCursor?: string | null; hasMore?: boolean } = await adminFetch(qs, token);
+        list.push(...(res.items ?? []));
+        if (page === 0) {
+          if (typeof res.total === 'number') setTotal(res.total);
+          if (res.stats) setStats(res.stats);
+        }
+        if (!res.hasMore || !res.nextCursor) break;
+        cursor = res.nextCursor;
+      }
       setUsers(list);
       if (!selectedId && list[0]) setSelectedId(list[0].id);
     } catch {}
@@ -172,9 +184,24 @@ export default function AdminUsersPage() {
         </Button>
       </div>
 
+      {stats && (
+        <div className="grid grid-cols-3 gap-3">
+          {[
+            { label: 'Total users', value: stats.total },
+            { label: 'With profile photo', value: stats.withAvatar },
+            { label: 'Verified', value: stats.verified },
+          ].map((c) => (
+            <div key={c.label} className="rounded-xl border border-line bg-surface-1 px-4 py-3">
+              <p className="text-2xl font-black text-fg">{c.value.toLocaleString()}</p>
+              <p className="text-xs text-muted">{c.label}</p>
+            </div>
+          ))}
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" variant={tab === 'all' ? 'primary' : 'secondary'} onClick={() => setTab('all')}>
-          All Users ({users.length})
+          All Users ({total ?? users.length})
         </Button>
         <Button size="sm" variant={tab === 'officers' ? 'primary' : 'secondary'} onClick={() => setTab('officers')}>
           Staff &amp; Officers ({users.filter((u) => u.roles.some((r) => STAFF_SET.has(r))).length})
@@ -200,7 +227,7 @@ export default function AdminUsersPage() {
                 user.id === selected?.id && 'bg-surface-2',
               )}
             >
-              <Avatar src={undefined} name={user.displayName} verified={user.isVerified} size="sm" />
+              <Avatar src={user.avatarKey ?? undefined} name={user.displayName} verified={user.isVerified} size="sm" />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-semibold text-fg">
                   {user.displayName} <span className="text-xs font-normal text-muted">@{user.username}</span>
@@ -222,7 +249,7 @@ export default function AdminUsersPage() {
             <div className="rounded-xl border border-line bg-surface-1 p-4">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
-                  <Avatar src={undefined} name={selected.displayName} verified={selected.isVerified} size="lg" />
+                  <Avatar src={selected.avatarKey ?? undefined} name={selected.displayName} verified={selected.isVerified} size="lg" />
                   <div>
                     <p className="text-base font-bold text-fg">{selected.displayName}</p>
                     <p className="text-xs text-muted">@{selected.username}</p>

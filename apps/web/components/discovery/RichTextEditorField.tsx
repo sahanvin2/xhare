@@ -1,15 +1,17 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button, Icon, Select, useToast } from '@xhare/ui';
 import {
   extractPostFontAndBody,
   RichArticleContent,
+  type PostFontSize,
   type PostFontStyle,
 } from './RichArticleContent';
 import { getApiBase } from '@/lib/api-base';
+import type { PickerVideoItem } from '@/lib/post-types';
 import { useAuth } from '@/lib/store';
-import { cn } from '@/lib/utils';
+import { cn, formatDuration } from '@/lib/utils';
 
 interface RichTextEditorFieldProps {
   value: string;
@@ -24,6 +26,13 @@ const FONT_OPTIONS: Array<{ id: PostFontStyle; label: string }> = [
   { id: 'serif', label: 'Editorial Serif' },
   { id: 'modern', label: 'Modern Clean' },
   { id: 'mono', label: 'Tech Monospace' },
+  { id: 'display', label: 'Bold Display' },
+];
+
+const SIZE_OPTIONS: Array<{ id: PostFontSize; label: string }> = [
+  { id: 'sm', label: 'Size S' },
+  { id: 'md', label: 'Size M' },
+  { id: 'lg', label: 'Size L' },
 ];
 
 const BLOCK_FORMAT_OPTIONS = [
@@ -53,7 +62,7 @@ export function RichTextEditorField({
   const ensureAccessToken = useAuth((s) => s.ensureAccessToken);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-  const { font, cleanBody } = extractPostFontAndBody(value);
+  const { font, fontSize, cleanBody } = extractPostFontAndBody(value);
   const [viewMode, setViewMode] = useState<'write' | 'split' | 'preview'>('write');
 
   // Inline Link Popover state
@@ -67,27 +76,63 @@ export function RichTextEditorField({
   const [imageUrl, setImageUrl] = useState('');
   const [uploadingImage, setUploadingImage] = useState(false);
 
-  // Inline Video URL Popover state
+  // Inline Video URL & Site Picker Popover state
   const [videoOpen, setVideoOpen] = useState(false);
   const [videoCaption, setVideoCaption] = useState('');
   const [videoUrl, setVideoUrl] = useState('');
   const [uploadingVideo, setUploadingVideo] = useState(false);
+  const [siteVideoQuery, setSiteVideoQuery] = useState('');
+  const [siteVideos, setSiteVideos] = useState<PickerVideoItem[]>([]);
+  const [loadingSiteVideos, setLoadingSiteVideos] = useState(false);
 
   // Drag and drop state
   const [isDragging, setIsDragging] = useState(false);
 
-  const composeWithFont = (nextFont: PostFontStyle, nextCleanBody: string) => {
-    if (nextFont === 'sans') return nextCleanBody;
-    return `[font:${nextFont}]\n${nextCleanBody}`;
+  const composeWithDirectives = (
+    nextFont: PostFontStyle,
+    nextSize: PostFontSize,
+    nextCleanBody: string,
+  ) => {
+    const prefixes: string[] = [];
+    if (nextFont !== 'sans') prefixes.push(`[font:${nextFont}]`);
+    if (nextSize !== 'md') prefixes.push(`[size:${nextSize}]`);
+    if (prefixes.length === 0) return nextCleanBody;
+    return `${prefixes.join('\n')}\n${nextCleanBody}`;
   };
 
   const handleFontChange = (nextFont: PostFontStyle) => {
-    onChange(composeWithFont(nextFont, cleanBody));
+    onChange(composeWithDirectives(nextFont, fontSize, cleanBody));
+  };
+
+  const handleFontSizeChange = (nextSize: PostFontSize) => {
+    onChange(composeWithDirectives(font, nextSize, cleanBody));
   };
 
   const handleBodyChange = (nextClean: string) => {
-    onChange(composeWithFont(font, nextClean));
+    onChange(composeWithDirectives(font, fontSize, nextClean));
   };
+
+  useEffect(() => {
+    if (!videoOpen) return;
+    let alive = true;
+    setLoadingSiteVideos(true);
+    const qs = new URLSearchParams({ scope: 'all' });
+    if (siteVideoQuery.trim()) qs.set('q', siteVideoQuery.trim());
+    fetch(`${getApiBase()}/posts/video-picker?${qs.toString()}`, { credentials: 'include' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((raw) => {
+        if (!alive || !raw) return;
+        const data = raw?.data ?? raw;
+        setSiteVideos(Array.isArray(data?.items) ? data.items : []);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (alive) setLoadingSiteVideos(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [videoOpen, siteVideoQuery]);
 
   const wrapSelection = (before: string, after: string, fallbackText: string) => {
     const el = textareaRef.current;
@@ -162,17 +207,22 @@ export function RichTextEditorField({
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,
         body: fd,
       });
-      if (!res.ok) throw new Error('Upload failed');
+      if (!res.ok) {
+        const errRaw = await res.json().catch(() => ({}));
+        throw new Error(errRaw?.error?.detail || errRaw?.message || 'Could not upload image');
+      }
       const raw = await res.json();
       const data = raw?.data ?? raw;
       const uploadedUrl =
         data?.url || (data?.key ? `${getApiBase()}/media/view?key=${encodeURIComponent(data.key)}` : '');
       if (uploadedUrl) {
         insertImageMarkdown(uploadedUrl, file.name.replace(/\.[^.]+$/, ''));
-        toast.success('Image inserted into post');
+        toast.success('Image uploaded and inserted into post');
+      } else {
+        throw new Error('Server did not return image URL');
       }
-    } catch {
-      toast.error('Could not upload image');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not upload image');
     } finally {
       setUploadingImage(false);
     }
@@ -203,17 +253,24 @@ export function RichTextEditorField({
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,
         body: fd,
       });
-      if (!res.ok) throw new Error('Upload failed');
+      if (!res.ok) {
+        const errRaw = await res.json().catch(() => ({}));
+        throw new Error(errRaw?.error?.detail || errRaw?.message || 'Could not upload video');
+      }
       const raw = await res.json();
       const data = raw?.data ?? raw;
       const uploadedUrl =
-        data?.url || (data?.key ? `${getApiBase()}/media/view?key=${encodeURIComponent(data.key)}` : '');
+        data?.hlsUrl ||
+        data?.url ||
+        (data?.key ? `${getApiBase()}/media/view?key=${encodeURIComponent(data.key)}` : '');
       if (uploadedUrl) {
         insertVideoMarkdown(uploadedUrl, file.name.replace(/\.[^.]+$/, ''));
-        toast.success('Video inserted into post');
+        toast.success('Video uploaded to XHARE CDN & inserted');
+      } else {
+        throw new Error('Server did not return video URL');
       }
-    } catch {
-      toast.error('Could not upload video');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not upload video');
     } finally {
       setUploadingVideo(false);
     }
@@ -265,12 +322,20 @@ export function RichTextEditorField({
       {/* Industrial Moodle-Style Rich Formatting Toolbar */}
       <div className="overflow-hidden rounded-2xl border border-line bg-surface-2/60">
         <div className="flex flex-wrap items-center gap-1.5 border-b border-line bg-surface-1/90 px-3 py-2">
-          {/* Font Style Selector with custom curved dropdown */}
+          {/* Font Style & Size Selectors */}
           <div className="w-36 shrink-0">
             <Select
               options={FONT_OPTIONS.map((f) => ({ value: f.id, label: f.label }))}
               value={font}
               onChange={(v) => handleFontChange(v as PostFontStyle)}
+              className="w-full text-xs"
+            />
+          </div>
+          <div className="w-24 shrink-0">
+            <Select
+              options={SIZE_OPTIONS.map((s) => ({ value: s.id, label: s.label }))}
+              value={fontSize}
+              onChange={(v) => handleFontSizeChange(v as PostFontSize)}
               className="w-full text-xs"
             />
           </div>
@@ -377,8 +442,8 @@ export function RichTextEditorField({
             className={cn(
               'inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-bold transition-colors',
               linkOpen
-                ? 'border-accent bg-accent/15 text-accent'
-                : 'border-line bg-surface-2 text-fg hover:border-accent/50',
+                ? 'border-primary bg-primary text-white'
+                : 'border-line bg-surface-2 text-fg hover:border-fg/40',
             )}
           >
             <Icon name="link" size={12} />
@@ -395,8 +460,8 @@ export function RichTextEditorField({
             className={cn(
               'inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-bold transition-colors',
               imageOpen
-                ? 'border-accent bg-accent/15 text-accent'
-                : 'border-line bg-surface-2 text-fg hover:border-accent/50',
+                ? 'border-primary bg-primary text-white'
+                : 'border-line bg-surface-2 text-fg hover:border-fg/40',
             )}
           >
             <Icon name="upload" size={12} />
@@ -413,8 +478,8 @@ export function RichTextEditorField({
             className={cn(
               'inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-bold transition-colors',
               videoOpen
-                ? 'border-accent bg-accent/15 text-accent'
-                : 'border-line bg-surface-2 text-fg hover:border-accent/50',
+                ? 'border-primary bg-primary text-white'
+                : 'border-line bg-surface-2 text-fg hover:border-fg/40',
             )}
           >
             <Icon name="videoFile" size={12} />
@@ -430,14 +495,14 @@ export function RichTextEditorField({
               value={linkLabel}
               onChange={(e) => setLinkLabel(e.target.value)}
               placeholder="Display text (e.g. Official Dataset)"
-              className="h-8 min-w-[160px] flex-1 rounded-lg border border-line bg-surface-2 px-2.5 text-xs text-fg focus:border-accent focus:outline-none"
+              className="h-8 min-w-[160px] flex-1 rounded-lg border border-line bg-surface-2 px-2.5 text-xs text-fg focus:border-fg/40 focus:outline-none"
             />
             <input
               type="url"
               value={linkUrl}
               onChange={(e) => setLinkUrl(e.target.value)}
               placeholder="https://example.com/resource"
-              className="h-8 min-w-[200px] flex-1 rounded-lg border border-line bg-surface-2 px-2.5 text-xs text-fg focus:border-accent focus:outline-none"
+              className="h-8 min-w-[200px] flex-1 rounded-lg border border-line bg-surface-2 px-2.5 text-xs text-fg focus:border-fg/40 focus:outline-none"
             />
             <Button size="sm" variant="primary" onClick={handleInsertLink} className="rounded-lg">
               Insert Link
@@ -448,7 +513,7 @@ export function RichTextEditorField({
         {/* Inline Image Upload / URL Bar */}
         {imageOpen && (
           <div className="flex flex-wrap items-center gap-2 border-b border-line bg-surface-1 px-3 py-2.5">
-            <label className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-accent/40 bg-accent/10 px-3 text-xs font-bold text-accent hover:bg-accent hover:text-black">
+            <label className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-bold text-white hover:brightness-110 transition-all">
               <Icon name="upload" size={12} />
               {uploadingImage ? 'Uploading...' : 'Upload Image File'}
               <input
@@ -456,7 +521,11 @@ export function RichTextEditorField({
                 accept="image/*"
                 className="hidden"
                 disabled={uploadingImage}
-                onChange={(e) => void handleUploadInlineImage(e.target.files?.[0] ?? null)}
+                onChange={(e) => {
+                  const f = e.target.files?.[0] ?? null;
+                  e.target.value = '';
+                  void handleUploadInlineImage(f);
+                }}
               />
             </label>
             <input
@@ -464,14 +533,14 @@ export function RichTextEditorField({
               value={imageAlt}
               onChange={(e) => setImageAlt(e.target.value)}
               placeholder="Caption (optional)"
-              className="h-8 w-36 rounded-lg border border-line bg-surface-2 px-2.5 text-xs text-fg focus:border-accent focus:outline-none"
+              className="h-8 w-36 rounded-lg border border-line bg-surface-2 px-2.5 text-xs text-fg focus:border-fg/40 focus:outline-none"
             />
             <input
               type="url"
               value={imageUrl}
               onChange={(e) => setImageUrl(e.target.value)}
               placeholder="Or paste image https://..."
-              className="h-8 min-w-[180px] flex-1 rounded-lg border border-line bg-surface-2 px-2.5 text-xs text-fg focus:border-accent focus:outline-none"
+              className="h-8 min-w-[180px] flex-1 rounded-lg border border-line bg-surface-2 px-2.5 text-xs text-fg focus:border-fg/40 focus:outline-none"
             />
             <Button
               size="sm"
@@ -490,48 +559,96 @@ export function RichTextEditorField({
           </div>
         )}
 
-        {/* Inline Video Upload / URL Bar */}
+        {/* Inline Video Upload / Pick from XHARE / URL Bar */}
         {videoOpen && (
-          <div className="flex flex-wrap items-center gap-2 border-b border-line bg-surface-1 px-3 py-2.5">
-            <label className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-accent/40 bg-accent/10 px-3 text-xs font-bold text-accent hover:bg-accent hover:text-black">
-              <Icon name="upload" size={12} />
-              {uploadingVideo ? 'Uploading...' : 'Upload Video File'}
+          <div className="space-y-2.5 border-b border-line bg-surface-1 px-3 py-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-bold text-white hover:brightness-110 transition-all">
+                <Icon name="upload" size={12} />
+                {uploadingVideo ? 'Uploading...' : 'Upload Video File'}
+                <input
+                  type="file"
+                  accept="video/*"
+                  className="hidden"
+                  disabled={uploadingVideo}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0] ?? null;
+                    e.target.value = '';
+                    void handleUploadInlineVideo(f);
+                  }}
+                />
+              </label>
               <input
-                type="file"
-                accept="video/*"
-                className="hidden"
-                disabled={uploadingVideo}
-                onChange={(e) => void handleUploadInlineVideo(e.target.files?.[0] ?? null)}
+                type="text"
+                value={videoCaption}
+                onChange={(e) => setVideoCaption(e.target.value)}
+                placeholder="Caption (optional)"
+                className="h-8 w-36 rounded-lg border border-line bg-surface-2 px-2.5 text-xs text-fg focus:border-fg/40 focus:outline-none"
               />
-            </label>
-            <input
-              type="text"
-              value={videoCaption}
-              onChange={(e) => setVideoCaption(e.target.value)}
-              placeholder="Caption (optional)"
-              className="h-8 w-36 rounded-lg border border-line bg-surface-2 px-2.5 text-xs text-fg focus:border-accent focus:outline-none"
-            />
-            <input
-              type="url"
-              value={videoUrl}
-              onChange={(e) => setVideoUrl(e.target.value)}
-              placeholder="Or paste video https:// (MP4, YouTube, Vimeo)..."
-              className="h-8 min-w-[200px] flex-1 rounded-lg border border-line bg-surface-2 px-2.5 text-xs text-fg focus:border-accent focus:outline-none"
-            />
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() => {
-                if (!/^https?:\/\//i.test(videoUrl.trim())) {
-                  toast.error('Enter a valid video https:// URL or upload a file.');
-                  return;
-                }
-                insertVideoMarkdown(videoUrl.trim(), videoCaption);
-              }}
-              className="rounded-lg"
-            >
-              Insert Video
-            </Button>
+              <input
+                type="url"
+                value={videoUrl}
+                onChange={(e) => setVideoUrl(e.target.value)}
+                placeholder="Or paste video https:// (MP4, YouTube, Vimeo)..."
+                className="h-8 min-w-[200px] flex-1 rounded-lg border border-line bg-surface-2 px-2.5 text-xs text-fg focus:border-fg/40 focus:outline-none"
+              />
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => {
+                  if (!/^https?:\/\//i.test(videoUrl.trim())) {
+                    toast.error('Enter a valid video https:// URL or upload a file.');
+                    return;
+                  }
+                  insertVideoMarkdown(videoUrl.trim(), videoCaption);
+                }}
+                className="rounded-lg"
+              >
+                Insert Video
+              </Button>
+            </div>
+            <div className="space-y-1.5 border-t border-line/70 pt-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold text-muted">Or insert an existing XHARE video inline:</span>
+                <input
+                  type="text"
+                  value={siteVideoQuery}
+                  onChange={(e) => setSiteVideoQuery(e.target.value)}
+                  placeholder="Search site videos..."
+                  className="h-7 w-44 rounded-lg border border-line bg-surface-2 px-2.5 text-[11px] text-fg focus:border-fg/40 focus:outline-none"
+                />
+              </div>
+              {loadingSiteVideos ? (
+                <p className="text-[11px] text-muted">Loading site videos...</p>
+              ) : (
+                <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
+                  {siteVideos.slice(0, 12).map((sv) => (
+                    <button
+                      key={sv.id}
+                      type="button"
+                      onClick={() => {
+                        if (!sv.videoUrl) return;
+                        insertVideoMarkdown(sv.videoUrl, sv.title);
+                        toast.success(`Inserted "${sv.title}" into post`);
+                      }}
+                      className="flex w-44 shrink-0 items-center gap-2 rounded-xl border border-line bg-surface-2 p-1.5 text-left transition-colors hover:border-primary"
+                    >
+                      <img
+                        src={sv.thumbUrl || '/images/og-image.jpg'}
+                        alt={sv.title}
+                        className="h-9 w-12 shrink-0 rounded-md object-cover bg-black"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-[11px] font-bold text-fg">{sv.title}</p>
+                        <p className="truncate text-[10px] text-muted">
+                          @{sv.author.username} · {formatDuration(sv.durationMs)}
+                        </p>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         )}
 
@@ -566,12 +683,28 @@ export function RichTextEditorField({
               ref={textareaRef}
               value={cleanBody}
               onChange={(e) => handleBodyChange(e.target.value)}
+              onPaste={(e) => {
+                const items = e.clipboardData?.items;
+                if (!items) return;
+                for (let i = 0; i < items.length; i++) {
+                  const item = items[i];
+                  if (item && item.type.startsWith('image/')) {
+                    const pastedFile = item.getAsFile();
+                    if (pastedFile) {
+                      e.preventDefault();
+                      void handleUploadInlineImage(pastedFile);
+                      break;
+                    }
+                  }
+                }
+              }}
               rows={rows}
               placeholder={placeholder}
               className={cn(
-                'w-full resize-y bg-transparent p-3.5 text-sm leading-relaxed text-fg placeholder:text-muted focus:outline-none',
+                'w-full resize-y bg-transparent p-3.5 leading-relaxed text-fg placeholder:text-muted focus:outline-none',
+                fontSize === 'sm' ? 'text-xs' : fontSize === 'lg' ? 'text-base' : 'text-sm',
                 font === 'serif' && 'font-serif',
-                font === 'mono' && 'font-mono text-xs',
+                font === 'mono' && 'font-mono',
               )}
             />
           )}

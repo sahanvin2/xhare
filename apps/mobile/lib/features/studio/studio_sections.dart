@@ -1092,7 +1092,10 @@ class _StudioOverviewSectionState extends State<StudioOverviewSection> {
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            style: FilledButton.styleFrom(backgroundColor: XhareColors.danger),
+            style: FilledButton.styleFrom(
+              backgroundColor: XhareColors.danger,
+              foregroundColor: Colors.white,
+            ),
             child: const Text('Reset Test Traffic'),
           ),
         ],
@@ -1848,7 +1851,6 @@ class _NextScheduledCard extends StatelessWidget {
                 child: FilledButton.icon(
                   onPressed: onPublish,
                   style: FilledButton.styleFrom(
-                    backgroundColor: XhareColors.primary,
                     visualDensity: VisualDensity.compact,
                   ),
                   icon: const Icon(XhareIcons.play, size: 13),
@@ -4138,6 +4140,7 @@ class _StudioVideoLibrarySectionState extends State<StudioVideoLibrarySection> {
               onPressed: () => Navigator.of(ctx).pop(true),
               style: FilledButton.styleFrom(
                 backgroundColor: XhareColors.danger,
+                foregroundColor: Colors.white,
               ),
               child: const Text('Delete'),
             ),
@@ -4232,7 +4235,10 @@ class _StudioVideoLibrarySectionState extends State<StudioVideoLibrarySection> {
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            style: FilledButton.styleFrom(backgroundColor: XhareColors.danger),
+            style: FilledButton.styleFrom(
+              backgroundColor: XhareColors.danger,
+              foregroundColor: Colors.white,
+            ),
             child: const Text('Delete'),
           ),
         ],
@@ -5429,7 +5435,6 @@ class _StudioPlannerSectionState extends State<StudioPlannerSection> {
                                 FilledButton(
                                   onPressed: () => _publish(item),
                                   style: FilledButton.styleFrom(
-                                    backgroundColor: XhareColors.primary,
                                     visualDensity: VisualDensity.compact,
                                     padding: const EdgeInsets.symmetric(
                                       horizontal: 12,
@@ -5710,7 +5715,10 @@ class _StudioCommentsManagerSectionState
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            style: FilledButton.styleFrom(backgroundColor: XhareColors.danger),
+            style: FilledButton.styleFrom(
+              backgroundColor: XhareColors.danger,
+              foregroundColor: Colors.white,
+            ),
             child: const Text('Delete'),
           ),
         ],
@@ -6002,7 +6010,6 @@ class _StudioCommentsManagerSectionState
                                   FilledButton(
                                     onPressed: () => _sendReply(comment),
                                     style: FilledButton.styleFrom(
-                                      backgroundColor: XhareColors.primary,
                                       visualDensity: VisualDensity.compact,
                                     ),
                                     child: const Text(
@@ -6102,7 +6109,6 @@ class StudioMusicAnalyticsSection extends StatelessWidget {
                 if (context.mounted) onRefresh();
               },
               style: FilledButton.styleFrom(
-                backgroundColor: XhareColors.primary,
                 visualDensity: VisualDensity.compact,
               ),
               icon: const Icon(XhareIcons.cloudUpload, size: 13),
@@ -6117,7 +6123,7 @@ class StudioMusicAnalyticsSection extends StatelessWidget {
               StudioMetricCard(
                 label: 'Streams',
                 value: formatCompactCount(asInt(summary['totalPlays'])),
-                accent: XhareColors.primary,
+                accent: context.palette.primary,
                 subtitle: '${asInt(summary['totalTracks'])} uploaded songs',
               ),
               const SizedBox(width: 8),
@@ -6364,26 +6370,6 @@ class _StudioEarningsSectionState extends State<StudioEarningsSection> {
     }
   }
 
-  Future<void> _showPayoutComingSoon() async {
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Creator payouts are coming soon'),
-        content: const Text(
-          'Secure creator payouts are being finalized. Backend checkout is currently disabled, so payout requests cannot be submitted right now. '
-          'Your earned balance remains safely recorded in your wallet and history below stays read-only.',
-        ),
-        actions: [
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            style: FilledButton.styleFrom(backgroundColor: XhareColors.primary),
-            child: const Text('Got it'),
-          ),
-        ],
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     if (_loading) return const Center(child: CircularProgressIndicator());
@@ -6419,7 +6405,6 @@ class _StudioEarningsSectionState extends State<StudioEarningsSection> {
                 context,
               ).push(MaterialPageRoute(builder: (_) => const WalletScreen())),
               style: FilledButton.styleFrom(
-                backgroundColor: XhareColors.primary,
                 visualDensity: VisualDensity.compact,
               ),
               icon: const Icon(XhareIcons.wallet, size: 13),
@@ -6475,8 +6460,8 @@ class _StudioEarningsSectionState extends State<StudioEarningsSection> {
               ),
               const SizedBox(width: 8),
               StudioMetricCard(
-                label: 'Payouts',
-                value: 'Coming soon',
+                label: 'Threshold',
+                value: minCoins > 0 ? '${formatCompactCount(minCoins)} c' : 'Active',
                 accent: XhareColors.warning,
               ),
               const SizedBox(width: 8),
@@ -6527,15 +6512,15 @@ class _StudioEarningsSectionState extends State<StudioEarningsSection> {
             ),
           ),
           StudioPanel(
-            title: 'Creator Payouts',
-            trailingText: 'Read-only history',
+            title: 'Creator Wallet & Records',
+            trailingText: 'Synced',
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
                   minCoins > 0
-                      ? 'Minimum payout policy: $minCoins coins. Secure bank checkout is currently disabled while creator payouts are finalized.'
-                      : 'Secure bank checkout is currently disabled while creator payouts are finalized.',
+                      ? 'Minimum creator settlement policy: $minCoins coins. View your full synced Coin balance and verified ledger inside Wallet.'
+                      : 'View your full synced Coin balance and verified creator activity ledger inside Wallet.',
                   style: const TextStyle(
                     fontSize: 12,
                     color: XhareColors.darkTextMuted,
@@ -6544,18 +6529,12 @@ class _StudioEarningsSectionState extends State<StudioEarningsSection> {
                 ),
                 const SizedBox(height: 10),
                 FilledButton.icon(
-                  onPressed: _showPayoutComingSoon,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: XhareColors.darkSurface3,
-                    foregroundColor: Colors.white,
-                  ),
-                  icon: const Icon(
-                    XhareIcons.timePast,
-                    size: 15,
-                    color: XhareColors.warning,
-                  ),
+                  onPressed: () => Navigator.of(
+                    context,
+                  ).push(MaterialPageRoute(builder: (_) => const WalletScreen())),
+                  icon: const Icon(XhareIcons.wallet, size: 15),
                   label: const Text(
-                    'Creator payouts are coming soon',
+                    'Open Wallet & Ledger',
                     style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
                   ),
                 ),

@@ -10,3 +10,16 @@ uploads
 .env
 .env.*
 !.env.example
+**/.env
+**/.env.*
+!**/.env.example
+client_secret_*.json
+**/client_secret_*.json
+.secrets
+**/*.jks
+**/*.keystore
+**/key.properties
+**/google-services.json
+*firebase-adminsdk*.json
+**/*firebase-adminsdk*.json
+**/firebase-service-account.json

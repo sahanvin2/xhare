@@ -80,4 +80,23 @@ class XhareNativeBridgeImpl {
       }
     });
   }
+
+  static Future<String> parseP2pStreamUrl(String url, {bool isLive = false}) async {
+    if (defaultTargetPlatform != TargetPlatform.android || url.isEmpty) return url;
+    try {
+      final parsed = await _channel.invokeMethod<String>('parseP2pUrl', {
+        'url': url,
+        'isLive': isLive,
+      });
+      if (parsed != null && parsed.isNotEmpty) return parsed;
+    } catch (_) {}
+    return url;
+  }
+
+  static Future<void> stopP2p() async {
+    if (defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      await _channel.invokeMethod<void>('stopP2p');
+    } catch (_) {}
+  }
 }

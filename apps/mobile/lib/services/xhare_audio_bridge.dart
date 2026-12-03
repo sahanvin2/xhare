@@ -15,4 +15,5 @@ class XhareAudioBridge {
   static void seek(double sec) => XhareAudioBridgeImpl.seek(sec);
   static Future<void> stop() => XhareAudioBridgeImpl.stop();
   static Future<Map<String, String>?> pickAudioFile() => XhareAudioBridgeImpl.pickAudioFile();
+  static Future<Map<String, String>?> pickSubtitleFile() => XhareAudioBridgeImpl.pickSubtitleFile();
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Badge, Button, Icon, Modal } from '@xhare/ui';
+import { Avatar, Badge, Button, Icon, Modal } from '@xhare/ui';
 import { HorizontalDistributionBars } from '@/components/AdminCharts';
 import { SriLankaDottedMap } from '@/components/SriLankaDottedMap';
 import { StatCard } from '@/components/StatCard';
@@ -18,6 +18,7 @@ interface VisitorRow {
   id: string;
   sessionId: string;
   userId: string | null;
+  userAvatarKey?: string | null;
   userEmail: string | null;
   userDisplayName: string | null;
   userRole: string | null;
@@ -232,6 +233,7 @@ export default function LiveVisitorsPage() {
                       <span className={cn('h-1.5 w-1.5 rounded-full', row.online ? 'bg-emerald-400' : 'bg-muted')} />
                       {row.online ? 'Online' : 'Idle'}
                     </span>
+                    <Avatar src={row.userAvatarKey ?? undefined} name={row.userDisplayName || 'Guest Visitor'} size="xs" />
                     <span className="font-semibold text-fg">
                       {row.userDisplayName || 'Guest Visitor'}
                     </span>
@@ -252,7 +254,7 @@ export default function LiveVisitorsPage() {
                     </span>
                     <span className="font-mono text-xs text-muted">{row.ipAddress}</span>
                     {row.ipv6Address && (
-                      <span className="font-mono text-[11px] text-accent">+{row.ipv6Address}</span>
+                      <span className="font-mono text-[11px] text-accent max-w-[160px] truncate" title={row.ipv6Address}>+{row.ipv6Address.slice(0, 20)}…</span>
                     )}
                   </div>
                   <p className="truncate text-xs text-muted">
@@ -263,8 +265,13 @@ export default function LiveVisitorsPage() {
                   </p>
                 </div>
 
-                <div className="shrink-0 text-right">
-                  <p className="font-mono text-xs font-semibold text-accent">{row.activePage}</p>
+                <div className="min-w-0 max-w-full shrink-0 text-right sm:max-w-[260px]">
+                  <p
+                    className="truncate font-mono text-xs font-semibold text-accent"
+                    title={row.activePage}
+                  >
+                    {row.activePage.split('?')[0] || row.activePage}
+                  </p>
                   <p className="text-[11px] text-muted">
                     {formatDuration(row.durationSec)} ({Array.isArray(row.pagesVisited) ? row.pagesVisited.length : 1}{' '}
                     pages) · {timeAgo(row.lastSeenAt)}
@@ -304,9 +311,7 @@ export default function LiveVisitorsPage() {
         {selected && (
           <div className="space-y-4">
             <div className="flex items-center gap-3 rounded-xl border border-line bg-surface-2 p-3">
-              <div className="flex h-11 w-11 items-center justify-center rounded-full bg-primary/15 text-sm font-bold text-primary">
-                {(selected.userDisplayName || 'GV').slice(0, 2).toUpperCase()}
-              </div>
+              <Avatar src={selected.userAvatarKey ?? undefined} name={selected.userDisplayName || 'Guest Visitor'} size="md" />
               <div className="min-w-0 flex-1">
                 <p className="text-base font-bold text-fg">
                   {selected.userDisplayName || 'Guest Visitor'}

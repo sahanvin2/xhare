@@ -20,6 +20,10 @@ interface PostEditorModalProps {
   post?: XharePostItem | null;
   defaultKind?: 'ARTICLE' | 'VIDEO_POST' | 'RESOURCE';
   communityId?: string | null;
+  communitySlug?: string | null;
+  communityCategory?: string | null;
+  requirePostApproval?: boolean;
+  initialIsCollab?: boolean;
   onSaved: (saved: XharePostItem) => void;
 }
 
@@ -37,6 +41,10 @@ export function PostEditorModal({
   post = null,
   defaultKind = 'ARTICLE',
   communityId = null,
+  communitySlug = null,
+  communityCategory = null,
+  requirePostApproval = false,
+  initialIsCollab = false,
   onSaved,
 }: PostEditorModalProps) {
   const isEditing = Boolean(post?.id);
@@ -46,10 +54,12 @@ export function PostEditorModal({
   const ensureAccessToken = useAuth((s) => s.ensureAccessToken);
 
   const [kind, setKind] = useState<'ARTICLE' | 'VIDEO_POST' | 'RESOURCE'>(defaultKind);
+  const [isCollabMode, setIsCollabMode] = useState(initialIsCollab);
+  const [collabType, setCollabType] = useState<'VIDEO_COLLAB' | 'CO_ARTICLE'>('VIDEO_COLLAB');
   const [title, setTitle] = useState('');
   const [subtitle, setSubtitle] = useState('');
   const [body, setBody] = useState('');
-  const [category, setCategory] = useState('Technology');
+  const [category, setCategory] = useState(communityCategory || 'Technology');
   const [tagsText, setTagsText] = useState('');
   const [coverUrl, setCoverUrl] = useState('');
   const [uploadingCover, setUploadingCover] = useState(false);
@@ -63,6 +73,7 @@ export function PostEditorModal({
     posterUrl?: string;
   } | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerScope, setPickerScope] = useState<'all' | 'mine' | 'saved'>('all');
   const [pickerQuery, setPickerQuery] = useState('');
   const [pickerVideos, setPickerVideos] = useState<PickerVideoItem[]>([]);
   const [loadingVideos, setLoadingVideos] = useState(false);
@@ -102,24 +113,31 @@ export function PostEditorModal({
           : null,
       );
       setAttachments(Array.isArray(post.attachments) ? post.attachments : []);
+      setIsCollabMode(Boolean((post as any).isCollab));
+      setCollabType((post as any).collabType === 'CO_ARTICLE' ? 'CO_ARTICLE' : 'VIDEO_COLLAB');
+      setPickerOpen(false);
     } else {
       setKind(defaultKind);
+      setIsCollabMode(Boolean(communityId && initialIsCollab));
+      setCollabType('VIDEO_COLLAB');
       setTitle('');
       setSubtitle('');
       setBody('');
-      setCategory('Technology');
+      setCategory(communityCategory || 'Technology');
       setTagsText('');
       setCoverUrl('');
       setMediaPosition('TOP');
       setCommentsDisabled(false);
       setSelectedVideo(null);
       setAttachments([]);
+      setPickerOpen(Boolean(communityId || defaultKind === 'VIDEO_POST'));
     }
-    setPickerOpen(false);
+    setPickerScope('all');
+    setPickerQuery('');
     setNewAttLabel('');
     setNewAttUrl('');
     setNewAttSize('');
-  }, [open, post, defaultKind]);
+  }, [open, post, defaultKind, communityId, communityCategory, initialIsCollab]);
 
   useEffect(() => {
     if (!open) return;
@@ -141,26 +159,33 @@ export function PostEditorModal({
   }, [open]);
 
   useEffect(() => {
-    if (!pickerOpen) return;
+    if (!open) return;
     let alive = true;
     setLoadingVideos(true);
-    const qs = new URLSearchParams({ scope: 'all' });
+    const qs = new URLSearchParams({ scope: pickerScope });
     if (pickerQuery.trim()) qs.set('q', pickerQuery.trim());
-    fetch(`${getApiBase()}/posts/video-picker?${qs.toString()}`, { credentials: 'include' })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((raw) => {
-        if (!alive || !raw) return;
-        const data = raw?.data ?? raw;
-        setPickerVideos(Array.isArray(data?.items) ? data.items : []);
+    const loadPicker = async () => {
+      const token = accessToken || (me ? await ensureAccessToken() : null);
+      fetch(`${getApiBase()}/posts/video-picker?${qs.toString()}`, {
+        credentials: 'include',
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
       })
-      .catch(() => {})
-      .finally(() => {
-        if (alive) setLoadingVideos(false);
-      });
+        .then((r) => (r.ok ? r.json() : null))
+        .then((raw) => {
+          if (!alive || !raw) return;
+          const data = raw?.data ?? raw;
+          setPickerVideos(Array.isArray(data?.items) ? data.items : []);
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (alive) setLoadingVideos(false);
+        });
+    };
+    void loadPicker();
     return () => {
       alive = false;
     };
-  }, [pickerOpen, pickerQuery]);
+  }, [open, pickerScope, pickerQuery, me, accessToken, ensureAccessToken]);
 
   const handleUploadCover = async (file: File | null) => {
     if (!file) return;
@@ -175,7 +200,10 @@ export function PostEditorModal({
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,
         body: fd,
       });
-      if (!res.ok) throw new Error('Upload failed');
+      if (!res.ok) {
+        const errRaw = await res.json().catch(() => ({}));
+        throw new Error(errRaw?.error?.detail || errRaw?.message || 'Could not upload cover image');
+      }
       const raw = await res.json();
       const data = raw?.data ?? raw;
       const url =
@@ -183,9 +211,11 @@ export function PostEditorModal({
       if (url) {
         setCoverUrl(url);
         toast.success('Cover image uploaded');
+      } else {
+        throw new Error('Missing image URL in response');
       }
-    } catch {
-      toast.error('Could not upload cover image');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not upload cover image');
     } finally {
       setUploadingCover(false);
     }
@@ -249,7 +279,12 @@ export function PostEditorModal({
         .filter(Boolean);
 
       const token = accessToken || (await ensureAccessToken());
-      const resolvedKind = selectedVideo && kind === 'ARTICLE' ? 'VIDEO_POST' : kind;
+      const resolvedKind =
+        communityId && isCollabMode
+          ? 'COLLAB'
+          : selectedVideo && kind === 'ARTICLE'
+            ? 'VIDEO_POST'
+            : kind;
 
       if (isEditing && post) {
         const res = await fetch(`${getApiBase()}/posts/${encodeURIComponent(post.id)}`, {
@@ -277,7 +312,8 @@ export function PostEditorModal({
           }),
         });
         if (!res.ok) {
-          toast.error('Could not save changes.');
+          const errRaw = await res.json().catch(() => ({}));
+          toast.error(errRaw?.error?.detail || errRaw?.message || 'Could not save changes.');
           return;
         }
         const raw = await res.json();
@@ -302,24 +338,40 @@ export function PostEditorModal({
             title: title.trim(),
             subtitle: subtitle.trim(),
             body: body.trim(),
-            category: category.trim() || 'General',
+            category:
+              communityId && isCollabMode
+                ? 'Collab Project'
+                : category.trim() || communityCategory || 'General',
             tags,
-            coverUrl: coverUrl.trim() || undefined,
+            isCollab: Boolean(communityId && isCollabMode),
+            collabType: communityId && isCollabMode ? collabType : undefined,
+            coverUrl: coverUrl.trim() || selectedVideo?.posterUrl || undefined,
             mediaPosition,
             videoId: selectedVideo?.id || undefined,
             videoUrl: selectedVideo?.url || undefined,
             videoTitle: selectedVideo?.title || undefined,
             videoPosterUrl: selectedVideo?.posterUrl || undefined,
             attachments: finalAttachments,
+            commentsDisabled,
           }),
         });
         if (!res.ok) {
-          toast.error('Could not publish post.');
+          const errRaw = await res.json().catch(() => ({}));
+          toast.error(errRaw?.error?.detail || errRaw?.message || 'Could not publish post.');
           return;
         }
         const raw = await res.json();
-        onSaved((raw?.data ?? raw) as XharePostItem);
-        toast.success('Post published');
+        const saved = (raw?.data ?? raw) as XharePostItem;
+        onSaved(saved);
+        toast.success(
+          (saved as any)?.moderationStatus === 'PENDING'
+            ? 'Submitted to Community Moderators for approval!'
+            : isCollabMode
+              ? 'Open Collaboration published!'
+              : communityId
+                ? `Published in r/${communitySlug || 'community'}!`
+                : 'Post published',
+        );
         onClose();
       }
     } finally {
@@ -331,7 +383,15 @@ export function PostEditorModal({
     <Modal
       open={open}
       onClose={onClose}
-      title={isEditing ? 'Edit Post & Media' : 'Create Post & Article'}
+      title={
+        isEditing
+          ? 'Edit Post & Media'
+          : communityId
+            ? isCollabMode
+              ? `Start Collaboration in r/${communitySlug || 'community'}`
+              : `Create Post in r/${communitySlug || 'community'}`
+            : 'Create Post & Article'
+      }
       description="Format with multiple font styles, headings, bold/underline, inline images, tracked links, XHARE videos, and downloadable resources."
       size="xl"
     >
@@ -340,6 +400,52 @@ export function PostEditorModal({
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1.28fr_0.72fr]">
             {/* LEFT COLUMN: Post Type, Headline, Summary, Topic, Tags & Industrial Rich Editor */}
             <div className="space-y-4">
+              {communityId && !isEditing && (
+                <div className="space-y-2.5 rounded-2xl border border-line bg-surface-2/50 p-3">
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setIsCollabMode(false)}
+                      className={cn(
+                        'h-10 rounded-xl border text-xs font-bold transition-all',
+                        !isCollabMode
+                          ? 'border-primary bg-primary text-white shadow-sm'
+                          : 'border-line bg-surface-1 text-muted hover:text-fg',
+                      )}
+                    >
+                      Community Post / Article / Video
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsCollabMode(true)}
+                      className={cn(
+                        'h-10 rounded-xl border text-xs font-bold transition-all',
+                        isCollabMode
+                          ? 'border-primary bg-primary text-white shadow-sm'
+                          : 'border-line bg-surface-1 text-muted hover:text-fg',
+                      )}
+                    >
+                      Open Collaboration
+                    </button>
+                  </div>
+                  {isCollabMode && (
+                    <Select
+                      value={collabType}
+                      onChange={(v) => setCollabType(v as 'VIDEO_COLLAB' | 'CO_ARTICLE')}
+                      options={[
+                        { value: 'VIDEO_COLLAB', label: 'Video Production Collaboration' },
+                        { value: 'CO_ARTICLE', label: 'Co-Authored Article / Subtitle Project' },
+                      ]}
+                    />
+                  )}
+                  {requirePostApproval && (
+                    <p className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-[11px] font-semibold text-amber-300">
+                      This community requires Moderator/Admin approval before new posts go public.
+                    </p>
+                  )}
+                </div>
+              )}
+
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="inline-flex rounded-full border border-line bg-surface-2 p-1">
                   {(
@@ -438,83 +544,141 @@ export function PostEditorModal({
                   <button
                     type="button"
                     onClick={() => setPickerOpen((o) => !o)}
-                    className="text-xs font-bold text-accent hover:underline"
+                    className="text-xs font-bold text-primary hover:underline"
                   >
-                    {selectedVideo ? 'Change Video' : '+ Attach Video'}
+                    {pickerOpen
+                      ? 'Hide Picker'
+                      : selectedVideo
+                        ? 'Change Video'
+                        : `+ Browse Site Videos (${pickerVideos.length})`}
                   </button>
                 </div>
 
                 {selectedVideo ? (
-                  <div className="flex items-center justify-between gap-2.5 rounded-xl border border-line bg-surface-1 p-2.5">
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      {selectedVideo.posterUrl ? (
-                        <img
-                          src={selectedVideo.posterUrl}
-                          alt={selectedVideo.title}
-                          className="h-11 w-16 shrink-0 rounded-lg object-cover"
-                        />
-                      ) : (
-                        <span className="flex h-11 w-16 shrink-0 items-center justify-center rounded-lg bg-surface-2 text-primary">
-                          <Icon name="play" size="sm" />
-                        </span>
-                      )}
-                      <p className="truncate text-xs font-bold text-fg">{selectedVideo.title}</p>
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2.5 rounded-xl border border-line bg-surface-1 p-2.5">
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        {selectedVideo.posterUrl ? (
+                          <img
+                            src={selectedVideo.posterUrl}
+                            alt={selectedVideo.title}
+                            className="h-11 w-16 shrink-0 rounded-lg object-cover bg-black"
+                          />
+                        ) : (
+                          <span className="flex h-11 w-16 shrink-0 items-center justify-center rounded-lg bg-surface-2 text-primary">
+                            <Icon name="play" size="sm" />
+                          </span>
+                        )}
+                        <p className="truncate text-xs font-bold text-fg">{selectedVideo.title}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedVideo(null)}
+                        className="shrink-0 rounded-lg px-2 py-1 text-[11px] font-bold text-red-400 hover:bg-red-500/10"
+                      >
+                        Remove
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedVideo(null)}
-                      className="shrink-0 rounded-lg px-2 py-1 text-[11px] font-bold text-red-400 hover:bg-red-500/10"
-                    >
-                      Remove
-                    </button>
+                    <div className="flex items-center justify-between text-[11px] text-muted">
+                      <span>Video placement:</span>
+                      <div className="inline-flex rounded-lg border border-line bg-surface-1 p-0.5 font-bold">
+                        {(['TOP', 'BOTTOM'] as const).map((pos) => (
+                          <button
+                            key={pos}
+                            type="button"
+                            onClick={() => setMediaPosition(pos)}
+                            className={cn(
+                              'rounded-md px-2 py-0.5 text-[10px]',
+                              mediaPosition === pos ? 'bg-primary text-white' : 'text-muted hover:text-fg',
+                            )}
+                          >
+                            {pos === 'TOP' ? 'Top' : 'Bottom'}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
                   </div>
                 ) : (
                   <p className="rounded-xl border border-dashed border-line px-3 py-3 text-xs text-muted">
-                    Optional. Embed any XHARE video at the top of your post.
+                    Attach any playable video from the site or your uploads.
                   </p>
                 )}
 
                 {pickerOpen && (
                   <div className="space-y-2 border-t border-line pt-3">
+                    <div className="inline-flex rounded-xl border border-line bg-surface-1 p-0.5 text-[11px] font-bold">
+                      {(
+                        [
+                          { id: 'all', label: 'All Site' },
+                          { id: 'mine', label: 'Mine' },
+                          { id: 'saved', label: 'Saved' },
+                        ] as const
+                      ).map((sc) => (
+                        <button
+                          key={sc.id}
+                          type="button"
+                          onClick={() => setPickerScope(sc.id)}
+                          className={cn(
+                            'rounded-lg px-2.5 py-1 transition-colors',
+                            pickerScope === sc.id ? 'bg-primary text-white' : 'text-muted hover:text-fg',
+                          )}
+                        >
+                          {sc.label}
+                        </button>
+                      ))}
+                    </div>
                     <input
                       type="text"
                       value={pickerQuery}
                       onChange={(e) => setPickerQuery(e.target.value)}
-                      placeholder="Search XHARE videos..."
-                      className="h-9 w-full rounded-xl border border-line bg-surface-1 px-3 text-xs text-fg focus:border-accent focus:outline-none"
+                      placeholder="Search XHARE videos by title or @creator..."
+                      className="h-9 w-full rounded-xl border border-line bg-surface-1 px-3 text-xs text-fg focus:border-fg/40 focus:outline-none"
                     />
                     {loadingVideos ? (
-                      <p className="text-xs text-muted">Loading videos...</p>
+                      <p className="text-xs text-muted">Loading site videos...</p>
+                    ) : pickerVideos.length === 0 ? (
+                      <p className="py-3 text-center text-xs text-muted">No matching videos found.</p>
                     ) : (
-                      <div className="max-h-40 space-y-1.5 overflow-y-auto pr-1">
-                        {pickerVideos.map((v) => (
-                          <button
-                            key={v.id}
-                            type="button"
-                            onClick={() => {
-                              setSelectedVideo({
-                                id: v.id,
-                                url: v.videoUrl || '',
-                                title: v.title,
-                                posterUrl: v.thumbUrl || undefined,
-                              });
-                              setPickerOpen(false);
-                            }}
-                            className="flex w-full items-center gap-2.5 rounded-xl border border-line bg-surface-1 p-2 text-left transition-colors hover:border-primary"
-                          >
-                            <img
-                              src={v.thumbUrl || '/images/og-image.jpg'}
-                              alt={v.title}
-                              className="h-10 w-16 shrink-0 rounded-lg object-cover"
-                            />
-                            <div className="min-w-0 flex-1">
-                              <p className="truncate text-xs font-bold text-fg">{v.title}</p>
-                              <p className="text-[10px] text-muted">
-                                @{v.author.username} · {formatDuration(v.durationMs)}
-                              </p>
-                            </div>
-                          </button>
-                        ))}
+                      <div className="max-h-48 space-y-1.5 overflow-y-auto pr-1">
+                        {pickerVideos.map((v) => {
+                          const isPicked = selectedVideo?.id === v.id;
+                          return (
+                            <button
+                              key={v.id}
+                              type="button"
+                              onClick={() => {
+                                setSelectedVideo({
+                                  id: v.id,
+                                  url: v.videoUrl || '',
+                                  title: v.title,
+                                  posterUrl: v.thumbUrl || undefined,
+                                });
+                                if (!coverUrl.trim() && v.thumbUrl) {
+                                  setCoverUrl(v.thumbUrl);
+                                }
+                                setPickerOpen(false);
+                              }}
+                              className={cn(
+                                'flex w-full items-center gap-2.5 rounded-xl border p-2 text-left transition-colors',
+                                isPicked
+                                  ? 'border-primary bg-primary/10'
+                                  : 'border-line bg-surface-1 hover:border-fg/40',
+                              )}
+                            >
+                              <img
+                                src={v.thumbUrl || '/images/og-image.jpg'}
+                                alt={v.title}
+                                className="h-10 w-16 shrink-0 rounded-lg object-cover bg-black"
+                              />
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate text-xs font-bold text-fg">{v.title}</p>
+                                <p className="text-[10px] text-muted">
+                                  @{v.author.username} · {formatDuration(v.durationMs)}
+                                </p>
+                              </div>
+                            </button>
+                          );
+                        })}
                       </div>
                     )}
                   </div>
@@ -650,7 +814,13 @@ export function PostEditorModal({
             onClick={() => void handleSave()}
             className="rounded-full px-6"
           >
-            {isEditing ? 'Save All Changes' : 'Publish Post'}
+            {isEditing
+              ? 'Save All Changes'
+              : communityId && isCollabMode
+                ? 'Launch Collaboration'
+                : communityId
+                  ? 'Publish to Community'
+                  : 'Publish Post'}
           </Button>
         </div>
       </div>

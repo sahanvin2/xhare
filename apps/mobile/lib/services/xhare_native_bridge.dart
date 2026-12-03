@@ -19,4 +19,9 @@ class XhareNativeBridge {
 
   static void listenAuthCallbacks(void Function(String link) onLink) =>
       XhareNativeBridgeImpl.listenAuthCallbacks(onLink);
+
+  static Future<String> parseP2pStreamUrl(String url, {bool isLive = false}) =>
+      XhareNativeBridgeImpl.parseP2pStreamUrl(url, isLive: isLive);
+
+  static Future<void> stopP2p() => XhareNativeBridgeImpl.stopP2p();
 }

@@ -8,6 +8,8 @@ import {
   StubWebPushProvider,
 } from "../providers/notification.provider";
 import type { NotificationJob } from "../types";
+import { getRedis } from "../redis";
+import { allowsActivityEmail, allowsNotification, hasVerifiedActivityEmail } from "../notification-policy";
 
 const webPush = new StubWebPushProvider();
 const fcmPush = new FcmPushProvider();
@@ -38,11 +40,59 @@ export async function notificationProcessor(job: Job<NotificationJob>): Promise<
 
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    include: { pushSubscriptions: true, deviceTokens: true },
+    include: { pushSubscriptions: true, deviceTokens: true, oauthAccounts: { select: { provider: true, scope: true } } },
   });
-  if (!user) {
+  if (!user || user.deletedAt || user.isSuspended) {
     logger.warn({ userId }, "notification: recipient not found");
     return;
+  }
+
+  const redis = getRedis();
+  let preferences: Record<string, unknown> = {};
+  const rawPreferences = await redis.get(`notif:prefs:${userId}`);
+  if (rawPreferences) {
+    try { preferences = JSON.parse(rawPreferences); } catch { return; }
+  }
+  const receipt = `notification:receipt:${job.id}`;
+  async function once(channel: string, send: () => Promise<void>): Promise<void> {
+    const key = `${receipt}:${channel}`;
+    if (await redis.exists(key)) return;
+    await send();
+    await redis.set(key, "sent", "EX", 30 * 86400);
+  }
+
+  if (type === "WELCOME_EMAIL") {
+    await once("welcome", async () => {
+      await email.sendWelcome(user!.email, user!.displayName,
+        typeof data?.verifyUrl === "string" ? data.verifyUrl : undefined);
+      await prisma.emailLog.create({ data: {
+        toEmail: user!.email, subject: "Welcome to XHARE", template: "WELCOME", status: "SENT",
+        provider: "smtp", previewText: "Your XHARE account is ready.", metadata: { userId, jobId: job.id },
+      } }).catch(() => { logger.warn("Could not persist welcome email delivery log"); });
+      await redis.set(`email:activity:sent:${userId}`, "welcome", "EX", 86400);
+    });
+    return;
+  }
+  if (!allowsNotification(type, preferences)) return;
+  if (actorId) {
+    const [block, mute] = await Promise.all([
+      prisma.block.findFirst({ where: { OR: [
+        { blockerId: userId, blockedId: actorId }, { blockerId: actorId, blockedId: userId },
+      ] } }),
+      prisma.mute.findUnique({ where: { muterId_mutedId: { muterId: userId, mutedId: actorId } } }),
+    ]);
+    if (block || mute) return;
+  }
+  if (type === "CREATOR_UPDATE" && actorId) {
+    const followed = await prisma.follow.findUnique({ where: { followerId_targetUserId: { followerId: userId, targetUserId: actorId } } });
+    if (!followed) return;
+  }
+  if (type === "INACTIVITY_REMINDER") {
+    const latest = await prisma.visitorSession.findFirst({ where: { userId }, orderBy: { lastSeenAt: "desc" } });
+    const latestSession = await prisma.session.findFirst({ where: { userId }, orderBy: { createdAt: "desc" } });
+    const latestActivity = Math.max(user.createdAt.getTime(), latest?.lastSeenAt.getTime() || 0,
+      latestSession?.createdAt.getTime() || 0, latestSession?.lastSeenAt?.getTime() || 0);
+    if (latestActivity > Date.now() - 72 * 3600_000) return;
   }
 
   const mappedType = TYPE_MAP[type] ?? NotificationType.SYSTEM;
@@ -50,8 +100,10 @@ export async function notificationProcessor(job: Job<NotificationJob>): Promise<
   const notificationBody = body ?? defaultBody(mappedType);
 
   // 1. In-app notification row.
-  await prisma.notification.create({
-    data: {
+  await prisma.notification.upsert({
+    where: { id: `job-${job.id}` }, update: {},
+    create: {
+      id: `job-${job.id}`,
       userId,
       actorId: actorId ?? null,
       type: mappedType,
@@ -63,25 +115,54 @@ export async function notificationProcessor(job: Job<NotificationJob>): Promise<
 
   // 2. Web push to every registered browser subscription.
   for (const subscription of user.pushSubscriptions) {
-    await webPush.send(
-      { endpoint: subscription.endpoint, p256dh: subscription.p256dh, auth: subscription.auth },
-      { title: notificationTitle, body: notificationBody, data },
-    );
+    await once(`web-${subscription.id}`, async () => {
+      try {
+        await webPush.send(
+          { endpoint: subscription.endpoint, p256dh: subscription.p256dh, auth: subscription.auth },
+          { title: notificationTitle, body: notificationBody, data },
+        );
+      } catch (error) {
+        if ([404, 410].includes((error as { statusCode: number }).statusCode)) {
+          await prisma.pushSubscription.deleteMany({ where: { id: subscription.id } });
+        } else throw error;
+      }
+    });
   }
 
   // 3. Mobile push via FCM HTTP v1 for iOS / Android device tokens.
   for (const device of user.deviceTokens) {
-    const res = await fcmPush.send(
-      { id: device.id, token: device.token, platform: device.platform },
-      { title: notificationTitle, body: notificationBody, data },
-    );
-    if (res.invalidToken) {
-      await prisma.deviceToken.delete({ where: { id: device.id } }).catch(() => undefined);
-    }
+    if (!fcmPush.isConfigured) continue;
+    await once(`device-${device.id}`, async () => {
+      const res = await fcmPush.send(
+        { id: device.id, token: device.token, platform: device.platform },
+        { title: notificationTitle, body: notificationBody, data },
+      );
+      if (res.invalidToken) await prisma.deviceToken.deleteMany({ where: { id: device.id } });
+      else if (!res.ok) throw new Error("Phone notification delivery failed; retrying.");
+    });
   }
 
-  // 3. Email digest (stub provider).
-  await email.sendDigest(user.email, notificationTitle, notificationBody);
+  // Activity email is capped at one per day and always respects opt-out.
+  const emailVerified = hasVerifiedActivityEmail(user.email,
+    await redis.get(`email:verified:${userId}`), user.oauthAccounts);
+  if (email.isConfigured && emailVerified && allowsActivityEmail(type, preferences) && type !== "SYSTEM") {
+    const capKey = `email:activity:sent:${userId}`;
+    const marker = String(job.id);
+    if (await redis.set(capKey, marker, "EX", 86400, "NX")) {
+      try {
+        await once("email", async () => {
+          await email.sendDigest(user.email, notificationTitle, notificationBody, userId);
+          await prisma.emailLog.create({ data: {
+            toEmail: user.email, subject: notificationTitle, template: "ALERT", status: "SENT",
+            provider: "smtp", previewText: notificationBody.slice(0, 500), metadata: { userId, jobId: job.id, type },
+          } }).catch(() => { logger.warn("Could not persist activity email delivery log"); });
+        });
+      } catch (error) {
+        await redis.eval("if redis.call('get',KEYS[1]) == ARGV[1] then return redis.call('del',KEYS[1]) end return 0", 1, capKey, marker);
+        throw error;
+      }
+    }
+  }
 
   logger.info({ userId, type: mappedType }, "notification: delivered");
 }

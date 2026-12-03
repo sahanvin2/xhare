@@ -14,10 +14,9 @@ import '../music/music_hub_screen.dart';
 import '../posts/post_detail_screen.dart';
 import '../profile/public_profile_screen.dart';
 import '../videos/video_watch_screen.dart';
-import 'bazaar_screen.dart';
 
 /// Super-Interactive Discover Super-Hub:
-/// 6 Flaticon Hub Launchers (Games, Music, Communities, Videos, Posts, Bazaar)
+/// 6 Flaticon Hub Launchers (Games, Music, Communities, Videos, Posts, Live)
 /// + Most Played Games + Trending Free Music + Popular Videos + Trending Posts + Communities + Creators.
 class DiscoverScreen extends StatefulWidget {
   final ValueChanged<HomeSection>? onNavigateHomeSection;
@@ -187,7 +186,6 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
               child: ChoiceChip(
                 label: Text((topic['name'] ?? topic['slug'] ?? 'Topic').toString(), style: const TextStyle(fontSize: 12)),
                 selected: _selectedTopic == (topic['name'] ?? topic['slug'] ?? 'Topic').toString(),
-                selectedColor: XhareColors.primary.withValues(alpha: 0.26),
                 onSelected: (_) => setState(() {
                   _selectedTopic = (topic['name'] ?? topic['slug'] ?? 'Topic').toString();
                 }),
@@ -222,7 +220,6 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
               child: ChoiceChip(
                 label: Text(option.$2, style: const TextStyle(fontSize: 12)),
                 selected: _videoSort == option.$1,
-                selectedColor: XhareColors.accent.withValues(alpha: 0.22),
                 onSelected: (_) => setState(() => _videoSort = option.$1),
               ),
             ),
@@ -428,7 +425,15 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
         'Communities',
         'assets/logos/hub_communities.webp',
         const [Color(0xFF10B981), Color(0xFF0D9488)],
-        () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const CommunitiesScreen())),
+        () {
+          if (widget.onNavigateHomeSection != null) {
+            widget.onNavigateHomeSection!(HomeSection.community);
+          } else {
+            Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const CommunitiesScreen()),
+            );
+          }
+        },
       ),
       (
         'Videos',
@@ -443,15 +448,9 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
         () => widget.onNavigateHomeSection?.call(HomeSection.posts),
       ),
       (
-        'Bazaar',
-        'assets/logos/hub_bazaar.webp',
-        const [Color(0xFFF59E0B), Color(0xFFEF4444)],
-        () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BazaarScreen())),
-      ),
-      (
         'Live',
-        'assets/logos/hub_videos.webp',
-        const [Color(0xFFFE2C55), Color(0xFFEC4899)],
+        'assets/logos/hub_live.webp',
+        const [Color(0xFFFE2C55), Color(0xFF9333EA)],
         () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const LiveStreamsScreen())),
       ),
     ];
@@ -461,6 +460,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(16, 10, 16, 96),
         children: [
           // Clean Discover Header (duplicate search pill removed — top navbar already has Search!)
@@ -494,9 +494,13 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(20),
-                      child: Image.asset(h.$2, width: 76, height: 76, fit: BoxFit.cover),
+                    SizedBox(
+                      width: 76,
+                      height: 76,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(20),
+                        child: Image.asset(h.$2, width: 76, height: 76, fit: BoxFit.fill),
+                      ),
                     ),
                     const SizedBox(height: 8),
                     Text(
@@ -752,7 +756,20 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                 itemBuilder: (_, i) {
                   final cm = _communities[i];
                   return GestureDetector(
-                    onTap: () => widget.onNavigateHomeSection?.call(HomeSection.community),
+                    onTap: () {
+                      XhareCommunitySelection.instance.select(cm.id);
+                      if (widget.onNavigateHomeSection != null) {
+                        widget.onNavigateHomeSection!(HomeSection.community);
+                      } else {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => CommunitiesScreen(
+                              initialCommunityId: cm.id,
+                            ),
+                          ),
+                        );
+                      }
+                    },
                     child: Container(
                       width: 205,
                       margin: const EdgeInsets.only(right: 12),
@@ -1186,17 +1203,13 @@ class _SearchOverlayScreenState extends State<SearchOverlayScreen> {
                                   style: TextStyle(fontSize: 12, color: context.palette.textMuted),
                                 ),
                                 trailing: Icon(XhareIcons.angleRight, size: 15, color: context.palette.textMuted),
-                                onTap: () async {
-                                  if (!await requireSignedIn(context)) return;
-                                  try {
-                                    final joined = await _repo.toggleJoinCommunity(c.id);
-                                    if (context.mounted) {
-                                      showXhareToast(context, joined ? 'Joined ${c.name}' : 'Left ${c.name}');
-                                    }
-                                  } catch (e) {
-                                    if (context.mounted) showXhareToast(context, e.toString(), isError: true);
-                                  }
-                                },
+                                onTap: () => Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (_) => CommunitiesScreen(
+                                      initialCommunityId: c.id,
+                                    ),
+                                  ),
+                                ),
                               ),
                             ),
                           ),

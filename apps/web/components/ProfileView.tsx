@@ -449,7 +449,7 @@ export function ProfileView({ username }: ProfileViewProps) {
   };
 
   return (
-    <PageShell className="pb-16">
+    <PageShell className="pb-16 md:!pt-[84px]">
       {/* Unified Creative Hero Card — Banner cleanly frames the top, Avatar bridges into solid Surface-1 */}
       <div className="relative mb-6 overflow-hidden rounded-3xl border border-line bg-surface-1 shadow-xl">
         {/* Background Atmospheric Banner Artwork Layer */}
@@ -507,63 +507,128 @@ export function ProfileView({ username }: ProfileViewProps) {
         </div>
 
         {/* Creator Identity Bar anchored cleanly below banner melt on solid surface-1 */}
-        <div className="relative z-10 flex flex-col gap-3.5 bg-surface-1 px-4 pb-5 pt-2 sm:flex-row sm:items-end sm:gap-6 sm:px-7 sm:pb-6 sm:pt-3">
-          <div className="flex items-center gap-3.5 sm:block sm:shrink-0">
-            <div className="relative -mt-8 shrink-0 rounded-full bg-gradient-to-tr from-primary via-purple-500 to-accent p-1 shadow-2xl sm:-mt-24">
-              <div className="rounded-full bg-surface-1 p-0.5">
-                <Avatar
-                  src={activeUser.avatarUrl}
-                  name={activeUser.displayName}
-                  verified={activeUser.verified}
-                  size="xl"
-                  className="h-16 w-16 sm:h-28 sm:w-28"
-                />
+        <div className="relative z-10 bg-surface-1 px-4 pb-5 pt-2 sm:px-7 sm:pb-6 sm:pt-3">
+          <div className="flex flex-col gap-3.5 sm:flex-row sm:items-end sm:justify-between sm:gap-6">
+            <div className="flex min-w-0 items-center gap-3.5 sm:items-end sm:gap-5">
+              <div className="relative -mt-8 shrink-0 rounded-full bg-gradient-to-tr from-primary via-purple-500 to-accent p-1 shadow-2xl sm:-mt-20">
+                <div className="rounded-full bg-surface-1 p-0.5">
+                  <Avatar
+                    src={activeUser.avatarUrl}
+                    name={activeUser.displayName}
+                    verified={activeUser.verified}
+                    size="xl"
+                    className="h-16 w-16 sm:h-28 sm:w-28"
+                  />
+                </div>
+              </div>
+
+              <div className="min-w-0 flex-1 sm:hidden">
+                <div className="flex items-center gap-1.5">
+                  <p className="truncate text-lg font-extrabold tracking-tight text-fg">
+                    {activeUser.displayName}
+                  </p>
+                  {activeUser.verified && (
+                    <span
+                      className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-primary text-white shadow"
+                      title="Verified Creator"
+                    >
+                      <Icon name="check" size={10} />
+                    </span>
+                  )}
+                </div>
+                <span className="truncate text-xs font-semibold text-accent">
+                  @{activeUser.username}
+                </span>
+              </div>
+
+              <div className="hidden min-w-0 flex-1 pb-1 sm:block">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="text-2xl font-extrabold tracking-tight text-fg sm:text-3xl">
+                    {activeUser.displayName}
+                  </h1>
+                  {activeUser.verified && (
+                    <span
+                      className="flex h-5 w-5 items-center justify-center rounded-full bg-primary text-white shadow"
+                      title="Verified Creator"
+                    >
+                      <Icon name="check" size="sm" />
+                    </span>
+                  )}
+                  <span className="rounded-full border border-line bg-surface-2/80 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-accent">
+                    @{activeUser.username}
+                  </span>
+                </div>
               </div>
             </div>
 
-            <div className="min-w-0 flex-1 sm:hidden">
-              <div className="flex items-center gap-1.5">
-                <p className="truncate text-lg font-extrabold tracking-tight text-fg">
-                  {activeUser.displayName}
-                </p>
-                {activeUser.verified && (
-                  <span
-                    className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-primary text-white shadow"
-                    title="Verified Creator"
+            <div className="flex shrink-0 flex-wrap gap-2 sm:pb-1">
+              {isMe ? (
+                <>
+                  <Button
+                    variant="primary"
+                    leftIcon="edit"
+                    className="rounded-full shadow-lg shadow-primary/20"
+                    onClick={() => setEditOpen(true)}
                   >
-                    <Icon name="check" size={10} />
-                  </span>
-                )}
-              </div>
-              <span className="truncate text-xs font-semibold text-accent">
-                @{activeUser.username}
-              </span>
+                    Edit profile
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    leftIcon="share"
+                    className="rounded-full"
+                    onClick={() =>
+                      useUI.getState().openShareSheet({
+                        kind: 'profile',
+                        id: activeUser.id,
+                        url:
+                          typeof window !== 'undefined'
+                            ? `${window.location.origin}/@${activeUser.username}`
+                            : `/@${activeUser.username}`,
+                        title: `${activeUser.displayName} (@${activeUser.username}) on Xhare`,
+                      })
+                    }
+                    title="Share Profile"
+                  />
+                </>
+              ) : (
+                <>
+                  <FollowButton following={following} onToggle={toggleFollow} />
+                  <Button
+                    variant="secondary"
+                    leftIcon="messages"
+                    className="rounded-full"
+                    onClick={() => router.push('/messages')}
+                  >
+                    Message
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    leftIcon="share"
+                    className="rounded-full"
+                    onClick={() =>
+                      useUI.getState().openShareSheet({
+                        kind: 'profile',
+                        id: activeUser.id,
+                        url:
+                          typeof window !== 'undefined'
+                            ? `${window.location.origin}/@${activeUser.username}`
+                            : `/@${activeUser.username}`,
+                        title: `${activeUser.displayName} (@${activeUser.username}) on Xhare`,
+                      })
+                    }
+                    title="Share Profile"
+                  />
+                </>
+              )}
             </div>
           </div>
 
-          <div className="min-w-0 flex-1 text-left sm:pb-1">
-            <div className="hidden sm:flex flex-wrap items-center gap-2">
-              <h1 className="text-2xl font-extrabold tracking-tight text-fg sm:text-3xl">
-                {activeUser.displayName}
-              </h1>
-              {activeUser.verified && (
-                <span
-                  className="flex h-5 w-5 items-center justify-center rounded-full bg-primary text-white shadow"
-                  title="Verified Creator"
-                >
-                  <Icon name="check" size="sm" />
-                </span>
-              )}
-              <span className="rounded-full border border-line bg-surface-2/80 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-accent">
-                @{activeUser.username}
-              </span>
-            </div>
-
+          <div className="mt-3.5 space-y-2.5 text-left">
             {activeUser.bio && (
-              <p className="mt-1 max-w-2xl text-xs sm:text-sm leading-relaxed text-fg/90">{activeUser.bio}</p>
+              <p className="max-w-2xl text-xs leading-relaxed text-fg/90 sm:text-sm">{activeUser.bio}</p>
             )}
 
-            <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
               <div className="flex items-center gap-1.5 rounded-full border border-line bg-surface-2/80 px-3 py-1">
                 <strong className="font-bold text-fg">{formatCount(activeUser.followerCount)}</strong>
                 <span className="text-muted">Followers</span>
@@ -585,67 +650,6 @@ export function ProfileView({ username }: ProfileViewProps) {
                 <span className="text-muted">Videos</span>
               </div>
             </div>
-          </div>
-
-          <div className="flex shrink-0 flex-wrap gap-2 sm:pb-1">
-            {isMe ? (
-              <>
-                <Button
-                  variant="primary"
-                  leftIcon="edit"
-                  className="rounded-full shadow-lg shadow-primary/20"
-                  onClick={() => setEditOpen(true)}
-                >
-                  Edit profile
-                </Button>
-                <Button
-                  variant="secondary"
-                  leftIcon="share"
-                  className="rounded-full"
-                  onClick={() =>
-                    useUI.getState().openShareSheet({
-                      kind: 'profile',
-                      id: activeUser.id,
-                      url:
-                        typeof window !== 'undefined'
-                          ? `${window.location.origin}/@${activeUser.username}`
-                          : `/@${activeUser.username}`,
-                      title: `${activeUser.displayName} (@${activeUser.username}) on Xhare`,
-                    })
-                  }
-                  title="Share Profile"
-                />
-              </>
-            ) : (
-              <>
-                <FollowButton following={following} onToggle={toggleFollow} />
-                <Button
-                  variant="secondary"
-                  leftIcon="messages"
-                  className="rounded-full"
-                  onClick={() => router.push('/messages')}
-                >
-                  Message
-                </Button>
-                <Button
-                  variant="secondary"
-                  leftIcon="share"
-                  className="rounded-full"
-                  onClick={() =>
-                    useUI.getState().openShareSheet({
-                      kind: 'profile',
-                      id: activeUser.id,
-                      url:
-                        typeof window !== 'undefined'
-                          ? `${window.location.origin}/@${activeUser.username}`
-                          : `/@${activeUser.username}`,
-                      title: `${activeUser.displayName} (@${activeUser.username}) on Xhare`,
-                    })
-                  }
-                  title="Share Profile"
-                />
-              </>
-            )}
           </div>
         </div>
       </div>

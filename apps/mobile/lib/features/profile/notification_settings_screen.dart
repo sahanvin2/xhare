@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/theme/xhare_icons.dart';
 import '../../core/theme/xhare_theme.dart';
 import '../../services/xhare_repository.dart';
+import '../../services/xhare_push_service.dart';
 import '../../widgets/xhare_widgets.dart';
 
 class NotificationSettingsScreen extends StatefulWidget {
@@ -73,11 +74,23 @@ class _NotificationSettingsScreenState
   bool _loading = true;
   bool _saving = false;
   String? _error;
+  Map<String, dynamic> _pushStatus = {};
 
   @override
   void initState() {
     super.initState();
     _load();
+    _loadPushStatus();
+  }
+
+  Future<void> _loadPushStatus() async {
+    final status = await XharePushService.instance.status();
+    if (mounted) setState(() => _pushStatus = status);
+  }
+
+  Future<void> _enablePush() async {
+    await XharePushService.instance.sync(requestPermission: true);
+    await _loadPushStatus();
   }
 
   Future<void> _load() async {
@@ -161,7 +174,7 @@ class _NotificationSettingsScreenState
                     ],
                   ),
                   child: Text(
-                    'Choose which activities alert you across XHARE. Missing server keys safely fall back to the defaults shown here.',
+                    'Choose which activities alert you across XHARE. You can change your preferences at any time.',
                     style: TextStyle(
                       fontSize: 12.5,
                       color: context.palette.textMuted,
@@ -170,7 +183,7 @@ class _NotificationSettingsScreenState
                   ),
                 ),
                 const SizedBox(height: 16),
-                const _SectionLabel('PUSH & PREMIUM ALERTS'),
+                const _SectionLabel('PHONE NOTIFICATIONS'),
                 _PrefCard(
                   children: [
                     ListTile(
@@ -179,21 +192,24 @@ class _NotificationSettingsScreenState
                         size: 18,
                         color: context.palette.textMuted,
                       ),
-                      title: const Text(
-                        'Push notifications are coming soon',
+                      title: Text(
+                        _pushStatus['configured'] == true && _pushStatus['permissionGranted'] == true ? 'Phone notifications enabled' : 'Enable phone notifications',
                         style: TextStyle(
                           fontWeight: FontWeight.w700,
                           fontSize: 14,
                         ),
                       ),
                       subtitle: Text(
-                        'Device push and priority creator alerts are not available yet. In-app notifications are still delivered.',
+                        _pushStatus['configured'] != true
+                          ? 'Phone notifications are not available in this build. Your in-app notifications still work.'
+                          : 'Receive messages and creator updates. If permission is blocked, allow notifications in Android Settings.',
                         style: TextStyle(
                           fontSize: 11.5,
                           color: context.palette.textMuted,
                         ),
                       ),
-                      enabled: false,
+                      enabled: _pushStatus['configured'] == true,
+                      onTap: _enablePush,
                     ),
                   ],
                 ),
@@ -207,7 +223,6 @@ class _NotificationSettingsScreenState
                 FilledButton.icon(
                   onPressed: _saving ? null : _save,
                   style: FilledButton.styleFrom(
-                    backgroundColor: XhareColors.primary,
                     shape: const StadiumBorder(),
                     padding: const EdgeInsets.symmetric(vertical: 13),
                   ),

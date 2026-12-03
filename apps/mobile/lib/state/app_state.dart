@@ -10,6 +10,8 @@ import '../core/socket/socket_service.dart';
 import '../l10n/app_strings.dart';
 import '../models/xhare_models.dart';
 import '../services/xhare_native_bridge.dart';
+import '../services/xhare_google_auth.dart';
+import '../services/xhare_push_service.dart';
 import '../services/xhare_repository.dart';
 import '../services/xhare_telemetry_service.dart';
 
@@ -258,6 +260,7 @@ class XhareAppState extends ChangeNotifier with WidgetsBindingObserver {
       }
     }
     _ready = true;
+    if (_me != null) unawaited(XharePushService.instance.attachUser(_me!.id));
     XhareTelemetryService.instance.start(_me);
     notifyListeners();
   }
@@ -300,16 +303,31 @@ class XhareAppState extends ChangeNotifier with WidgetsBindingObserver {
     unawaited(SocketService.instance.ensureConnected());
     if (_me != null) {
       unawaited(refreshUnreadCount());
+      unawaited(XharePushService.instance.sync());
     }
   }
 
   Future<void> login(String identifier, String password) async {
     final data = await _repo.login(identifier, password);
+    await _acceptLogin(data);
+  }
+
+  Future<void> loginWithGoogle(String idToken) async {
+    final data = await _repo.loginWithGoogle(idToken);
+    await _acceptLogin(data);
+  }
+
+  Future<void> _acceptLogin(Map<String, dynamic> data) async {
     final accessToken = (data['accessToken'] ?? '').toString();
     final refreshToken = data['refreshToken']?.toString();
     final rawUser = data['user'] is Map
         ? Map<String, dynamic>.from(data['user'] as Map)
         : <String, dynamic>{};
+
+    if (accessToken.isEmpty || refreshToken == null || refreshToken.isEmpty ||
+        (rawUser['id'] ?? '').toString().isEmpty) {
+      throw const ApiException(502, 'Sign-in could not finish. Please try again.');
+    }
 
     await TokenStore.instance.saveSession(
       accessToken: accessToken,
@@ -332,6 +350,7 @@ class XhareAppState extends ChangeNotifier with WidgetsBindingObserver {
     await refreshUnreadCount();
     await _syncLanguageFromServer();
     notifyListeners();
+    unawaited(XharePushService.instance.attachUser(_me!.id, requestPermission: true));
   }
 
   Future<void> signup({
@@ -376,9 +395,13 @@ class XhareAppState extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> logout() async {
+    await XharePushService.instance.detachUser();
     final refresh = await TokenStore.instance.getRefreshToken();
     await _repo.logout(refresh);
     await TokenStore.instance.clearSession();
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      unawaited(XhareGoogleAuth.instance.signOut());
+    }
     SocketService.instance.disconnect();
     _me = null;
     _unreadNotifications = 0;
@@ -386,6 +409,7 @@ class XhareAppState extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void _handleExpiredSession() {
+    unawaited(XharePushService.instance.detachUser());
     SocketService.instance.disconnect();
     _me = null;
     _unreadNotifications = 0;

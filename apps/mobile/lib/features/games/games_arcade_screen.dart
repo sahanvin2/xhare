@@ -13,6 +13,7 @@ import '../../services/xhare_telemetry_service.dart';
 import '../../state/app_state.dart';
 import '../../widgets/xhare_widgets.dart';
 import 'game_engines.dart';
+import 'game_result_overlay.dart';
 
 String xhareGameLogoAsset(String gameId) {
   switch (gameId) {
@@ -222,7 +223,10 @@ class _GamesHubScreenState extends State<GamesHubScreen> {
                       ),
                       const SizedBox(width: 8),
                       FilledButton(
-                        style: FilledButton.styleFrom(backgroundColor: XhareColors.primary),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: XhareColors.primary,
+                          foregroundColor: Colors.white,
+                        ),
                         onPressed: () async {
                           final code = _codeCtrl.text.trim().toUpperCase();
                           if (code.length < 4) {
@@ -407,6 +411,18 @@ class _GameArenaScreenState extends State<GameArenaScreen> {
   String? _overrideGameTitle;
   VoidCallback? _pendingSocketAction;
   String _sessionId = '';
+  int _gameLevel = 1;
+  String _selectedSnakeSkin = 'emerald';
+  List<String> _unlockedSkins = ['emerald'];
+  String _rankName = 'Bronze Rookie';
+  int _rankPts = 0;
+  int _rankWins = 0;
+  Map<String, dynamic>? _roomActionSignal;
+  int _actionSeq = 0;
+  int _gameResetNonce = 0;
+  _GameOverlayData? _resultOverlay;
+  final List<({int id, String label})> _midCheers = [];
+  int _cheerSeq = 0;
 
   String get _gameId => _overrideGameId ?? (widget.game['id'] ?? 'ludo').toString();
   String get _gameTitle => _overrideGameTitle ?? (widget.game['name'] ?? widget.game['title'] ?? 'XHARE Game').toString();
@@ -485,8 +501,66 @@ class _GameArenaScreenState extends State<GameArenaScreen> {
 
   Future<void> _bootstrap() async {
     await _loadSession();
+    await _loadPlayerProfile();
     await _loadLeaderboard();
     await _connectSocket();
+  }
+
+  Future<void> _loadPlayerProfile() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final savedSkin = prefs.getString('xhare_snake_skin') ?? 'emerald';
+      if (mounted) setState(() => _selectedSnakeSkin = savedSkin);
+      final me = mounted ? XhareStateScope.of(context).me : null;
+      final prof = await _repo.fetchGameProfile(
+        displayName: me?.displayName,
+      );
+      if (!mounted || prof.isEmpty) return;
+      final skinsRaw = prof['unlockedSkins'] is List
+          ? (prof['unlockedSkins'] as List).map((e) => e.toString()).toList()
+          : <String>['emerald'];
+      setState(() {
+        _rankName = (prof['rankName'] ?? 'Bronze Rookie').toString();
+        _rankPts = (prof['totalScore'] as num?)?.toInt() ?? 0;
+        _rankWins = (prof['wins'] as num?)?.toInt() ?? 0;
+        _unlockedSkins = skinsRaw.isNotEmpty ? skinsRaw : ['emerald'];
+        if (!_unlockedSkins.contains(_selectedSnakeSkin)) {
+          _selectedSnakeSkin = _unlockedSkins.last;
+        }
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _selectSnakeSkin(String skinId) async {
+    setState(() => _selectedSnakeSkin = skinId);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('xhare_snake_skin', skinId);
+    } catch (_) {}
+  }
+
+  void _spawnMidCheer(String label) {
+    if (!mounted) return;
+    final id = ++_cheerSeq;
+    setState(() => _midCheers.add((id: id, label: label)));
+    Future.delayed(const Duration(milliseconds: 2200), () {
+      if (mounted) {
+        setState(() => _midCheers.removeWhere((c) => c.id == id));
+      }
+    });
+  }
+
+  void _sendQuickCheer(String emoji) {
+    final me = mounted ? XhareStateScope.of(context).me : null;
+    final name = me?.displayName ?? 'You';
+    _spawnMidCheer('$emoji $name');
+    if (_room != null) {
+      _socket?.emit('room:action', {
+        'code': _room!['code'],
+        'action': {'type': 'cheer', 'text': emoji},
+      });
+      _sendChat(emoji);
+    }
   }
 
   Future<void> _loadSession() async {
@@ -609,10 +683,33 @@ class _GameArenaScreenState extends State<GameArenaScreen> {
 
     sock.on('room:chat', (msg) {
       if (!mounted || msg is! Map) return;
+      final m = Map<String, dynamic>.from(msg);
+      final txt = (m['text'] ?? '').toString();
+      if (const {'🔥', 'GG!', '👏', '😂', '🎯', '🏆'}.contains(txt)) {
+        _spawnMidCheer('$txt ${(m['displayName'] ?? 'Player').toString()}');
+      }
       setState(() {
-        _chat.add(Map<String, dynamic>.from(msg));
+        _chat.add(m);
         if (!_chatOpen) _unreadChat++;
       });
+    });
+
+    sock.on('room:action', (payload) {
+      if (!mounted || payload is! Map) return;
+      final map = Map<String, dynamic>.from(payload);
+      final action = map['action'];
+      if (action is Map) {
+        if (action['type'] == 'cheer' && action['text'] != null) {
+          _spawnMidCheer(
+            '${action['text']} ${(map['fromName'] ?? 'Player').toString()}',
+          );
+          return;
+        }
+        setState(() {
+          _actionSeq++;
+          _roomActionSignal = {...map, 'seq': _actionSeq};
+        });
+      }
     });
 
     sock.on('room:error', (err) {
@@ -801,17 +898,29 @@ class _GameArenaScreenState extends State<GameArenaScreen> {
           ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(14, 6, 14, 36),
+      body: Stack(
         children: [
+          ListView(
+            padding: const EdgeInsets.fromLTRB(14, 6, 14, 36),
+            children: [
           // Mode Switcher (Solo vs Multiplayer Room)
           Row(
             children: [
               Expanded(
                 child: ChoiceChip(
-                  label: const Center(child: Text('Solo / AI Bot', style: TextStyle(fontWeight: FontWeight.w800))),
+                  label: Center(
+                    child: Text(
+                      'Solo / AI Bot',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
                   selected: !_multiplayerMode,
                   selectedColor: XhareColors.primary,
+                  backgroundColor: const Color(0xFF1A1A20),
+                  checkmarkColor: Colors.white,
                   onSelected: (_) {
                     if (_room != null) _leaveRoom();
                     setState(() => _multiplayerMode = false);
@@ -824,15 +933,124 @@ class _GameArenaScreenState extends State<GameArenaScreen> {
                   label: Center(
                     child: Text(
                       _room != null ? 'Room $roomCode (${players.length})' : 'Multiplayer & Chat',
-                      style: const TextStyle(fontWeight: FontWeight.w800),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                      ),
                     ),
                   ),
                   selected: _multiplayerMode,
-                  selectedColor: XhareColors.accent.withValues(alpha: 0.28),
+                  selectedColor: XhareColors.primary,
+                  backgroundColor: const Color(0xFF1A1A20),
+                  checkmarkColor: Colors.white,
                   onSelected: (_) => setState(() => _multiplayerMode = true),
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: 8),
+
+          // Player Rank + Interactive Level Selector (Lv.1 - Lv.5)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(
+              color: const Color(0xFF12131B),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: Colors.white12),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Text(
+                      '🏅 $_rankName',
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w900,
+                        color: Color(0xFFFBBF24),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      '$_rankPts pts · $_rankWins wins',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: Colors.white54,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const Spacer(),
+                    Text(
+                      (kGameLevels[_gameId] ?? kGameLevels['snake']!)
+                          .firstWhere(
+                            (l) => l.level == _gameLevel,
+                            orElse: () => kGameLevels['snake']!.first,
+                          )
+                          .subtitle,
+                      style: const TextStyle(
+                        fontSize: 10.5,
+                        color: Color(0xFF25F4EE),
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 7),
+                SizedBox(
+                  height: 30,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: 5,
+                    separatorBuilder: (_, _) => const SizedBox(width: 6),
+                    itemBuilder: (_, idx) {
+                      final lvl = idx + 1;
+                      final meta = (kGameLevels[_gameId] ??
+                              kGameLevels['snake']!)
+                          .firstWhere(
+                            (m) => m.level == lvl,
+                            orElse: () => ArcadeLevelMeta(
+                              level: lvl,
+                              label: 'Lv.$lvl',
+                              subtitle: '',
+                            ),
+                          );
+                      final active = _gameLevel == lvl;
+                      return GestureDetector(
+                        onTap: () => setState(() => _gameLevel = lvl),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: active
+                                ? XhareColors.primary
+                                : Colors.white10,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: active
+                                  ? XhareColors.primary
+                                  : Colors.white24,
+                            ),
+                          ),
+                          child: Text(
+                            meta.label,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: active
+                                  ? FontWeight.w900
+                                  : FontWeight.w700,
+                              color: active ? Colors.white : Colors.white70,
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
           ),
           const SizedBox(height: 10),
 
@@ -891,6 +1109,7 @@ class _GameArenaScreenState extends State<GameArenaScreen> {
                                 child: FilledButton.icon(
                                   style: FilledButton.styleFrom(
                                     backgroundColor: XhareColors.primary,
+                                    foregroundColor: Colors.white,
                                     padding: const EdgeInsets.symmetric(vertical: 10),
                                   ),
                                   onPressed: () => _createRoom(asTeam: true),
@@ -901,7 +1120,11 @@ class _GameArenaScreenState extends State<GameArenaScreen> {
                               const SizedBox(width: 8),
                               Expanded(
                                 child: OutlinedButton.icon(
-                                  style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 10)),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: Colors.white,
+                                    backgroundColor: const Color(0xFF1B1B22),
+                                    padding: const EdgeInsets.symmetric(vertical: 10),
+                                  ),
                                   onPressed: () => _createRoom(asTeam: false),
                                   icon: const Icon(XhareIcons.gamepad, size: 15),
                                   label: const Text('Create 1v1', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5)),
@@ -912,6 +1135,7 @@ class _GameArenaScreenState extends State<GameArenaScreen> {
                                 child: FilledButton.icon(
                                   style: FilledButton.styleFrom(
                                     backgroundColor: XhareColors.primary,
+                                    foregroundColor: Colors.white,
                                     padding: const EdgeInsets.symmetric(vertical: 10),
                                   ),
                                   onPressed: () => _createRoom(asTeam: false),
@@ -951,7 +1175,10 @@ class _GameArenaScreenState extends State<GameArenaScreen> {
                             ),
                             const SizedBox(width: 8),
                             FilledButton(
-                              style: FilledButton.styleFrom(backgroundColor: XhareColors.darkSurface2),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: XhareColors.darkSurface2,
+                                foregroundColor: Colors.white,
+                              ),
                               onPressed: () => _joinRoom(_joinCodeCtrl.text),
                               child: const Text('Join', style: TextStyle(fontWeight: FontWeight.w800)),
                             ),
@@ -1045,7 +1272,7 @@ class _GameArenaScreenState extends State<GameArenaScreen> {
                             children: [
                               Expanded(
                                 child: Text(
-                                  'Seated: ${players.length}/$_roomMinPlayers'
+                                  'Seated: ${players.length}/${_room?['maxPlayers'] ?? (_gameId == 'snake' ? 8 : 4)} (min $_roomMinPlayers)'
                                   '${_room?['mode'] == '2v2' ? ' · 2v2 needs 4' : ''}',
                                   style: const TextStyle(fontSize: 11.5, color: XhareColors.darkTextMuted),
                                 ),
@@ -1184,45 +1411,420 @@ class _GameArenaScreenState extends State<GameArenaScreen> {
               ),
             )
           else
-            XhareGameCanvas(
-            gameId: _gameId,
-            isMultiplayer: _room != null,
-            teamMode: _teamMode,
-            isHost: _isHost,
-            started: _roomStarted,
-            myPlayerIndex: _myPlayerIndex(),
-            roomSeats: players.map((p) => (p['seat'] as num?)?.toInt() ?? 0).toList(),
-            playerNames: players.map((p) => (p['displayName'] ?? 'Player').toString()).toList(),
-            remoteState: _remoteState,
-            onScore: (score) {
-              if (_room != null) {
-                _socket?.emit('room:score', {'code': _room!['code'], 'score': score});
-              }
-            },
-            onPushState: (payload) {
-              if (_room != null) {
-                _socket?.emit('room:state', {'code': _room!['code'], ...payload});
-              }
-            },
-            onFinish: (score, won) {
-              final me = XhareStateScope.of(context).me;
-              unawaited(
-                _repo.recordGameScore(
-                  gameId: _gameId,
-                  score: score,
-                  won: won,
-                  mode: _room != null ? (_teamMode ? 'team' : 'multiplayer') : 'solo',
-                  playerName: me?.displayName ?? _guestDisplayName,
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (_room != null) ...[
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.all(11),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [
+                          Color(0xFF1A0D18),
+                          Color(0xFF141520),
+                          Color(0xFF0C1A22),
+                        ],
+                      ),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: XhareColors.primary.withValues(alpha: 0.42),
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: XhareColors.success.withValues(alpha: 0.2),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Text(
+                                '● LIVE · ${players.length}/${_room?['maxPlayers'] ?? (_gameId == 'snake' ? 8 : 4)}',
+                                style: const TextStyle(
+                                  color: Color(0xFF6EE7B7),
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.white10,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Text(
+                                'ROOM $roomCode · Lv.$_gameLevel',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                            const Spacer(),
+                            if (!_scoreRace && _gameId != 'pong') ...[
+                              Builder(
+                                builder: (_) {
+                                  final turnSeat =
+                                      (_room?['turnSeat'] as num?)?.toInt() ??
+                                      0;
+                                  final turnPlayer = players.firstWhere(
+                                    (p) =>
+                                        ((p['seat'] as num?)?.toInt() ?? 0) ==
+                                        turnSeat,
+                                    orElse: () => const {},
+                                  );
+                                  final turnName =
+                                      (turnPlayer['displayName'] ??
+                                              'Seat ${turnSeat + 1}')
+                                          .toString();
+                                  final isMyTurn = turnSeat == _myPlayerIndex();
+                                  return Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 3,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: isMyTurn
+                                          ? XhareColors.primary
+                                          : const Color(0xFF1F2937),
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    child: Text(
+                                      isMyTurn
+                                          ? '⚡ YOUR TURN'
+                                          : 'Turn: $turnName',
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w900,
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                            ],
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: [
+                              const Text(
+                                'CHEER ',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w900,
+                                  color: Colors.white54,
+                                  letterSpacing: 0.6,
+                                ),
+                              ),
+                              ...const ['🔥', 'GG!', '👏', '😂', '🎯', '🏆'].map(
+                                (em) => Padding(
+                                  padding: const EdgeInsets.only(right: 6),
+                                  child: InkWell(
+                                    onTap: () => _sendQuickCheer(em),
+                                    borderRadius: BorderRadius.circular(14),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 4,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: Colors.white.withValues(
+                                          alpha: 0.08,
+                                        ),
+                                        borderRadius: BorderRadius.circular(14),
+                                        border: Border.all(
+                                          color: Colors.white24,
+                                        ),
+                                      ),
+                                      child: Text(
+                                        em,
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w800,
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                KeyedSubtree(
+                  key: ValueKey('canvas-$_gameId-$_gameResetNonce'),
+                  child: XhareGameCanvas(
+                    gameId: _gameId,
+                    isMultiplayer: _room != null,
+                    teamMode: _teamMode,
+                    isHost: _isHost,
+                    started: _roomStarted,
+                    level: _gameLevel,
+                    myPlayerIndex: _myPlayerIndex(),
+                    myUserId:
+                        XhareStateScope.of(context).me?.id ?? _mySocketId,
+                    roomSeats: players
+                        .map((p) => (p['seat'] as num?)?.toInt() ?? 0)
+                        .toList(),
+                    playerNames: players
+                        .map((p) => (p['displayName'] ?? 'Player').toString())
+                        .toList(),
+                    roomPlayers: players
+                        .map((p) => Map<String, dynamic>.from(p))
+                        .toList(),
+                    selectedSnakeSkin: _selectedSnakeSkin,
+                    unlockedSkins: _unlockedSkins,
+                    playerRankName: _rankName,
+                    onSelectSnakeSkin: _selectSnakeSkin,
+                    remoteState: _remoteState,
+                    roomActionSignal: _roomActionSignal,
+                    onEmitAction: (action) {
+                      if (_room != null) {
+                        _socket?.emit('room:action', {
+                          'code': _room!['code'],
+                          'action': action,
+                        });
+                      }
+                    },
+                    onScore: (score) {
+                      if (_room != null) {
+                        _socket?.emit('room:score', {
+                          'code': _room!['code'],
+                          'score': score,
+                        });
+                      }
+                    },
+                    onPushState: (payload) {
+                      if (_room != null) {
+                        _socket?.emit('room:state', {
+                          'code': _room!['code'],
+                          ...payload,
+                        });
+                      }
+                    },
+                    onFinishRich: (
+                      score,
+                      won, {
+                      isDraw = false,
+                      winnerLabel,
+                    }) {
+                      _handleMatchFinish(
+                        score,
+                        won,
+                        isDraw: isDraw,
+                        winnerLabel: winnerLabel,
+                      );
+                    },
+                    onFinish: (score, won) {
+                      if (_resultOverlay == null) {
+                        _handleMatchFinish(score, won);
+                      }
+                    },
+                  ),
                 ),
-              );
-              _loadLeaderboard();
-              if (mounted && score > 0) {
-                showXhareToast(context, won ? '🏆 Victory! Score $score saved!' : 'Round finished · Score $score saved');
-              }
-            },
+              ],
+            ),
+            ],
           ),
+
+          // Mid-Screen Animated Cheers Overlay
+          if (_midCheers.isNotEmpty)
+            IgnorePointer(
+              child: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: _midCheers
+                      .map(
+                        (c) => _MidScreenCheerToast(
+                          key: ValueKey('cheer-${c.id}'),
+                          label: c.label,
+                        ),
+                      )
+                      .toList(),
+                ),
+              ),
+            ),
+
+          // Full-Screen Blurred Trophy / Maybe Next Time Result Overlay
+          if (_resultOverlay != null)
+            XhareGameResultOverlay(
+              outcome: _resultOverlay!.outcome,
+              gameName: _gameTitle,
+              winnerLabel: _resultOverlay!.winnerLabel,
+              score: _resultOverlay!.score,
+              level: _gameLevel,
+              rankName: _rankName,
+              onPlayAgain: () {
+                setState(() {
+                  _resultOverlay = null;
+                  _gameResetNonce++;
+                });
+              },
+              onNextLevel: _gameLevel < 5
+                  ? () {
+                      setState(() {
+                        _gameLevel++;
+                        _resultOverlay = null;
+                        _gameResetNonce++;
+                      });
+                    }
+                  : null,
+              onAllGames: () => Navigator.of(context).pop(),
+              onDismiss: () => setState(() => _resultOverlay = null),
+            ),
         ],
       ),
+    );
+  }
+
+  void _handleMatchFinish(
+    int score,
+    bool won, {
+    bool isDraw = false,
+    String? winnerLabel,
+  }) {
+    final me = XhareStateScope.of(context).me;
+    unawaited(
+      _repo
+          .recordGameScore(
+            gameId: _gameId,
+            score: score,
+            won: won,
+            mode: _room != null ? (_teamMode ? 'team' : 'multiplayer') : 'solo',
+            level: _gameLevel,
+            playerName: me?.displayName ?? _guestDisplayName,
+          )
+          .then((_) {
+            _loadLeaderboard();
+            _loadPlayerProfile();
+          }),
+    );
+    if (!mounted) return;
+    setState(() {
+      _resultOverlay = _GameOverlayData(
+        outcome: isDraw
+            ? GameMatchOutcome.draw
+            : (won ? GameMatchOutcome.win : GameMatchOutcome.lose),
+        winnerLabel:
+            winnerLabel ??
+            (won
+                ? (me?.displayName ?? 'You')
+                : (_room != null ? 'Opponent' : 'AI Rival')),
+        score: score,
+      );
+    });
+  }
+}
+
+class _GameOverlayData {
+  final GameMatchOutcome outcome;
+  final String winnerLabel;
+  final int score;
+
+  const _GameOverlayData({
+    required this.outcome,
+    required this.winnerLabel,
+    required this.score,
+  });
+}
+
+class _MidScreenCheerToast extends StatefulWidget {
+  final String label;
+
+  const _MidScreenCheerToast({super.key, required this.label});
+
+  @override
+  State<_MidScreenCheerToast> createState() => _MidScreenCheerToastState();
+}
+
+class _MidScreenCheerToastState extends State<_MidScreenCheerToast>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2100),
+    )..forward();
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _ctrl,
+      builder: (_, _) {
+        final t = _ctrl.value;
+        final opacity = t < 0.15
+            ? t / 0.15
+            : (t > 0.78 ? (1.0 - t) / 0.22 : 1.0);
+        final scale = t < 0.2 ? 0.7 + (t / 0.2) * 0.45 : 1.15 - (t * 0.15);
+        return Opacity(
+          opacity: opacity.clamp(0.0, 1.0),
+          child: Transform.translate(
+            offset: Offset(0, -t * 54),
+            child: Transform.scale(
+              scale: scale,
+              child: Container(
+                margin: const EdgeInsets.symmetric(vertical: 4),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFFFE2C55), Color(0xFF9333EA)],
+                  ),
+                  borderRadius: BorderRadius.circular(28),
+                  boxShadow: [
+                    BoxShadow(
+                      color: XhareColors.primary.withValues(alpha: 0.55),
+                      blurRadius: 18,
+                      spreadRadius: 2,
+                    ),
+                  ],
+                ),
+                child: Text(
+                  widget.label,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 0.4,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

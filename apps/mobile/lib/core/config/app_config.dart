@@ -4,9 +4,16 @@ import 'package:flutter/foundation.dart';
 class AppConfig {
   AppConfig._();
 
+  // Public Web OAuth client ID used as the native ID-token audience.
+  // The Android OAuth client is resolved by Google from package + signing SHA-1.
+  static const String googleServerClientId = String.fromEnvironment(
+    'XHARE_GOOGLE_SERVER_CLIENT_ID',
+    defaultValue: '365738308798-6qpp6u24caiph6keih00dp5otn4u85qi.apps.googleusercontent.com',
+  );
+
   static const String _envApiUrl = String.fromEnvironment(
     'XHARE_API_URL',
-    defaultValue: 'https://a.xhare.cc/api/v1',
+    defaultValue: 'https://xhare.cc/api/v1',
   );
 
   static const String bunnyCdnHost = String.fromEnvironment(
@@ -17,6 +24,13 @@ class AppConfig {
   static const bool proxyBunnyThroughApi = bool.fromEnvironment(
     'XHARE_PROXY_BUNNY',
     defaultValue: true,
+  );
+
+  /// Gate virtual gifting UI off until Google Play Billing (`in_app_purchase`)
+  /// is enabled for Android Play Store builds.
+  static const bool enableVirtualGifting = bool.fromEnvironment(
+    'XHARE_ENABLE_GIFTING',
+    defaultValue: false,
   );
 
   /// Base URL including `/api/v1`. Uses Android emulator loopback `10.0.2.2`
@@ -47,13 +61,17 @@ class AppConfig {
     }
 
     final lowerVal = val.toLowerCase();
-    final isVideoOrAudio = lowerVal.contains('.m3u8') ||
+    final isNonImageMedia = lowerVal.contains('.m3u8') ||
         lowerVal.contains('.mp4') ||
         lowerVal.contains('.webm') ||
         lowerVal.contains('.mov') ||
         lowerVal.contains('.mp3') ||
         lowerVal.contains('.wav') ||
         lowerVal.contains('.ogg') ||
+        lowerVal.contains('.vtt') ||
+        lowerVal.contains('.srt') ||
+        lowerVal.contains('subtitles%2f') ||
+        lowerVal.contains('subtitles/') ||
         lowerVal.contains('/audio');
 
     if (val.startsWith('http://') || val.startsWith('https://')) {
@@ -66,7 +84,7 @@ class AppConfig {
         }
         if (proxyBunnyThroughApi &&
             (parsed.host == bunnyCdnHost || parsed.host.endsWith('.b-cdn.net'))) {
-          if (!isVideoOrAudio &&
+          if (!isNonImageMedia &&
               (lowerVal.endsWith('.jpg') ||
                   lowerVal.endsWith('.jpeg') ||
                   lowerVal.endsWith('.png') ||
@@ -81,7 +99,7 @@ class AppConfig {
         }
         // Always proxy Backblaze B2 & Google images through our WebP disk-cached proxy
         // on BOTH Flutter Web and Native Android so .avif and multi-MB images become fast WebP!
-        if (!isVideoOrAudio &&
+        if (!isNonImageMedia &&
             (parsed.host.endsWith('.backblazeb2.com') ||
                 parsed.host.endsWith('.googleusercontent.com'))) {
           return '$apiBaseUrl/media/image?url=${Uri.encodeComponent(val)}&w=$maxWidth';
@@ -96,7 +114,7 @@ class AppConfig {
       if (val == '/images/logo.png') return 'asset:assets/images/logo.png';
       if (val == '/images/logo-dark.png') return 'asset:assets/images/logo-dark.png';
       if (val.startsWith('/api/')) {
-        if (!isVideoOrAudio && val.contains('/media/view?') && !val.contains('&w=')) {
+        if (!isNonImageMedia && val.contains('/media/view?') && !val.contains('&w=')) {
           return '$apiOrigin$val&w=$maxWidth';
         }
         return '$apiOrigin$val';
@@ -107,7 +125,7 @@ class AppConfig {
       return fallback;
     }
 
-    if (!isVideoOrAudio) {
+    if (!isNonImageMedia) {
       return '$apiBaseUrl/media/view?key=${Uri.encodeComponent(val)}&w=$maxWidth';
     }
     return '$apiBaseUrl/media/view?key=${Uri.encodeComponent(val)}';

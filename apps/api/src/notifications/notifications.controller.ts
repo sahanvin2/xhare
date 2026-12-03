@@ -1,6 +1,6 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Req } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Req, Res } from "@nestjs/common";
 import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
-import type { Request } from "express";
+import type { Request, Response } from "express";
 import { CurrentUser, Public } from "../common/decorators";
 import { NotificationsService, type PushSubscriptionInput } from "./notifications.service";
 
@@ -8,6 +8,22 @@ import { NotificationsService, type PushSubscriptionInput } from "./notification
 @Controller("notifications")
 export class NotificationsController {
   constructor(private readonly notifications: NotificationsService) {}
+
+  @Public()
+  @Get("email/unsubscribe")
+  confirmEmailUnsubscribe(@Query("uid") userId: string, @Query("token") token: string, @Res() res: Response) {
+    this.notifications.validateEmailUnsubscribe(userId, token);
+    res.setHeader("Cache-Control", "no-store");
+    res.type("html").send('<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>XHARE email preferences</title></head><body style="font-family:sans-serif;padding:32px;max-width:560px;margin:auto"><h1>Activity email preferences</h1><p>Stop activity reminders and creator-update emails. Account verification emails will still be sent when needed.</p><form method="post"><button type="submit" style="padding:12px">Unsubscribe from activity emails</button></form></body></html>');
+  }
+
+  @Public()
+  @Post("email/unsubscribe")
+  async emailUnsubscribe(@Query("uid") userId: string, @Query("token") token: string, @Res() res: Response) {
+    await this.notifications.unsubscribeEmail(userId, token);
+    res.setHeader("Cache-Control", "no-store");
+    res.type("text").send("You have unsubscribed from XHARE activity emails. You can turn them on again in Settings → Notifications.");
+  }
 
   @Public()
   @Get("vapid-public-key")

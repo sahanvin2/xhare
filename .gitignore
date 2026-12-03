@@ -52,4 +52,22 @@ apps/mobile/ios/Pods/
 
 # Generated artifacts
 prisma-generated/
-*.tsbuildinfo*.tgz
+*.tsbuildinfo
+*.tgz
+
+# OAuth downloads and private Android signing material
+client_secret_*.json
+**/client_secret_*.json
+.secrets/
+*.jks
+*.keystore
+**/key.properties
+**/google-services.json
+*firebase-adminsdk*.json
+**/*firebase-adminsdk*.json
+**/firebase-service-account.json
+
+# Release binaries and Play Store tester exports (contains PII)
+play-store-assets/
+*.aab
+*.apk

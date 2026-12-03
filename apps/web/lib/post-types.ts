@@ -39,6 +39,9 @@ export interface XharePostItem {
   videoPosterUrl?: string | null;
   mediaPosition?: 'TOP' | 'BOTTOM' | string;
   attachments?: PostAttachmentItem[];
+  requiresAuth?: boolean;
+  isLongForm?: boolean;
+  teaser?: string | null;
   readTimeMin: number;
   viewCount: number;
   readCount: number;

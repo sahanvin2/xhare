@@ -18,6 +18,7 @@ const NAV_ITEMS: ReadonlyArray<{ key: string; label: string; icon: IconName; hre
   { key: 'discover', label: 'Discover', icon: 'explore', href: '/explore' },
   { key: 'games', label: 'Games', icon: 'gamepad', href: '/games' },
   { key: 'music', label: 'Music', icon: 'headphones', href: '/music' },
+  { key: 'live', label: 'Live', icon: 'live', href: '/live' },
   { key: 'following', label: 'Following', icon: 'following', href: '/following' },
   { key: 'friends', label: 'Friends', icon: 'friends', href: '/friends' },
   { key: 'posts', label: 'Posts', icon: 'posts', href: '/posts' },
@@ -29,9 +30,11 @@ const NAV_ITEMS: ReadonlyArray<{ key: string; label: string; icon: IconName; hre
 const FOOTER_LINKS: ReadonlyArray<{ label: string; href: string }> = [
   { label: 'About', href: '/about' },
   { label: 'Contact', href: '/contact' },
+  { label: 'Help', href: '/help' },
+  { label: 'Safety', href: '/legal/community-guidelines' },
   { label: 'Terms', href: '/legal/terms' },
   { label: 'Privacy', href: '/legal/privacy' },
-  { label: 'Safety', href: '/legal/community-guidelines' },
+  { label: 'DMCA', href: '/dmca' },
 ];
 
 /**
@@ -240,7 +243,17 @@ export function LeftSidebar() {
                 </Link>
               ))}
             </div>
-            <p className="mt-1 text-[11px] text-muted">© 2026 Xhare · xhare.cc</p>
+            <p className="mt-1 text-[11px] leading-snug text-muted">
+              © 2026 Xhare · xhare.cc ·{' '}
+              <a
+                href="https://www.flaticon.com/uicons"
+                target="_blank"
+                rel="noreferrer noopener"
+                className="hover:text-fg hover:underline"
+              >
+                Icons by Flaticon
+              </a>
+            </p>
           </div>
         </div>
       )}

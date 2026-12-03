@@ -75,7 +75,8 @@ export class VideosService {
       path.basename(rawName, ext).replace(/[^a-zA-Z0-9_-]/g, "_") || "source";
     const safeFilename = `${Date.now()}-${base}${ext}`;
 
-    // 3. Create video entry in Bunny Stream Library (817612)
+    // 3. Create video entry in Bunny Stream ONLY when B2 S3 storage is not active
+    const useB2OriginalOnly = this.storage.isS3Configured();
     const cleanTitle = base.replace(/[_-]+/g, " ").trim() || "Xhare Video";
     let bunnyInfo: {
       guid: string;
@@ -84,10 +85,12 @@ export class VideosService {
       thumbUrl: string;
       previewUrl: string;
     } | null = null;
-    try {
-      bunnyInfo = await this.storage.createBunnyVideo(cleanTitle);
-    } catch (err) {
-      this.logger.warn(`Bunny Stream createVideo fallback during initUploadSession: ${err}`);
+    if (!useB2OriginalOnly) {
+      try {
+        bunnyInfo = await this.storage.createBunnyVideo(cleanTitle);
+      } catch (err) {
+        this.logger.warn(`Bunny Stream createVideo fallback during initUploadSession: ${err}`);
+      }
     }
 
     // 4. Create Draft Video row in DB linked to Bunny Stream CDN
@@ -222,11 +225,13 @@ export class VideosService {
       });
     }
 
-    // Push binary stream directly to Bunny Stream Library (817612) for multi-quality HLS encoding
+    // Push binary stream directly to Bunny Stream ONLY if Backblaze B2 S3 is not configured.
+    // When Backblaze B2 is active, keep ONLY the uploader's exact original quality (no transcode wait).
     let hlsAsset = await this.prisma.client.videoAsset.findFirst({
       where: { videoId, type: "hls" },
     });
-    if (!hlsAsset) {
+    const useB2OriginalOnly = this.storage.isS3Configured();
+    if (!useB2OriginalOnly && !hlsAsset) {
       try {
         const createdBunny = await this.storage.createBunnyVideo(base.replace(/[_-]+/g, " ") || "Xhare Video");
         hlsAsset = await this.prisma.client.videoAsset.create({
@@ -250,19 +255,28 @@ export class VideosService {
     }
 
     let bunnyUploadOk = false;
-    if (hlsAsset?.key) {
+    if (!useB2OriginalOnly && hlsAsset?.key) {
       const upResult = await this.storage.uploadBunnyVideo(hlsAsset.key, buffer);
       bunnyUploadOk = upResult.success;
     }
 
     // Automatically inspect real MP4 metadata (exact duration & resolution) directly from buffer
     const probed = probeMediaBuffer(buffer);
-    if (probed.durationMs || probed.width || probed.height) {
+    if (probed.durationMs || probed.width || probed.height || useB2OriginalOnly) {
       await this.prisma.client.video.update({
         where: { id: videoId },
         data: {
           ...(probed.durationMs ? { durationMs: probed.durationMs } : {}),
           ...(probed.durationMs ? { kind: probed.durationMs >= 60_000 ? VideoKind.LONG : VideoKind.SHORT } : {}),
+          ...(probed.width ? { width: probed.width } : {}),
+          ...(probed.height ? { height: probed.height } : {}),
+        },
+      });
+    }
+    if (probed.width || probed.height) {
+      await this.prisma.client.videoAsset.updateMany({
+        where: { videoId, type: "raw" },
+        data: {
           ...(probed.width ? { width: probed.width } : {}),
           ...(probed.height ? { height: probed.height } : {}),
         },
@@ -492,6 +506,7 @@ export class VideosService {
     await this.queue.enqueueTranscode(videoId);
     await this.queue.enqueueFingerprint(videoId);
     await this.queue.enqueueModeration({ targetType: "video", targetId: videoId });
+    void this.classifier.indexVideo(videoId).catch(() => {});
     return this.getById(videoId, userId);
   }
 
@@ -545,6 +560,7 @@ export class VideosService {
         });
         await this.queue.enqueueTranscode(item.id).catch(() => {});
         await this.queue.enqueueModeration({ targetType: "video", targetId: item.id }).catch(() => {});
+        void this.classifier.indexVideo(item.id).catch(() => {});
         this.logger.log(`Auto-transitioned scheduled video ${item.id} -> ${nextStatus}`);
       }),
     );
@@ -663,6 +679,10 @@ export class VideosService {
         ...(bunny.height > 0 ? { height: bunny.height } : {}),
       },
     });
+
+    if (isFinished) {
+      void this.classifier.indexVideo(videoId).catch(() => {});
+    }
 
     return {
       videoId,

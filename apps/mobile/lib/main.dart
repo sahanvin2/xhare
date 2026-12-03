@@ -3,6 +3,10 @@ import 'core/theme/xhare_theme.dart';
 import 'features/shell/xhare_shell.dart';
 import 'l10n/app_strings.dart';
 import 'state/app_state.dart';
+import 'services/xhare_push_service.dart';
+import 'features/profile/notifications_screen.dart';
+import 'widgets/xhare_logo_splash.dart';
+import 'widgets/xhare_widgets.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -22,11 +26,19 @@ class XhareMobileApp extends StatefulWidget {
 }
 
 class _XhareMobileAppState extends State<XhareMobileApp> {
+  final _navigatorKey = GlobalKey<NavigatorState>();
   late final XhareAppState _state = XhareAppState(autoFetch: widget.initializeAsync);
 
   @override
   void initState() {
     super.initState();
+    XharePushService.instance.onNotificationOpened = () {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _state.isLoggedIn) {
+          _navigatorKey.currentState?.push(MaterialPageRoute(builder: (_) => const NotificationsScreen()));
+        }
+      });
+    };
     if (widget.initializeAsync) {
       _state.init();
     }
@@ -34,6 +46,7 @@ class _XhareMobileAppState extends State<XhareMobileApp> {
 
   @override
   void dispose() {
+    XharePushService.instance.onNotificationOpened = null;
     _state.dispose();
     super.dispose();
   }
@@ -46,6 +59,8 @@ class _XhareMobileAppState extends State<XhareMobileApp> {
         animation: _state,
         builder: (context, _) {
           return MaterialApp(
+            navigatorKey: _navigatorKey,
+            navigatorObservers: [xhareRouteObserver],
             title: 'XHARE',
             debugShowCheckedModeBanner: false,
             locale: _state.locale,
@@ -62,7 +77,7 @@ class _XhareMobileAppState extends State<XhareMobileApp> {
             theme: XhareTheme.light(),
             darkTheme: XhareTheme.dark(),
             themeMode: _state.themeMode,
-            home: const XhareShellScreen(),
+            home: const XhareSplashOverlay(child: XhareShellScreen()),
           );
         },
       ),

@@ -43,7 +43,7 @@ Future<void> showProfileEditSheet(
       ? 'Select date of birth'
       : '${dob!.year.toString().padLeft(4, '0')}-${dob!.month.toString().padLeft(2, '0')}-${dob!.day.toString().padLeft(2, '0')}';
 
-  Color labelColor(String key) => focus.name == key ? context.palette.primary : context.palette.textMuted;
+  Color labelColor(String key) => focus.name == key ? context.palette.text : context.palette.textMuted;
 
   await showModalBottomSheet<void>(
     context: context,
@@ -127,7 +127,7 @@ Future<void> showProfileEditSheet(
                       color: context.palette.surface2,
                       borderRadius: BorderRadius.circular(14),
                       border: Border.all(
-                        color: focus.name == 'banner' ? context.palette.primary : context.palette.border,
+                        color: focus.name == 'banner' ? context.palette.text.withValues(alpha: 0.55) : context.palette.border,
                       ),
                     ),
                     clipBehavior: Clip.antiAlias,
@@ -177,7 +177,7 @@ Future<void> showProfileEditSheet(
                       TextButton.icon(
                         onPressed: () => pick(false),
                         icon: const Icon(XhareIcons.picture, size: 14),
-                        label: const Text('Change profile photo', style: TextStyle(color: XhareColors.primary, fontWeight: FontWeight.w800, fontSize: 12.5)),
+                        label: Text('Change profile photo', style: TextStyle(color: context.palette.text, fontWeight: FontWeight.w800, fontSize: 12.5)),
                       ),
                       TextButton(
                         onPressed: () => setSheet(() => newAvatarDataUri = ''),
@@ -194,7 +194,7 @@ Future<void> showProfileEditSheet(
                   decoration: InputDecoration(
                     labelText: 'Display name',
                     focusedBorder: UnderlineInputBorder(
-                      borderSide: BorderSide(color: focus == ProfileEditFocus.displayName ? context.palette.primary : context.palette.border),
+                      borderSide: BorderSide(color: focus == ProfileEditFocus.displayName ? context.palette.text : context.palette.border),
                     ),
                   ),
                 ),
@@ -278,7 +278,12 @@ Future<void> showProfileEditSheet(
                 ),
                 const SizedBox(height: 16),
                 FilledButton(
-                  style: FilledButton.styleFrom(backgroundColor: XhareColors.primary, shape: const StadiumBorder(), padding: const EdgeInsets.symmetric(vertical: 12)),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: XhareColors.primary,
+                    foregroundColor: Colors.white,
+                    shape: const StadiumBorder(),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                  ),
                   onPressed: saving
                       ? null
                       : () async {

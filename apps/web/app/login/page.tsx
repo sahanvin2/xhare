@@ -10,6 +10,7 @@ import { Button, FormField, PasswordInput, controlClass, useToast } from '@xhare
 
 import { AuthShell } from '@/components/AuthShell';
 import { getApiBase } from '@/lib/api-base';
+import { safeNextPath } from '@/lib/safe-next';
 import { useAuth } from '@/lib/store';
 
 type FieldErrors = Partial<Record<'email' | 'password', string>>;
@@ -60,6 +61,7 @@ function LoginFormContent() {
   const [submitting, setSubmitting] = useState(false);
 
   const oauthError = searchParams.get('error');
+  const safeNext = safeNextPath(searchParams.get('next'));
 
   useEffect(() => {
     if (oauthError && ERROR_MESSAGES[oauthError]) {
@@ -106,13 +108,14 @@ function LoginFormContent() {
         );
         setSubmitting(false);
         toast.success(`Welcome back, ${user.displayName}!`);
-        router.push('/');
+        router.replace(safeNext);
         return;
       }
 
       const apiMessage =
+        json?.detail ||
         json?.error?.detail ||
-        json?.message ||
+        (Array.isArray(json?.message) ? json.message[0] : json?.message) ||
         (res.status === 401
           ? 'Invalid email/username or password. Please check your credentials.'
           : `Login failed (HTTP ${res.status}).`);
@@ -135,7 +138,7 @@ function LoginFormContent() {
       });
       setSubmitting(false);
       toast.success(`Welcome back, ${user.displayName || user.username}!`);
-      router.push('/');
+      router.replace(safeNext);
     }
   };
 
@@ -159,7 +162,7 @@ function LoginFormContent() {
       )}
 
       <a
-        href="/api/auth/google"
+        href={`/api/auth/google?next=${encodeURIComponent(safeNext)}`}
         className="flex h-11 w-full items-center justify-center gap-2.5 rounded-xl border border-line bg-surface-2 px-4 text-sm font-semibold text-fg transition-colors hover:bg-surface-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
       >
         <GoogleLogoSvg />

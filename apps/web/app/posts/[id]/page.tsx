@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { Avatar, Button, EmptyState, Icon, Skeleton, useToast } from '@xhare/ui';
 import { EmbeddedPostVideoPlayer } from '@/components/EmbeddedPostVideoPlayer';
+import { PostAuthGate } from '@/components/PostAuthGate';
 import { ContentOverflowMenu } from '@/components/discovery/ContentOverflowMenu';
 import { PostCommentsDrawer } from '@/components/discovery/PostCommentsDrawer';
 import { PostEditorModal } from '@/components/discovery/PostEditorModal';
@@ -325,9 +326,12 @@ export default function PostReaderPage() {
       creatorId: post.authorId,
       surface: 'article_reader',
     });
+    const token = accessToken || (isLoggedIn ? await ensureAccessToken() : null);
     window.open(att.url, '_blank', 'noopener,noreferrer');
     fetch(`${getApiBase()}/posts/${encodeURIComponent(post.id)}/attachments/${encodeURIComponent(att.id)}/download`, {
       method: 'POST',
+      credentials: 'include',
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
     }).catch(() => {});
   };
 
@@ -412,7 +416,7 @@ export default function PostReaderPage() {
   const showSeparateCover = shouldShowSeparateCover(post);
 
   return (
-    <div className="mx-auto w-full max-w-3xl px-4 pt-4 pb-24 md:px-8 md:pt-14">
+    <div className="mx-auto w-full max-w-3xl px-4 pt-4 pb-24 md:px-8 md:pt-[84px]">
       {/* Minimal Return Link */}
       <div className="mb-5 flex items-center gap-2 text-xs text-muted">
         <button
@@ -428,7 +432,10 @@ export default function PostReaderPage() {
         {post.communitySlug && (
           <>
             <span className="text-muted/50">/</span>
-            <Link href="/communities" className="font-semibold text-accent hover:underline">
+            <Link
+              href={`/communities?group=${encodeURIComponent(post.communitySlug)}`}
+              className="font-semibold text-accent hover:underline"
+            >
               r/{post.communitySlug}
             </Link>
           </>
@@ -488,7 +495,7 @@ export default function PostReaderPage() {
                 </Link>
                 {post.communitySlug ? (
                   <Link
-                    href="/communities"
+                    href={`/communities?group=${encodeURIComponent(post.communitySlug)}`}
                     className="inline-flex items-center rounded-full bg-accent/10 px-2 py-0.5 text-[10px] font-bold text-accent hover:bg-accent/20 transition-colors"
                   >
                     r/{post.communitySlug}
@@ -550,8 +557,12 @@ export default function PostReaderPage() {
           )}
         </div>
 
+        {post.requiresAuth && (
+          <PostAuthGate postId={post.id} teaser={post.teaser} from={fromParam} className="my-5" />
+        )}
+
         {/* Full Rich Formatted Article Body */}
-        {post.body && (
+        {!post.requiresAuth && post.body && (
           <div className="py-2">
             <RichArticleContent
               body={post.body}
@@ -565,7 +576,7 @@ export default function PostReaderPage() {
         )}
 
         {/* Attached Files & Download Vault */}
-        {post.attachments && post.attachments.length > 0 && (
+        {!post.requiresAuth && post.attachments && post.attachments.length > 0 && (
           <div className="mt-7 space-y-2.5 border-t border-line/70 pt-5">
             <p className="text-xs font-extrabold uppercase tracking-wider text-accent">
               Attached Resources &amp; Downloads ({post.attachments.length})

@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { randomBytes } from 'node:crypto';
 
+import { safeNextPath } from '@/lib/safe-next';
+
 function getOrigin(req: NextRequest): string {
   const proto = req.headers.get('x-forwarded-proto') || req.nextUrl.protocol.replace(':', '') || 'http';
   const host = req.headers.get('x-forwarded-host') || req.headers.get('host') || 'localhost:3000';
@@ -35,10 +37,14 @@ export async function GET(req: NextRequest) {
     state,
   });
 
-  const nextTarget = req.nextUrl.searchParams.get('next') || '';
+  const rawNext = (req.nextUrl.searchParams.get('next') || '').trim();
+  const isMobileWeb = rawNext === '/mobile/' || rawNext === 'mobile';
+  const isNativeApp = rawNext === 'app';
+  const nextTarget = isMobileWeb || isNativeApp ? rawNext : rawNext ? safeNextPath(rawNext) : '';
+
   const res = NextResponse.redirect(`https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`);
   const secure = origin.startsWith('https://');
-  if (nextTarget === '/mobile/' || nextTarget === 'mobile' || nextTarget === 'app') {
+  if (nextTarget) {
     res.cookies.set('xhare_oauth_next', nextTarget, {
       httpOnly: true,
       sameSite: 'lax',
@@ -46,6 +52,8 @@ export async function GET(req: NextRequest) {
       path: '/',
       maxAge: 600,
     });
+  } else {
+    res.cookies.delete('xhare_oauth_next');
   }
   res.cookies.set('xhare_oauth_state', state, {
     httpOnly: true,

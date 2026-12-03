@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import '../../core/config/app_config.dart';
 import '../../core/theme/xhare_icons.dart';
 import '../../core/theme/xhare_theme.dart';
 import '../../models/xhare_models.dart';
@@ -252,10 +253,13 @@ class _VideoWatchScreenState extends State<VideoWatchScreen> {
             ),
           ],
         ),
-        body: ListView(
-          controller: _scrollCtrl,
-          padding: const EdgeInsets.fromLTRB(14, 4, 14, 44),
-          children: [
+        body: RefreshIndicator(
+          onRefresh: _loadVideoDetails,
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            controller: _scrollCtrl,
+            padding: const EdgeInsets.fromLTRB(14, 4, 14, 44),
+            children: [
             // Rounded 16:9 Watch Player with -10s / +10s / Quality / CC / Rotate / Fullscreen
             Container(
               decoration: BoxDecoration(
@@ -274,6 +278,7 @@ class _VideoWatchScreenState extends State<VideoWatchScreen> {
                   thumbUrl: _video.thumbUrl,
                   title: _video.title,
                   durationMs: _video.durationMs,
+                  viewCount: _video.viewCount,
                   autoPlay: true,
                   looping: !_autoplayNext,
                   fit: BoxFit.contain,
@@ -289,7 +294,7 @@ class _VideoWatchScreenState extends State<VideoWatchScreen> {
               children: [
                 Text(
                   _video.categoryName?.isNotEmpty == true ? _video.categoryName! : 'Featured',
-                  style: const TextStyle(color: XhareColors.primary, fontWeight: FontWeight.w800, fontSize: 12.5),
+                  style: TextStyle(color: context.palette.textMuted, fontWeight: FontWeight.w800, fontSize: 12.5),
                 ),
                 if (durLabel.isNotEmpty) ...[
                   const SizedBox(width: 10),
@@ -400,19 +405,21 @@ class _VideoWatchScreenState extends State<VideoWatchScreen> {
                     onTap: _toggleSave,
                   ),
                 ),
-                const SizedBox(width: 7),
-                Expanded(
-                  child: _WatchActionChip(
-                    icon: XhareIcons.gift,
-                    color: Colors.white,
-                    label: 'Gift',
-                    onTap: () => showXhareGiftSheet(
-                      context,
-                      recipient: _video.author,
-                      videoId: _video.id,
+                if (AppConfig.enableVirtualGifting) ...[
+                  const SizedBox(width: 7),
+                  Expanded(
+                    child: _WatchActionChip(
+                      icon: XhareIcons.gift,
+                      color: Colors.white,
+                      label: 'Gift',
+                      onTap: () => showXhareGiftSheet(
+                        context,
+                        recipient: _video.author,
+                        videoId: _video.id,
+                      ),
                     ),
                   ),
-                ),
+                ],
                 const SizedBox(width: 7),
                 Expanded(
                   child: _WatchActionChip(
@@ -566,6 +573,7 @@ class _VideoWatchScreenState extends State<VideoWatchScreen> {
                               onPressed: _postingComment ? null : _postComment,
                               style: FilledButton.styleFrom(
                                 backgroundColor: XhareColors.primary,
+                                foregroundColor: Colors.white,
                                 shape: const StadiumBorder(),
                                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                                 minimumSize: Size.zero,
@@ -680,7 +688,7 @@ class _VideoWatchScreenState extends State<VideoWatchScreen> {
                           children: [
                             CircleAvatar(
                               radius: 4,
-                              backgroundColor: _autoplayNext ? XhareColors.primary : XhareColors.darkTextMuted,
+                              backgroundColor: _autoplayNext ? context.palette.text : XhareColors.darkTextMuted,
                             ),
                             const SizedBox(width: 6),
                             Text(
@@ -688,7 +696,7 @@ class _VideoWatchScreenState extends State<VideoWatchScreen> {
                               style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w800,
-                                color: _autoplayNext ? XhareColors.primary : XhareColors.darkTextMuted,
+                                color: _autoplayNext ? context.palette.text : XhareColors.darkTextMuted,
                               ),
                             ),
                           ],
@@ -804,7 +812,8 @@ class _VideoWatchScreenState extends State<VideoWatchScreen> {
                 ],
               ),
             ),
-          ],
+            ],
+          ),
         ),
       ),
     );

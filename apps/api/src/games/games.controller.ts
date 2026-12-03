@@ -53,6 +53,13 @@ export class GamesController {
   }
 
   @Public()
+  @Get("profile")
+  @ApiOperation({ summary: "Fetch player Arcade XP, rank tier, wins, and unlocked Snake skins." })
+  profile(@CurrentUser("id") userId: string | undefined, @Query("displayName") displayName?: string) {
+    return this.games.getPlayerProfile(userId, displayName);
+  }
+
+  @Public()
   @Post("score")
   @ApiOperation({ summary: "Record a solo or multiplayer match score and update play statistics." })
   recordScore(
@@ -64,6 +71,7 @@ export class GamesController {
       won?: boolean;
       mode?: string;
       team?: string;
+      level?: number;
       username?: string;
       displayName?: string;
     },
@@ -75,6 +83,7 @@ export class GamesController {
       won: Boolean(body?.won),
       mode: body?.mode,
       team: body?.team,
+      level: body?.level,
       username: body?.username,
       displayName: body?.displayName,
     });

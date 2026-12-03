@@ -78,6 +78,7 @@ export function PostsHubClient() {
   const [selectedTopicSlug, setSelectedTopicSlug] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
+  const [visibleLimit, setVisibleLimit] = useState(24);
 
   // Industrial Rich Composer / Edit Modal + Right-Side Comments Drawer
   const [createModalOpen, setCreateModalOpen] = useState(false);
@@ -145,6 +146,7 @@ export function PostsHubClient() {
   }, [router]);
 
   useEffect(() => {
+    setVisibleLimit(24);
     const timer = window.setTimeout(() => {
       void fetchPosts();
     }, searchQuery ? 180 : 0);
@@ -536,7 +538,7 @@ export function PostsHubClient() {
         </div>
       ) : (
         <div className="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
-          {visiblePosts.map((post) => {
+          {visiblePosts.slice(0, visibleLimit).map((post) => {
             const hasVideo = Boolean(post.videoId || post.videoUrl);
             const hasVisualMedia = Boolean(post.coverUrl || post.videoPosterUrl || hasVideo);
             const firstAtt = post.attachments?.[0];
@@ -620,7 +622,7 @@ export function PostsHubClient() {
                       )}
 
                       <span className="absolute bottom-2.5 left-2.5 rounded-md bg-black/75 px-2 py-0.5 text-[10px] font-semibold text-white/95 backdrop-blur-md">
-                        {post.category}
+                        {post.communitySlug ? `r/${post.communitySlug}` : post.category}
                       </span>
                     </Link>
                   )}
@@ -649,11 +651,18 @@ export function PostsHubClient() {
                       </Link>
 
                       <div className="flex shrink-0 items-center gap-1.5">
-                        {!hasVisualMedia && (
+                        {post.communitySlug ? (
+                          <Link
+                            href={`/communities?group=${encodeURIComponent(post.communitySlug)}`}
+                            className="hidden sm:inline-flex items-center gap-1 rounded-full border border-accent/35 bg-accent/10 px-2.5 py-0.5 text-[10px] font-bold text-accent hover:bg-accent/20"
+                          >
+                            r/{post.communitySlug}
+                          </Link>
+                        ) : !hasVisualMedia ? (
                           <span className="hidden sm:inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-0.5 text-[10px] font-bold text-primary">
                             {post.category}
                           </span>
-                        )}
+                        ) : null}
                         {firstAtt && (
                           <span
                             className={cn(
@@ -686,13 +695,20 @@ export function PostsHubClient() {
                         />
                       </div>
                     </div>
-                    {(!hasVisualMedia || firstAtt) && (
+                    {(!hasVisualMedia || firstAtt || post.communitySlug) && (
                       <div className="flex flex-wrap items-center gap-1.5 sm:hidden">
-                        {!hasVisualMedia && (
+                        {post.communitySlug ? (
+                          <Link
+                            href={`/communities?group=${encodeURIComponent(post.communitySlug)}`}
+                            className="inline-flex items-center gap-1 rounded-full border border-accent/35 bg-accent/10 px-2.5 py-0.5 text-[10px] font-bold text-accent"
+                          >
+                            r/{post.communitySlug}
+                          </Link>
+                        ) : !hasVisualMedia ? (
                           <span className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-0.5 text-[10px] font-bold text-primary">
                             {post.category}
                           </span>
-                        )}
+                        ) : null}
                         {firstAtt && (
                           <span
                             className={cn(
@@ -724,6 +740,12 @@ export function PostsHubClient() {
                       <span className="inline-block pt-0.5 text-[13px] font-bold text-primary hover:underline">
                         Read more
                       </span>
+                      {post.requiresAuth && (
+                        <span className="ml-2 inline-flex items-center gap-1 align-middle text-[12px] font-semibold text-amber-300">
+                          <Icon name="lock" size={11} />
+                          Sign in to read
+                        </span>
+                      )}
                     </Link>
                   </div>
                 </div>
@@ -788,6 +810,18 @@ export function PostsHubClient() {
               </article>
             );
           })}
+        </div>
+      )}
+
+      {visiblePosts.length > visibleLimit && (
+        <div className="mt-8 flex justify-center">
+          <Button
+            variant="secondary"
+            className="rounded-full px-6"
+            onClick={() => setVisibleLimit((n) => n + 24)}
+          >
+            Load More Articles ({visiblePosts.length - visibleLimit} remaining)
+          </Button>
         </div>
       )}
 

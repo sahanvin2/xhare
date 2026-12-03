@@ -104,4 +104,50 @@ void main() {
     expect(conv.peer.username, 'vindula');
     expect(conv.unreadCount, 1);
   });
+
+  test('XharePost parses long-form gate fields and legacy payloads', () {
+    final gated = XharePost.fromJson({
+      'id': 'p-long',
+      'authorId': 'u1',
+      'title': 'Gated Long Article',
+      'body': '<p>Short teaser only.</p>',
+      'category': 'Technology',
+      'requiresAuth': true,
+      'isLongForm': true,
+      'teaser': 'Short teaser only.',
+    });
+    expect(gated.requiresAuth, isTrue);
+    expect(gated.isLongForm, isTrue);
+    expect(gated.teaser, 'Short teaser only.');
+    expect(gated.attachments, isEmpty);
+
+    final legacy = XharePost.fromJson({
+      'id': 'p-short',
+      'authorId': 'u1',
+      'title': 'Legacy Post',
+      'body': 'Public short post',
+      'category': 'General',
+    });
+    expect(legacy.requiresAuth, isFalse);
+    expect(legacy.isLongForm, isFalse);
+    expect(legacy.teaser, isNull);
+
+    final envelope = <String, dynamic>{
+      'post': {
+        'id': 'p-nested',
+        'authorId': 'u1',
+        'title': 'Nested Post',
+        'body': 'Hello',
+        'requiresAuth': false,
+        'isLongForm': true,
+      },
+      'related': <dynamic>[],
+    };
+    final nested = XharePost.fromJson(
+      Map<String, dynamic>.from(envelope['post'] as Map),
+    );
+    expect(nested.id, 'p-nested');
+    expect(nested.isLongForm, isTrue);
+    expect(nested.requiresAuth, isFalse);
+  });
 }

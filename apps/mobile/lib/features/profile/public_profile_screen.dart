@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../core/config/app_config.dart';
 import '../../core/theme/xhare_icons.dart';
 import '../../core/theme/xhare_theme.dart';
 import '../../models/xhare_models.dart';
@@ -123,14 +124,18 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> with SingleTi
 
   Widget _buildVideoGrid(List<XhareVideo> list, String emptyMsg) {
     if (list.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Text(emptyMsg, style: TextStyle(color: context.palette.textMuted)),
-        ),
+      return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(24, 56, 24, 64),
+        children: [
+          Center(
+            child: Text(emptyMsg, style: TextStyle(color: context.palette.textMuted)),
+          ),
+        ],
       );
     }
     return GridView.builder(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 40),
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 3,
@@ -154,6 +159,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> with SingleTi
   Widget _buildLockedBody() {
     final username = _profile?.username ?? widget.usernameOrId;
     return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(24, 36, 24, 64),
       children: [
         Center(
@@ -187,6 +193,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> with SingleTi
               onPressed: _toggleFollow,
               style: FilledButton.styleFrom(
                 backgroundColor: XhareColors.primary,
+                foregroundColor: Colors.white,
                 shape: const StadiumBorder(),
                 padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 12),
               ),
@@ -234,6 +241,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> with SingleTi
         : '${months[joinDate.month - 1]} ${joinDate.day}, ${joinDate.year}';
 
     return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 40),
       children: [
         Container(
@@ -337,7 +345,10 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> with SingleTi
             actions: [
               TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
               FilledButton(
-                style: FilledButton.styleFrom(backgroundColor: XhareColors.danger),
+                style: FilledButton.styleFrom(
+                  backgroundColor: XhareColors.danger,
+                  foregroundColor: Colors.white,
+                ),
                 onPressed: () => Navigator.of(ctx).pop(true),
                 child: const Text('Block'),
               ),
@@ -427,7 +438,11 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> with SingleTi
       ),
       body: _loading && _profile == null
           ? const Center(child: CircularProgressIndicator())
-          : NestedScrollView(
+          : RefreshIndicator(
+              notificationPredicate: (notif) =>
+                  notif.metrics.axis == Axis.vertical && (notif.depth == 0 || notif.depth == 2),
+              onRefresh: _load,
+              child: NestedScrollView(
               headerSliverBuilder: (_, _) => [
                 SliverToBoxAdapter(
                   child: Column(
@@ -632,28 +647,30 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> with SingleTi
                                           ),
                                           icon: Icon(XhareIcons.share, size: 16, color: context.palette.text),
                                         ),
-                                        const SizedBox(width: 6),
-                                        IconButton.outlined(
-                                          tooltip: 'Send Gift',
-                                          style: IconButton.styleFrom(
-                                            side: BorderSide(color: context.palette.border),
+                                        if (AppConfig.enableVirtualGifting) ...[
+                                          const SizedBox(width: 6),
+                                          IconButton.outlined(
+                                            tooltip: 'Send Gift',
+                                            style: IconButton.styleFrom(
+                                              side: BorderSide(color: context.palette.border),
+                                            ),
+                                            onPressed: () {
+                                              if (_profile != null) {
+                                                showXhareGiftSheet(
+                                                  context,
+                                                  recipient: XhareAuthor(
+                                                    id: _profile!.id,
+                                                    username: _profile!.username,
+                                                    displayName: _profile!.displayName,
+                                                    avatarUrl: _profile!.avatarUrl,
+                                                    verified: _profile!.verified,
+                                                  ),
+                                                );
+                                              }
+                                            },
+                                            icon: const Icon(XhareIcons.gift, size: 16, color: XhareColors.warning),
                                           ),
-                                          onPressed: () {
-                                            if (_profile != null) {
-                                              showXhareGiftSheet(
-                                                context,
-                                                recipient: XhareAuthor(
-                                                  id: _profile!.id,
-                                                  username: _profile!.username,
-                                                  displayName: _profile!.displayName,
-                                                  avatarUrl: _profile!.avatarUrl,
-                                                  verified: _profile!.verified,
-                                                ),
-                                              );
-                                            }
-                                          },
-                                          icon: const Icon(XhareIcons.gift, size: 16, color: XhareColors.warning),
-                                        ),
+                                        ],
                                       ],
                                     ),
                                   ],
@@ -693,6 +710,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> with SingleTi
                   _buildVideoGrid(_videos, 'No published videos yet.'),
                   _buildVideoGrid(longVideos, 'No long-form videos yet.'),
                   ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
                     padding: const EdgeInsets.fromLTRB(12, 12, 12, 40),
                     children: [
                       Container(
@@ -805,8 +823,15 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> with SingleTi
                     ],
                   ),
                   _playlists.isEmpty
-                      ? Center(child: Text('No public playlists yet.', style: TextStyle(color: context.palette.textMuted)))
+                      ? ListView(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: const EdgeInsets.fromLTRB(24, 56, 24, 40),
+                          children: [
+                            Center(child: Text('No public playlists yet.', style: TextStyle(color: context.palette.textMuted))),
+                          ],
+                        )
                       : ListView.separated(
+                          physics: const AlwaysScrollableScrollPhysics(),
                           padding: const EdgeInsets.all(12),
                           itemCount: _playlists.length,
                           separatorBuilder: (_, _) => const SizedBox(height: 10),
@@ -853,6 +878,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> with SingleTi
                   _buildAboutTab(),
                 ],
               ),
+            ),
             ),
     );
   }

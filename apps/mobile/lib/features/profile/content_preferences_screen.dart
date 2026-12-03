@@ -407,7 +407,10 @@ class _ContentPreferencesScreenState extends State<ContentPreferencesScreen> {
         actions: [
           TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: XhareColors.danger),
+            style: FilledButton.styleFrom(
+              backgroundColor: XhareColors.danger,
+              foregroundColor: Colors.white,
+            ),
             onPressed: () => Navigator.of(ctx).pop(true),
             child: const Text('Confirm reset'),
           ),
@@ -859,7 +862,6 @@ class _ContentPreferencesScreenState extends State<ContentPreferencesScreen> {
                 FilledButton.icon(
                   onPressed: _saving ? null : _saveAll,
                   style: FilledButton.styleFrom(
-                    backgroundColor: XhareColors.primary,
                     shape: const StadiumBorder(),
                     padding: const EdgeInsets.symmetric(vertical: 13),
                   ),

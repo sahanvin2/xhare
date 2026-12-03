@@ -287,15 +287,14 @@ export function ExploreClient() {
         </div>
 
         {/* Clean Borderless 6-Hub Discover Launcher Strip (Big Custom Neon Logo + Larger Bold Name) */}
-        <div className="grid grid-cols-3 gap-4 sm:grid-cols-4 xl:grid-cols-7">
+        <div className="grid grid-cols-3 gap-4 sm:grid-cols-3 xl:grid-cols-6">
           {[
             { label: 'Games', href: '/games', logo: '/logos/hub_games.webp' },
             { label: 'Music', href: '/music', logo: '/logos/hub_music.webp' },
             { label: 'Communities', href: '/communities', logo: '/logos/hub_communities.webp' },
             { label: 'Videos', href: '/?tab=videos', logo: '/logos/hub_videos.webp' },
             { label: 'Posts', href: '/posts', logo: '/logos/hub_posts.webp' },
-            { label: 'Bazaar', href: '/bazaar', logo: '/logos/hub_bazaar.webp' },
-            { label: 'Live', href: '/live', logo: '/logos/hub_videos.webp' },
+            { label: 'Live', href: '/live', logo: '/logos/hub_live.webp' },
           ].map((tile) => (
             <Link
               key={tile.label}

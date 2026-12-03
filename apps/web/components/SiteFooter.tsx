@@ -23,7 +23,6 @@ const PRIMARY_DESTINATIONS: ReadonlyArray<FooterDestination> = [
   { labelKey: 'nav.music', fallback: 'Music', href: '/music', icon: 'music' },
   { labelKey: 'nav.live', fallback: 'Live', href: '/live', icon: 'live' },
   { labelKey: 'nav.communities', fallback: 'Communities', href: '/communities', icon: 'communities' },
-  { labelKey: 'nav.bazaar', fallback: 'Bazaar', href: '/bazaar', icon: 'bazaar' },
 ];
 
 const CREATOR_DESTINATIONS: ReadonlyArray<FooterDestination> = [

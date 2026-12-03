@@ -384,6 +384,8 @@ export function WatchView({ id }: WatchViewProps) {
                 title={video.title}
                 hls={Hls as any}
                 qualities={video.qualities}
+                durationMs={video.durationMs}
+                viewCount={video.viewCount}
                 sharedSubtitles={subtitles}
                 onUploadSharedSubtitle={uploadSubtitle}
                 muted={isMuted}

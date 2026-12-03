@@ -148,15 +148,21 @@ export default function MessagesPage() {
     }
   }, [activeMessages.length, activeId]);
 
-  const contactList =
-    contacts.length > 0
-      ? contacts
-      : process.env.NEXT_PUBLIC_DATA_LAYER === 'api'
-        ? []
-        : users;
-  const filteredContacts = contactList.filter((u) => {
+  useEffect(() => {
+    if (!mounted || !isLoggedIn || !pickerOpen) return;
+    const clean = contactFilter.trim();
+    const delay = clean.length >= 2 ? 260 : 0;
+    const timer = window.setTimeout(() => {
+      if (clean.length === 0 || clean.length >= 2) {
+        void loadContacts({ accessToken, query: clean || undefined });
+      }
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [mounted, isLoggedIn, pickerOpen, contactFilter, accessToken, loadContacts]);
+
+  const filteredContacts = contacts.filter((u) => {
     if (me && u.id === me.id) return false;
-    const q = contactFilter.trim().toLowerCase();
+    const q = contactFilter.trim().replace(/^@+/, '').toLowerCase();
     if (!q) return true;
     return (
       u.username.toLowerCase().includes(q) ||
@@ -245,13 +251,17 @@ export default function MessagesPage() {
                   type="search"
                   value={contactFilter}
                   onChange={(e) => setContactFilter(e.target.value)}
-                  placeholder="Search user..."
-                  className="h-7 w-36 rounded-full border border-line bg-bg px-2.5 text-xs text-fg placeholder:text-muted focus:border-accent focus:outline-none"
+                  placeholder="Search @username..."
+                  className="h-7 w-40 rounded-full border border-line bg-bg px-2.5 text-xs text-fg placeholder:text-muted focus:border-accent focus:outline-none"
                 />
               </div>
               <div className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto">
                 {filteredContacts.length === 0 ? (
-                  <p className="text-xs text-muted py-1">No matching creators found.</p>
+                  <p className="text-xs text-muted py-1">
+                    {contactFilter.trim().length >= 2
+                      ? 'No matching creators found.'
+                      : 'Follow creators or type an @username (2+ chars) to chat.'}
+                  </p>
                 ) : (
                   filteredContacts.map((person) => (
                     <button

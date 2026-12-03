@@ -77,4 +77,18 @@ class XhareAudioBridgeImpl {
     } catch (_) {}
     return null;
   }
+
+  static Future<Map<String, String>?> pickSubtitleFile() async {
+    if (defaultTargetPlatform != TargetPlatform.android) return null;
+    try {
+      final raw = await _channel.invokeMethod<dynamic>('pickSubtitleFile');
+      if (raw is Map) {
+        return {
+          'filename': (raw['filename'] ?? 'subtitles.srt').toString(),
+          'content': (raw['content'] ?? '').toString(),
+        };
+      }
+    } catch (_) {}
+    return null;
+  }
 }

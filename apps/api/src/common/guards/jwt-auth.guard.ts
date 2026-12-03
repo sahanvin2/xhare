@@ -32,30 +32,22 @@ export class JwtAuthGuard implements CanActivate {
       .switchToHttp()
       .getRequest<Request & { user?: AuthenticatedUser }>();
 
-    const token = this.extractToken(request);
+    const tokens = this.extractTokens(request);
 
     if (isPublic) {
-      if (token) {
-        try {
-          const user = await this.strategy.validateAccessToken(token);
-          if (!user.isSuspended) {
-            request.user = user;
-          }
-        } catch {
-          // Ignore invalid/expired optional token on public routes
-        }
+      const user = await this.validateFirstValid(tokens);
+      if (user && !user.isSuspended) {
+        request.user = user;
       }
       return true;
     }
 
-    if (!token) {
+    if (tokens.length === 0) {
       throw new UnauthorizedException("Missing access token.");
     }
 
-    let user: AuthenticatedUser;
-    try {
-      user = await this.strategy.validateAccessToken(token);
-    } catch {
+    const user = await this.validateFirstValid(tokens);
+    if (!user) {
       throw new UnauthorizedException("Invalid or expired access token.");
     }
 
@@ -67,12 +59,29 @@ export class JwtAuthGuard implements CanActivate {
     return true;
   }
 
-  private extractToken(request: Request): string | undefined {
+  private async validateFirstValid(tokens: string[]): Promise<AuthenticatedUser | null> {
+    for (const token of tokens) {
+      try {
+        return await this.strategy.validateAccessToken(token);
+      } catch {
+        // Try fallback token (e.g. valid httpOnly cookie when a stale Bearer header was sent)
+      }
+    }
+    return null;
+  }
+
+  private extractTokens(request: Request): string[] {
+    const tokens: string[] = [];
     const header = request.headers.authorization;
     if (header && header.startsWith("Bearer ")) {
-      return header.slice(7);
+      const bearer = header.slice(7).trim();
+      if (bearer) tokens.push(bearer);
     }
     const cookies = request.cookies as Record<string, string> | undefined;
-    return cookies?.access_token;
+    const cookieToken = cookies?.access_token?.trim();
+    if (cookieToken && !tokens.includes(cookieToken)) {
+      tokens.push(cookieToken);
+    }
+    return tokens;
   }
 }

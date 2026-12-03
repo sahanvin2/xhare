@@ -248,7 +248,10 @@ class _CommentsSheetBodyState extends State<_CommentsSheetBody> {
                       const SizedBox(width: 8),
                       IconButton.filled(
                         onPressed: _sending ? null : _submit,
-                        style: IconButton.styleFrom(backgroundColor: XhareColors.primary),
+                        style: IconButton.styleFrom(
+                          backgroundColor: XhareColors.primary,
+                          foregroundColor: Colors.white,
+                        ),
                         icon: _sending
                             ? const SizedBox(
                                 width: 16,

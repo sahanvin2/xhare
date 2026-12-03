@@ -79,6 +79,7 @@ export default function SignupPage() {
   const [gender, setGender] = useState<GenderValue | ''>('');
   const [agreeTerms, setAgreeTerms] = useState(false);
   const [errors, setErrors] = useState<FieldErrors>({});
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(false);
   const yearListRef = useRef<HTMLDivElement>(null);
@@ -107,8 +108,11 @@ export default function SignupPage() {
             : '45+';
 
   const validateStep = (): boolean => {
+    setSubmitError(null);
     if (step === 0) {
-      const parsed = signupSchema.pick({ email: true, password: true }).safeParse({ email, password });
+      const cleanEmail = email.trim().toLowerCase();
+      if (cleanEmail !== email) setEmail(cleanEmail);
+      const parsed = signupSchema.pick({ email: true, password: true }).safeParse({ email: cleanEmail, password });
       if (!parsed.success) {
         const fieldErrors = parsed.error.flatten().fieldErrors;
         setErrors({ email: fieldErrors.email?.[0], password: fieldErrors.password?.[0] });
@@ -118,7 +122,9 @@ export default function SignupPage() {
       return true;
     }
     if (step === 1) {
-      const parsed = signupSchema.pick({ username: true, dob: true }).safeParse({ username, dob });
+      const cleanUsername = username.trim().toLowerCase();
+      if (cleanUsername !== username) setUsername(cleanUsername);
+      const parsed = signupSchema.pick({ username: true, dob: true }).safeParse({ username: cleanUsername, dob });
       if (!parsed.success) {
         const fieldErrors = parsed.error.flatten().fieldErrors;
         setErrors({ username: fieldErrors.username?.[0], dob: fieldErrors.dob?.[0] });
@@ -146,9 +152,19 @@ export default function SignupPage() {
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const parsed = signupSchema.safeParse({ email, password, username, dob, agreeTerms });
+    setSubmitError(null);
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanUsername = username.trim().toLowerCase();
+    const parsed = signupSchema.safeParse({ email: cleanEmail, password, username: cleanUsername, dob, agreeTerms });
     if (!parsed.success) {
       const fieldErrors = parsed.error.flatten().fieldErrors;
+      const firstMsg =
+        fieldErrors.email?.[0] ||
+        fieldErrors.password?.[0] ||
+        fieldErrors.username?.[0] ||
+        fieldErrors.dob?.[0] ||
+        fieldErrors.agreeTerms?.[0] ||
+        'Please check all account fields.';
       setErrors({
         email: fieldErrors.email?.[0],
         password: fieldErrors.password?.[0],
@@ -156,6 +172,7 @@ export default function SignupPage() {
         dob: fieldErrors.dob?.[0],
         agreeTerms: fieldErrors.agreeTerms?.[0],
       });
+      setSubmitError(firstMsg);
       return;
     }
     if (!agreeTerms) {
@@ -172,8 +189,8 @@ export default function SignupPage() {
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          email,
-          username,
+          email: cleanEmail,
+          username: cleanUsername,
           password,
           dob,
           birthYear,
@@ -183,9 +200,14 @@ export default function SignupPage() {
       });
       const signupJson = await signupRes.json().catch(() => ({}));
       if (!signupRes.ok) {
-        const msg = signupJson?.error?.detail || signupJson?.message || 'Could not create account.';
+        const msg =
+          signupJson?.detail ||
+          signupJson?.error?.detail ||
+          (Array.isArray(signupJson?.message) ? signupJson.message[0] : signupJson?.message) ||
+          'Could not create account.';
         setSubmitting(false);
         setErrors({ email: msg });
+        setSubmitError(msg);
         toast.error(msg);
         return;
       }
@@ -195,7 +217,7 @@ export default function SignupPage() {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email: cleanEmail, password }),
       });
       if (loginRes.ok) {
         const loginJson = await loginRes.json().catch(() => ({}));
@@ -470,6 +492,19 @@ export default function SignupPage() {
               <p role="alert" className="text-xs text-danger">
                 {errors.agreeTerms}
               </p>
+            )}
+            {submitError && (
+              <div role="alert" className="rounded-xl border border-danger/40 bg-danger/10 p-3 text-xs text-fg">
+                <p className="font-semibold text-danger">{submitError}</p>
+                {submitError.toLowerCase().includes('already') && (
+                  <p className="mt-1.5 text-muted">
+                    Already created this account (or signed up with Google)?{' '}
+                    <Link href="/login" className="font-bold text-accent underline">
+                      Log in here →
+                    </Link>
+                  </p>
+                )}
+              </div>
             )}
             <p className="text-xs text-muted">
               By creating an account you confirm you are at least 13 years old.

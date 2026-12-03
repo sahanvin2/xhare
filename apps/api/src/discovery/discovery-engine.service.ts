@@ -1,6 +1,7 @@
 import { BadRequestException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import type Redis from "ioredis";
 import { PrismaService } from "../prisma/prisma.service";
+import { redactPostForViewer } from "../social/post-access";
 import { REDIS_CLIENT } from "../redis/redis.constants";
 import { ContentClassificationService } from "./content-classification.service";
 import { ContentEligibilityService } from "./content-eligibility.service";
@@ -696,7 +697,7 @@ export class DiscoveryEngineService {
       opts.format === "video"
         ? `AND content_type IN ('SHORT_VIDEO', 'LONG_VIDEO', 'VIDEO_POST')`
         : opts.format === "article"
-          ? `AND content_type IN ('ARTICLE', 'TEXT_POST', 'VIDEO_POST', 'RESOURCE') AND community_id IS NULL`
+          ? `AND content_type IN ('ARTICLE', 'TEXT_POST', 'VIDEO_POST', 'RESOURCE', 'COMMUNITY_POST') AND is_private_community = FALSE`
           : `AND is_private_community = FALSE`;
 
     const orderClause =
@@ -1292,7 +1293,7 @@ export class DiscoveryEngineService {
     if (params.format === "video") {
       formatSql = `AND cd.content_type IN ('SHORT_VIDEO', 'LONG_VIDEO')`;
     } else if (params.format === "article") {
-      formatSql = `AND cd.content_type IN ('ARTICLE', 'TEXT_POST', 'VIDEO_POST', 'RESOURCE') AND cd.community_id IS NULL`;
+      formatSql = `AND cd.content_type IN ('ARTICLE', 'TEXT_POST', 'VIDEO_POST', 'RESOURCE', 'COMMUNITY_POST') AND cd.is_private_community = FALSE`;
     } else if (params.format === "community") {
       formatSql = `AND cd.content_type = 'COMMUNITY_POST' AND cd.is_private_community = FALSE`;
     }
@@ -1341,19 +1342,33 @@ export class DiscoveryEngineService {
       );
     }
 
-    // 3. Public Community candidates (strictly public communities only!)
-    if (params.joinedCommunityIds.length > 0) {
+    // 3. Public Community Reach candidates (prioritizes joined communities, and surfaces public communities to grow reach!)
+    if (params.format !== "video") {
       queries.push(
-        db
-          .$queryRawUnsafe<any[]>(
-            `SELECT cd.* FROM xhare_content_discovery cd
-             WHERE ${baseWhere} AND cd.community_id = ANY($1::text[])
-             ORDER BY cd.published_at DESC
-             LIMIT $2`,
-            params.joinedCommunityIds,
-            Math.floor(perPool / 2),
-          )
-          .then((rows) => ({ source: "COMMUNITY" as CandidateSource, rows })),
+        params.joinedCommunityIds.length > 0
+          ? db
+              .$queryRawUnsafe<any[]>(
+                `SELECT cd.* FROM xhare_content_discovery cd
+                 WHERE ${baseWhere} AND cd.community_id IS NOT NULL
+                 ORDER BY (CASE WHEN cd.community_id = ANY($1::text[]) THEN 1 ELSE 0 END) DESC,
+                          cd.trend_score DESC,
+                          md5(cd.content_key || to_char(NOW(), 'IYYY-IW-ID-HH24'))
+                 LIMIT $2`,
+                params.joinedCommunityIds,
+                Math.max(12, Math.floor(perPool * 0.75)),
+              )
+              .then((rows) => ({ source: "COMMUNITY" as CandidateSource, rows }))
+          : db
+              .$queryRawUnsafe<any[]>(
+                `SELECT cd.* FROM xhare_content_discovery cd
+                 WHERE ${baseWhere} AND cd.community_id IS NOT NULL
+                 ORDER BY cd.trend_score DESC,
+                          cd.freshness_score DESC,
+                          md5(cd.content_key || to_char(NOW(), 'IYYY-IW-ID-HH24'))
+                 LIMIT $1`,
+                Math.max(12, Math.floor(perPool * 0.75)),
+              )
+              .then((rows) => ({ source: "COMMUNITY" as CandidateSource, rows })),
       );
     }
 
@@ -1383,16 +1398,17 @@ export class DiscoveryEngineService {
         .then((rows) => ({ source: "FRESH" as CandidateSource, rows })),
     );
 
-    // 6. Exploration candidates (topics outside top interests)
+    // 6. Exploration candidates (diverse topics & communities rotated smoothly)
     queries.push(
       db
         .$queryRawUnsafe<any[]>(
           `SELECT cd.* FROM xhare_content_discovery cd
            WHERE ${baseWhere}
              ${effectiveTopics.length > 0 ? `AND (cd.primary_topic_slug IS NULL OR NOT (cd.primary_topic_slug = ANY($2::text[])))` : ""}
-           ORDER BY cd.quality_score DESC, cd.freshness_score DESC
+           ORDER BY cd.quality_score DESC,
+                    md5(cd.content_key || to_char(NOW(), 'IYYY-IW-ID-HH24'))
            LIMIT $1`,
-          Math.floor(perPool / 2),
+          Math.max(12, Math.floor(perPool * 0.75)),
           ...(effectiveTopics.length > 0 ? [effectiveTopics] : []),
         )
         .then((rows) => ({ source: "EXPLORATION" as CandidateSource, rows })),
@@ -1545,50 +1561,60 @@ export class DiscoveryEngineService {
           primaryTopic: meta?.primary_topic_slug || null,
           topics: Array.isArray(meta?.topic_slugs) ? meta.topic_slugs : [],
           reasonText: reasonByKey[key] || "Recommended on XHARE",
-          post: {
-            id: p.id,
-            authorId: p.author_id,
-            communityId: p.community_id || null,
-            communityName: p.community_name || null,
-            communitySlug: p.community_slug || null,
-            communityAvatarUrl: p.community_avatar_url || null,
-            kind: p.kind || "ARTICLE",
-            title: p.title,
-            excerpt: p.excerpt || String(p.body || "").slice(0, 220),
-            body: String(p.body || "").slice(0, 500),
-            category: p.category || (meta?.primary_topic_slug ? prettySlug(meta.primary_topic_slug) : "General"),
-            topicSlugs: Array.isArray(meta?.topic_slugs) ? meta.topic_slugs : [],
-            tags: Array.isArray(p.tags) ? p.tags : [],
-            coverUrl: p.cover_url || null,
-            videoId: p.video_id || null,
-            videoUrl: p.video_url || null,
-            videoTitle: p.video_title || null,
-            videoPosterUrl: p.video_poster_url || null,
-            mediaPosition: p.media_position || "BOTTOM",
-            attachments: Array.isArray(p.attachments) ? p.attachments : [],
-            viewCount: Number(p.view_count) || 0,
-            likeCount: Number(p.like_count) || 0,
-            commentCount: Number(p.comment_count) || 0,
-            saveCount: Number(p.save_count) || 0,
-            shareCount: Number(p.share_count) || 0,
-            liked: likedPosts.has(p.id),
-            saved: savedPosts.has(p.id),
-            commentsDisabled: Boolean(p.comments_disabled),
-            author: {
-              id: p.author_id,
-              username: p.author_username,
-              displayName: p.author_display_name,
-              avatarUrl: p.author_avatar_url
-                ? String(p.author_avatar_url).startsWith("http") || String(p.author_avatar_url).startsWith("/")
-                  ? String(p.author_avatar_url)
-                  : `${(process.env.API_PUBLIC_URL || "http://localhost:3001").replace(/\/+$/, "")}/api/v1/media/view?key=${encodeURIComponent(String(p.author_avatar_url))}`
-                : String(p.author_username || "").toLowerCase() === "sahan"
-                  ? "/icon.png"
-                  : "",
-              verified: Boolean(p.author_verified),
+          post: redactPostForViewer(
+            {
+              id: p.id,
+              authorId: p.author_id,
+              communityId: p.community_id || null,
+              communityName: p.community_name || null,
+              communitySlug: p.community_slug || null,
+              communityAvatarUrl:
+                p.community_id && p.community_avatar_url
+                  ? String(p.community_avatar_url).startsWith("data:")
+                    ? `${(process.env.API_PUBLIC_URL || "http://localhost:3001").replace(/\/+$/, "")}/api/v1/communities/${encodeURIComponent(p.community_id)}/avatar`
+                    : p.community_avatar_url
+                  : null,
+              kind: p.kind || "ARTICLE",
+              isCollab: Boolean(p.is_collab),
+              title: p.title,
+              excerpt: p.excerpt || String(p.body || "").slice(0, 220),
+              body: String(p.body || "").slice(0, 500),
+              category: p.category || (meta?.primary_topic_slug ? prettySlug(meta.primary_topic_slug) : "General"),
+              topicSlugs: Array.isArray(meta?.topic_slugs) ? meta.topic_slugs : [],
+              tags: Array.isArray(p.tags) ? p.tags : [],
+              coverUrl: p.cover_url || null,
+              videoId: p.video_id || null,
+              videoUrl: p.video_url || null,
+              videoTitle: p.video_title || null,
+              videoPosterUrl: p.video_poster_url || null,
+              mediaPosition: p.media_position || "BOTTOM",
+              attachments: Array.isArray(p.attachments) ? p.attachments : [],
+              viewCount: Number(p.view_count) || 0,
+              likeCount: Number(p.like_count) || 0,
+              commentCount: Number(p.comment_count) || 0,
+              saveCount: Number(p.save_count) || 0,
+              shareCount: Number(p.share_count) || 0,
+              liked: likedPosts.has(p.id),
+              saved: savedPosts.has(p.id),
+              commentsDisabled: Boolean(p.comments_disabled),
+              author: {
+                id: p.author_id,
+                username: p.author_username,
+                displayName: p.author_display_name,
+                avatarUrl: p.author_avatar_url
+                  ? String(p.author_avatar_url).startsWith("http") || String(p.author_avatar_url).startsWith("/")
+                    ? String(p.author_avatar_url)
+                    : `${(process.env.API_PUBLIC_URL || "http://localhost:3001").replace(/\/+$/, "")}/api/v1/media/view?key=${encodeURIComponent(String(p.author_avatar_url))}`
+                  : String(p.author_username || "").toLowerCase() === "sahan"
+                    ? "/icon.png"
+                    : "",
+                verified: Boolean(p.author_verified),
+              },
+              createdAt: p.created_at,
             },
-            createdAt: p.created_at,
-          },
+            viewerId,
+            { discovery: true },
+          ),
         });
       }
     }

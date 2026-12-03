@@ -45,6 +45,9 @@ async function fetchStream(id: string) {
           peakViewerCount: Number(s.peakViewerCount ?? s.viewerCount ?? 1),
           totalViews: Number(s.totalViews ?? 1),
           likeCount: Number(s.likeCount ?? 0),
+          playbackUrl: typeof s.playbackUrl === 'string' ? s.playbackUrl : null,
+          replayFallbackUrl: typeof s.replayFallbackUrl === 'string' ? s.replayFallbackUrl : null,
+          replayReady: Boolean(s.replayReady),
         };
       }
     }
@@ -73,6 +76,9 @@ async function fetchStream(id: string) {
     peakViewerCount: stream.viewerCount,
     totalViews: stream.viewerCount,
     likeCount: 0,
+    playbackUrl: null,
+    replayFallbackUrl: null,
+    replayReady: false,
   };
 }
 
@@ -109,6 +115,9 @@ export default async function LiveRoomPage({ params }: Props) {
       peakViewerCount={stream.peakViewerCount}
       totalViews={stream.totalViews}
       initialLikeCount={stream.likeCount}
+      initialPlaybackUrl={stream.playbackUrl}
+      replayFallbackUrl={stream.replayFallbackUrl}
+      replayReady={stream.replayReady}
     />
   );
 }

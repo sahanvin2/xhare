@@ -136,7 +136,6 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                         setDlg(() => busy = false);
                       }
                     },
-              style: FilledButton.styleFrom(backgroundColor: XhareColors.primary),
               child: Text(context.l10n.t('common.create')),
             ),
           ],
@@ -218,7 +217,7 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
               _MenuRow(
                 icon: XhareIcons.wallet,
                 title: context.l10n.t('menu.wallet'),
-                subtitle: 'Creator tips, coin balance & payouts',
+                subtitle: 'Coin balance & transaction history',
                 onTap: () {
                   Navigator.of(ctx).pop();
                   Navigator.of(context).push(MaterialPageRoute(builder: (_) => const WalletScreen()));
@@ -425,7 +424,6 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                         ChoiceChip(
                           label: Text(p.$1, style: const TextStyle(fontSize: 11)),
                           selected: newBannerDataUri == null && selectedBannerPreset == p.$2,
-                          selectedColor: XhareColors.primary.withValues(alpha: 0.25),
                           onSelected: (_) => setSheet(() {
                             newBannerDataUri = null;
                             selectedBannerPreset = p.$2;
@@ -463,7 +461,7 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                               setSheet(() => newAvatarDataUri = XhareRepository.encodeImageDataUri(bytes, file.name));
                             }
                           },
-                          child: const Text('Change profile photo', style: TextStyle(color: XhareColors.primary, fontWeight: FontWeight.w800, fontSize: 12.5)),
+                          child: Text('Change profile photo', style: TextStyle(color: context.palette.text, fontWeight: FontWeight.w800, fontSize: 12.5)),
                         ),
                         TextButton(
                           onPressed: () => setSheet(() {
@@ -623,7 +621,12 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                                   setSheet(() => saving = false);
                                 }
                               },
-                        style: FilledButton.styleFrom(backgroundColor: XhareColors.primary, shape: const StadiumBorder(), padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11)),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: XhareColors.primary,
+                          foregroundColor: Colors.white,
+                          shape: const StadiumBorder(),
+                          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
+                        ),
                         child: saving
                             ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                             : Text(context.l10n.t('common.saveChanges'), style: const TextStyle(fontWeight: FontWeight.w800)),
@@ -728,14 +731,18 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
 
   Widget _buildVideoGrid(List<XhareVideo> list, String emptyMsg, {bool manage = false, XhareUser? me}) {
     if (list.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Text(emptyMsg, style: TextStyle(color: context.palette.textMuted)),
-        ),
+      return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(24, 56, 24, 96),
+        children: [
+          Center(
+            child: Text(emptyMsg, style: TextStyle(color: context.palette.textMuted)),
+          ),
+        ],
       );
     }
     return GridView.builder(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 3,
@@ -802,6 +809,7 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
     }
 
     return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 96),
       children: [
         Container(
@@ -895,9 +903,13 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
     final pinnedVideos = _videos.where(_isPinned).toList();
 
     return RefreshIndicator(
+      notificationPredicate: (notif) =>
+          notif.metrics.axis == Axis.vertical && (notif.depth == 0 || notif.depth == 2),
       onRefresh: () async {
-        await state.refreshMe();
-        await _loadAll(me.id);
+        await Future.wait([
+          state.refreshMe().catchError((_) {}),
+          _loadAll(me.id),
+        ]);
       },
       child: NestedScrollView(
         headerSliverBuilder: (_, _) => [
@@ -1053,10 +1065,10 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                                                 style: const TextStyle(fontSize: 17.5, fontWeight: FontWeight.w900),
                                               ),
                                             ),
-                                            if (me.verified) ...[
-                                              const SizedBox(width: 5),
-                                              const Icon(Icons.verified_rounded, size: 15, color: XhareColors.primary),
-                                            ],
+                                              if (me.verified) ...[
+                                                const SizedBox(width: 5),
+                                                const Icon(Icons.verified_rounded, size: 15, color: XhareColors.primary),
+                                              ],
                                           ],
                                         ),
                                         Text(
@@ -1096,6 +1108,7 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                                   onPressed: () => _showEditProfileSheet(me),
                                   style: FilledButton.styleFrom(
                                     backgroundColor: XhareColors.primary,
+                                    foregroundColor: Colors.white,
                                     shape: const StadiumBorder(),
                                     padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
                                   ),
@@ -1159,6 +1172,7 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
             _buildVideoGrid(_videos, 'No published videos yet.', manage: true, me: me),
             _buildVideoGrid(longVideos, 'No long-form videos yet.', manage: true, me: me),
             ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(14, 12, 14, 96),
               children: [
                 Container(
@@ -1262,12 +1276,13 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
               ],
             ),
             ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(14, 12, 14, 96),
               children: [
                 FilledButton.icon(
                   onPressed: _showCreatePlaylistDialog,
                   style: FilledButton.styleFrom(
-                    backgroundColor: context.palette.surface2,
+                    backgroundColor: XhareColors.primary,
                     foregroundColor: Colors.white,
                     shape: const StadiumBorder(),
                   ),
@@ -1536,6 +1551,7 @@ class _AuthFormViewState extends State<_AuthFormView> {
           onPressed: _busy ? null : _submit,
           style: FilledButton.styleFrom(
             backgroundColor: XhareColors.primary,
+            foregroundColor: Colors.white,
             padding: const EdgeInsets.symmetric(vertical: 14),
             shape: const StadiumBorder(),
           ),

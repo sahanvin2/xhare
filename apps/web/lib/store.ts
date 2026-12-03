@@ -199,6 +199,7 @@ interface AuthState {
   loginWithOAuth: (user: UserView, accessToken?: string) => UserView;
   signup: (data: SignupData) => UserView;
   logout: () => void;
+  invalidateAccessToken: () => void;
   ensureAccessToken: (forceRefresh?: boolean) => Promise<string | null>;
   switchAccount: (userId: string) => UserView | null;
   removeAccount: (userId: string) => void;
@@ -419,17 +420,31 @@ export const useAuth = create<AuthState>()((set, get) => ({
     set({ me: newUser, isLoggedIn: true, accounts: updatedAccounts, accessToken: null });
     return newUser;
   },
+  invalidateAccessToken: () => {
+    const currentMe = get().me;
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.removeItem(STORAGE_KEYS.token);
+        saveTokenForUser(currentMe, null);
+      } catch {}
+    }
+    set({ accessToken: null });
+  },
   logout: () => {
+    const currentMe = get().me;
+    const currentToken = get().accessToken;
     if (typeof window !== 'undefined') {
       try {
         localStorage.setItem(STORAGE_KEYS.auth, 'false');
         localStorage.removeItem(STORAGE_KEYS.currentUser);
         localStorage.removeItem(STORAGE_KEYS.user);
         localStorage.removeItem(STORAGE_KEYS.token);
+        saveTokenForUser(currentMe, null);
       } catch {}
       fetch(`${getApiBase()}/auth/logout`, {
         method: 'POST',
         credentials: 'include',
+        headers: currentToken ? { Authorization: `Bearer ${currentToken}` } : undefined,
       }).catch(() => {});
     }
     set({ me: null, isLoggedIn: false, accessToken: null });
@@ -500,6 +515,45 @@ export const useAuth = create<AuthState>()((set, get) => ({
     });
   },
 }));
+
+/**
+ * Extracts a human-readable message from RFC 7807 problem details
+ * (`{ detail }`), wrapped errors (`{ error: { detail } }`) or `{ message }`.
+ */
+export function extractApiError(raw: unknown, fallback: string): string {
+  if (!raw || typeof raw !== 'object') return fallback;
+  const obj = raw as Record<string, unknown>;
+  const err = obj.error && typeof obj.error === 'object' ? (obj.error as Record<string, unknown>) : null;
+  const candidate = obj.detail ?? obj.message ?? err?.detail ?? err?.message;
+  if (typeof candidate === 'string' && candidate.trim()) return candidate.trim();
+  if (Array.isArray(candidate) && typeof candidate[0] === 'string') return candidate[0];
+  return fallback;
+}
+
+/**
+ * Authenticated fetch: sends the Bearer token + cookies and, on a 401, drops the
+ * stale token, rotates via the refresh cookie and retries once. If refresh fails
+ * it retries without the Bearer header so a valid httpOnly cookie can still work.
+ */
+export async function fetchWithAuth(url: string, init: RequestInit = {}): Promise<Response> {
+  const build = (token: string | null): RequestInit => {
+    const headers = new Headers(init.headers);
+    if (token) headers.set('Authorization', `Bearer ${token}`);
+    else headers.delete('Authorization');
+    return { ...init, credentials: 'include', headers };
+  };
+
+  const auth = useAuth.getState();
+  const initialToken = auth.isLoggedIn ? await auth.ensureAccessToken() : null;
+  const first = await fetch(url, build(initialToken));
+  if (first.status !== 401) return first;
+
+  useAuth.getState().invalidateAccessToken();
+  const refreshed = await useAuth.getState().ensureAccessToken(true);
+  if (refreshed) return fetch(url, build(refreshed));
+  if (initialToken) return fetch(url, build(null));
+  return first;
+}
 
 /* ---------------------------------------------------------------------------
  * useUI — transient application UI state (overlays, layout, mobile tab)

@@ -8,7 +8,7 @@ export interface JwtPayload {
   username?: string;
   /** Roles held at issue time (informational; authoritative roles are re-read). */
   roles?: RoleKey[];
-  /** Session id for refresh tokens (used for rotation + revocation). */
+  /** Session id binding access and refresh tokens to revocation state. */
   jti?: string;
   /** Token type discriminator. */
   typ?: "access" | "refresh" | "verify" | "reset";

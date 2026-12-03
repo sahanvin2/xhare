@@ -153,7 +153,7 @@ const List<HelpArticle> helpArticles = <HelpArticle>[
         heading: 'Starting or scheduling a broadcast',
         paragraphs: <String>[
           'Visit Xhare LIVE and click "Go Live Now" or "Schedule LIVE". Set your title, category, #tags, and optional cover thumbnail image before launching your room.',
-          'Inside the broadcast room, click "Start Camera" or "Share Screen" to stream real-time WebRTC audio/video to viewers, or copy your private OBS RTMP ingest key.',
+          'Inside the broadcast room, tap "Start Camera" to stream real-time audio and video to viewers (desktop web also supports Screen Share).',
         ],
       ),
       HelpSection(
@@ -249,12 +249,12 @@ const List<HelpArticle> helpArticles = <HelpArticle>[
   ),
   HelpArticle(
     slug: 'coins-payouts',
-    title: 'Coins, gifts, and payouts',
-    category: 'Payments',
-    summary: 'Buy Xhare Coins via PayHere, send gifts to creators (60/40), and request creator payouts.',
-    updatedAt: '2026-11-22',
+    title: 'Wallet & creator activity',
+    category: 'Account',
+    summary: 'Track your XHARE Wallet coin balance, creator earnings summary, and account transaction ledger.',
+    updatedAt: '2026-12-02',
     actions: <HelpAction>[
-      HelpAction(label: 'Open Wallet & Coins', href: '/wallet', primary: true),
+      HelpAction(label: 'Open Wallet', href: '/wallet', primary: true),
       HelpAction(
         label: 'Monetization terms',
         href: '/legal/monetization-terms',
@@ -262,15 +262,15 @@ const List<HelpArticle> helpArticles = <HelpArticle>[
     ],
     body: <HelpSection>[
       HelpSection(
-        heading: 'Buying coins & sending gifts',
+        heading: 'Tracking your wallet balance',
         paragraphs: <String>[
-          'Recharge coins via PayHere Checkout (VISA, Mastercard, LankaQR) inside Wallet or the Gift modal. Sending a gift credits 60% of the coin value to the creator and 40% to the platform.',
+          'Open Wallet from your Profile menu or Creator Studio to review your current Coin balance, total creator earnings, and verified activity ledger.',
         ],
       ),
       HelpSection(
-        heading: 'Receiving payouts',
+        heading: 'Creator earnings records',
         paragraphs: <String>[
-          'Creators can track total earned coins, view coin ledger entries, and submit payout requests directly from Wallet.',
+          'Creators retain 60% of eligible platform creator revenue. All settled earnings and past payout records are displayed in your Wallet and Creator Studio.',
         ],
       ),
     ],

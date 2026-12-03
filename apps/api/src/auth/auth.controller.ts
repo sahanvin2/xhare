@@ -12,6 +12,7 @@ import {
 import { ConfigService } from "@nestjs/config";
 import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import type { Request, Response } from "express";
+import { z } from "zod";
 import {
   forgotPasswordSchema,
   loginSchema,
@@ -234,7 +235,7 @@ export class AuthController {
   @Post("oauth/google/token")
   @ApiOperation({ summary: "Authenticate with a native mobile Google Sign-In ID token." })
   async oauthGoogleIdToken(
-    @Body() body: { idToken: string },
+    @Body(new ZodValidationPipe(z.object({ idToken: z.string().trim().min(1).max(16384) }))) body: { idToken: string },
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {

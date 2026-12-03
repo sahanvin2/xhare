@@ -185,14 +185,14 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
                     ),
                     child: Row(
                       children: [
-                        Icon(f.$2, size: 13, color: active ? XhareColors.onMedia : context.palette.textMuted),
+                        Icon(f.$2, size: 13, color: active ? Colors.white : context.palette.textMuted),
                         const SizedBox(width: 6),
                         Text(
                           '${f.$1} (${f.$3})',
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w800,
-                            color: active ? XhareColors.onMedia : context.palette.textMuted,
+                            color: active ? Colors.white : context.palette.textMuted,
                           ),
                         ),
                       ],
@@ -781,7 +781,6 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
         label: Text(label),
         avatar: Icon(icon, size: 14, color: active ? Colors.white : context.palette.textMuted),
         selected: active,
-        selectedColor: XhareColors.primary.withValues(alpha: 0.26),
         onSelected: (_) => _savePrivacy({'profileVisibility': value}),
       );
     }
@@ -1022,7 +1021,10 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
             actions: [
               TextButton(onPressed: saving ? null : () => Navigator.of(ctx).pop(), child: const Text('Cancel')),
               FilledButton(
-                style: FilledButton.styleFrom(backgroundColor: XhareColors.primary),
+                style: FilledButton.styleFrom(
+                  backgroundColor: XhareColors.primary,
+                  foregroundColor: Colors.white,
+                ),
                 onPressed: saving
                     ? null
                     : () async {
@@ -1064,7 +1066,10 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
         actions: [
           TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: Text(context.l10n.t('common.cancel'))),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: XhareColors.danger),
+            style: FilledButton.styleFrom(
+              backgroundColor: XhareColors.danger,
+              foregroundColor: Colors.white,
+            ),
             onPressed: () => Navigator.of(ctx).pop(true),
             child: const Text('Disconnect'),
           ),
@@ -1160,7 +1165,7 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
                             child: const Text('Disconnect', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800)),
                           )
                         : FilledButton(
-                            style: FilledButton.styleFrom(backgroundColor: XhareColors.primary, padding: const EdgeInsets.symmetric(horizontal: 12)),
+                            style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 12)),
                             onPressed: () => _showConnectLinkedDialog(initialProvider: provider, initialLabel: label),
                             child: const Text('Connect', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800)),
                           ),
@@ -1252,7 +1257,7 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
                         ),
                         alignment: Alignment.center,
                         child: _deleteReason == _deleteReasons[i].$1
-                            ? const CircleAvatar(radius: 4.5, backgroundColor: XhareColors.primary)
+                            ? CircleAvatar(radius: 4.5, backgroundColor: context.palette.primary)
                             : null,
                       ),
                       const SizedBox(width: 12),
@@ -1276,7 +1281,12 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
         const SizedBox(height: 18),
         FilledButton.icon(
           onPressed: () => _confirmDeleteAccount(_deleteReason),
-          style: FilledButton.styleFrom(backgroundColor: XhareColors.danger, shape: const StadiumBorder(), padding: const EdgeInsets.symmetric(vertical: 13)),
+          style: FilledButton.styleFrom(
+            backgroundColor: XhareColors.danger,
+            foregroundColor: Colors.white,
+            shape: const StadiumBorder(),
+            padding: const EdgeInsets.symmetric(vertical: 13),
+          ),
           icon: const Icon(XhareIcons.trash, size: 16),
           label: Text(context.l10n.t('settings.deleteAccount'), style: const TextStyle(fontWeight: FontWeight.w900)),
         ),
@@ -1296,7 +1306,10 @@ class _SettingsActivityScreenState extends State<SettingsActivityScreen> with Si
         actions: [
           TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: Text(context.l10n.t('common.cancel'))),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: XhareColors.danger),
+            style: FilledButton.styleFrom(
+              backgroundColor: XhareColors.danger,
+              foregroundColor: Colors.white,
+            ),
             onPressed: () => Navigator.of(ctx).pop(true),
             child: Text(context.l10n.t('settings.deleteAccount')),
           ),

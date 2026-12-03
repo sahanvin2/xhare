@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../core/socket/socket_service.dart';
@@ -119,7 +120,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(XhareIcons.paperPlane, size: 44, color: XhareColors.primary),
+              Icon(XhareIcons.paperPlane, size: 44, color: context.palette.textMuted),
               const SizedBox(height: 12),
               const Text('Direct Messages', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
               const SizedBox(height: 6),
@@ -132,7 +133,6 @@ class _MessagesScreenState extends State<MessagesScreen> {
               FilledButton(
                 onPressed: () => showXhareAuthDialog(context),
                 style: FilledButton.styleFrom(
-                  backgroundColor: XhareColors.primary,
                   shape: const StadiumBorder(),
                   padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
                 ),
@@ -212,6 +212,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                   onRefresh: _load,
                   child: _convs.isEmpty
                       ? ListView(
+                          physics: const AlwaysScrollableScrollPhysics(),
                           children: [
                             SizedBox(height: 80),
                             Center(
@@ -221,6 +222,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                           ],
                         )
                       : ListView.separated(
+                          physics: const AlwaysScrollableScrollPhysics(),
                           padding: const EdgeInsets.only(bottom: 96),
                           itemCount: _convs.length,
                           separatorBuilder: (_, _) => const Divider(height: 1),
@@ -286,6 +288,7 @@ class _NewChatPickerSheet extends StatefulWidget {
 class _NewChatPickerSheetState extends State<_NewChatPickerSheet> {
   final _repo = XhareRepository.instance;
   final _searchCtrl = TextEditingController();
+  Timer? _debounce;
   List<XhareAuthor> _contacts = [];
   bool _loading = true;
   String? _error;
@@ -298,8 +301,16 @@ class _NewChatPickerSheetState extends State<_NewChatPickerSheet> {
 
   @override
   void dispose() {
+    _debounce?.cancel();
     _searchCtrl.dispose();
     super.dispose();
+  }
+
+  void _onSearchChanged(String val) {
+    _debounce?.cancel();
+    final clean = val.trim();
+    if (clean.length == 1) return;
+    _debounce = Timer(const Duration(milliseconds: 260), () => _fetch(clean));
   }
 
   Future<void> _fetch(String q) async {
@@ -354,9 +365,9 @@ class _NewChatPickerSheetState extends State<_NewChatPickerSheet> {
           const SizedBox(height: 8),
           TextField(
             controller: _searchCtrl,
-            onChanged: _fetch,
+            onChanged: _onSearchChanged,
             decoration: const InputDecoration(
-              hintText: 'Search creators by name or @username...',
+              hintText: 'Following or search @username (2+ chars)...',
               isDense: true,
               prefixIcon: Icon(XhareIcons.search, size: 16),
             ),
@@ -371,7 +382,11 @@ class _NewChatPickerSheetState extends State<_NewChatPickerSheet> {
                         ? Center(
                             child: Padding(
                               padding: EdgeInsets.all(24),
-                              child: Text('No matching creators found.',
+                              child: Text(
+                                  _searchCtrl.text.trim().length >= 2
+                                      ? 'No matching creators found.'
+                                      : 'Follow creators or type an @username to start messaging.',
+                                  textAlign: TextAlign.center,
                                   style: TextStyle(color: context.palette.textMuted)),
                             ),
                           )
@@ -553,6 +568,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                     onRefresh: _load,
                     child: _messages.isEmpty
                         ? ListView(
+                            physics: const AlwaysScrollableScrollPhysics(),
                             children: [
                               SizedBox(height: 80),
                               Center(
@@ -562,6 +578,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                             ],
                           )
                         : ListView.builder(
+                            physics: const AlwaysScrollableScrollPhysics(),
                             controller: _scrollCtrl,
                             padding: const EdgeInsets.all(14),
                             itemCount: _messages.length,
@@ -674,7 +691,10 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                   const SizedBox(width: 8),
                   IconButton.filled(
                     onPressed: _sending ? null : _send,
-                    style: IconButton.styleFrom(backgroundColor: XhareColors.primary),
+                    style: IconButton.styleFrom(
+                      backgroundColor: XhareColors.primary,
+                      foregroundColor: Colors.white,
+                    ),
                     icon: _sending
                         ? const SizedBox(
                             width: 16,

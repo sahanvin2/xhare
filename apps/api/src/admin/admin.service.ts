@@ -1081,7 +1081,14 @@ export class AdminService {
     });
     const hasMore = items.length > take;
     const slice = hasMore ? items.slice(0, take) : items;
+    const [total, withAvatar, verified] = await Promise.all([
+      this.prisma.client.user.count({ where: { deletedAt: null } }),
+      this.prisma.client.user.count({ where: { deletedAt: null, avatarKey: { not: null } } }),
+      this.prisma.client.user.count({ where: { deletedAt: null, isVerified: true } }),
+    ]);
     return {
+      total,
+      stats: { total, withAvatar, verified },
       items: slice.map((u) => ({
         ...maskUser(u),
         role: u.roles[0]?.role.key ?? "USER",

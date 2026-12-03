@@ -2,19 +2,39 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@xhare/ui';
+import { gameAudio } from '@/lib/game-audio';
 import { cn } from '@/lib/utils';
+import { SNAKE_SKINS, snakeSkinById, type SnakeSkinId } from './ArcadeMeta';
+
+export interface ArcadeRoomPlayerInfo {
+  userId: string;
+  seat: number;
+  displayName: string;
+  team?: 'ALPHA' | 'BRAVO';
+  score?: number;
+  isHost?: boolean;
+}
 
 export interface ArcadeGameProps {
   multiplayer: boolean;
-  mySeat: number; // 0..3
+  mySeat: number; // 0..7
   myTeam: 'ALPHA' | 'BRAVO';
   is2v2: boolean;
   roomState: Record<string, unknown>;
   turnSeat: number;
   roomSeats?: number[];
+  roomPlayers?: ArcadeRoomPlayerInfo[];
+  myUserId?: string;
   playerNames: string[];
   isHost: boolean;
   started: boolean;
+  level?: number;
+  selectedSnakeSkin?: SnakeSkinId;
+  unlockedSkins?: string[];
+  playerRankName?: string;
+  onSelectSnakeSkin?: (skinId: SnakeSkinId) => void;
+  roomActionSignal?: { fromUserId?: string; fromName?: string; action: Record<string, unknown>; seq: number } | null;
+  onEmitAction?: (action: Record<string, unknown>) => void;
   onSyncState: (patch: {
     state: Record<string, unknown>;
     turnSeat?: number;
@@ -297,6 +317,11 @@ export function LudoGame({
 
       const myCtrl = multiplayer ? mySeat % 4 : 0;
       onScoreUpdate(scoreOf(myCtrl, nextBoard));
+      if (capturedName || nextPos === LUDO_HOME_STEP) {
+        gameAudio.playCapture();
+      } else {
+        gameAudio.playMove();
+      }
 
       // Check win condition (Team mode requires BOTH teammates' 8 tokens home!)
       const seatDone = nextBoard[movingSeat]!.every((s) => s >= LUDO_HOME_STEP);
@@ -388,8 +413,10 @@ export function LudoGame({
     if (!multiplayer && turn !== 0) return;
 
     setRolling(true);
+    gameAudio.playDiceRoll();
     window.setTimeout(() => {
       const val = Math.floor(Math.random() * 6) + 1;
+      if (val === 6) gameAudio.playBonus();
       setRolling(false);
       setLastRoll(val);
 
@@ -613,15 +640,15 @@ export function LudoGame({
   };
 
   return (
-    <div className="flex w-full max-w-[780px] flex-col items-center justify-center gap-3 md:flex-row md:items-center">
+    <div className="flex w-full max-w-[740px] flex-col items-center justify-center gap-2.5 md:flex-row md:items-center">
       {/* Left Column: Top Players Strip + 15x15 Rotated Board + Bottom Players Strip */}
-      <div className="flex w-full max-w-[min(94vw,470px)] shrink-0 flex-col gap-2">
-        <div className="grid grid-cols-2 gap-2">
+      <div className="flex w-full max-w-[min(92vw,410px,52vh)] shrink-0 flex-col gap-1.5">
+        <div className="grid grid-cols-2 gap-1.5">
           {renderCornerBadge(topLeftSeat)}
           {renderCornerBadge(topRightSeat)}
         </div>
 
-        <div className="relative aspect-square w-full select-none overflow-hidden rounded-[24px] border-[4px] border-amber-400/90 bg-slate-900 shadow-[0_14px_45px_rgba(0,0,0,0.65)]">
+        <div className="relative aspect-square w-full select-none overflow-hidden rounded-[22px] border-[4px] border-amber-400/90 bg-slate-900 shadow-[0_14px_45px_rgba(0,0,0,0.65)]">
           {/* 15x15 Track Cells */}
           <div
             className="grid h-full w-full"
@@ -762,7 +789,7 @@ export function LudoGame({
       </div>
 
       {/* Side Control Dock on Desktop/Tablet (Dice + Mode + Turn Status — Zero Scrolling Needed!) */}
-      <div className="flex w-full max-w-[440px] shrink-0 flex-col gap-2.5 md:w-[236px]">
+      <div className="flex w-full max-w-[410px] shrink-0 flex-col gap-2 md:w-[224px]">
         {!multiplayer && (
           <div className="flex flex-wrap items-center gap-1.5">
             {([
@@ -1028,12 +1055,15 @@ export function CheckersGame({
       if (m.captured !== undefined) {
         nb[m.captured] = 0;
         nextChainCount += 1;
+        gameAudio.playCapture();
         if (curTurn === mySide) {
           nextMyCaps += 1;
           onScoreUpdate(nextMyCaps * 50 + (nextChainCount > 1 ? nextChainCount * 35 : 0));
         } else {
           nextOppCaps += 1;
         }
+      } else {
+        gameAudio.playMove();
       }
 
       const toRow = Math.floor(m.to / 8);
@@ -1152,7 +1182,7 @@ export function CheckersGame({
   const capturableEnemySet = new Set(activeMoves.filter((m) => m.captured !== undefined).map((m) => m.captured!));
 
   return (
-    <div className="flex w-full max-w-[440px] flex-col items-center gap-3">
+    <div className="flex w-full max-w-[min(92vw,390px,56vh)] flex-col items-center gap-2">
       <div className="flex w-full items-center justify-between rounded-2xl border border-line bg-surface-2/80 px-4 py-2.5 text-xs">
         <span className="font-black text-primary">Pink Cuts: {myCaps}</span>
         <span className={cn('font-extrabold', chainPiece !== null ? 'text-amber-300 animate-pulse' : 'text-fg')}>
@@ -1168,7 +1198,7 @@ export function CheckersGame({
       )}
 
       <div
-        className="grid aspect-square w-full max-w-[min(92vw,410px,62vh)] grid-cols-8 overflow-hidden rounded-2xl border-[5px] border-[#3B2618] bg-[#141722] shadow-[0_18px_45px_rgba(0,0,0,0.75)] ring-1 ring-amber-400/35"
+        className="grid aspect-square w-full max-w-[min(88vw,370px,50vh)] grid-cols-8 overflow-hidden rounded-2xl border-[5px] border-[#3B2618] bg-[#141722] shadow-[0_18px_45px_rgba(0,0,0,0.75)] ring-1 ring-amber-400/35"
         style={{ gridTemplateRows: 'repeat(8, minmax(0, 1fr))' }}
       >
         {board.map((piece, idx) => {
@@ -1343,6 +1373,7 @@ export function ConnectFourGame({
   roomState,
   isHost,
   started,
+  level = 2,
   onSyncState,
   onScoreUpdate,
   onGameEnd,
@@ -1394,6 +1425,7 @@ export function ConnectFourGame({
       setGrid(ng);
       setLastCell(cell);
       setTurn(nextTurn);
+      if (res.winner === 0) gameAudio.playMove();
 
       if (multiplayer) {
         onSyncState({
@@ -1418,12 +1450,13 @@ export function ConnectFourGame({
 
   useEffect(() => {
     if (!started || multiplayer || result.winner !== 0 || turn !== 2) return;
+    const depth = Math.max(1, Math.min(5, level));
     const t = window.setTimeout(() => {
-      const [, col] = c4Minimax([...grid], 4, -Infinity, Infinity, true);
+      const [, col] = c4Minimax([...grid], depth, -Infinity, Infinity, true);
       if (col >= 0) dropInCol(col, 2, grid);
     }, 300);
     return () => window.clearTimeout(t);
-  }, [dropInCol, grid, multiplayer, result.winner, turn]);
+  }, [dropInCol, grid, level, multiplayer, result.winner, started, turn]);
 
   const reset = () => {
     if (multiplayer && !isHost) return;
@@ -1438,7 +1471,7 @@ export function ConnectFourGame({
   };
 
   return (
-    <div className="flex w-full max-w-[440px] flex-col items-center gap-3">
+    <div className="flex w-full max-w-[min(92vw,390px,56vh)] flex-col items-center gap-2">
       <div className="flex w-full items-center justify-between rounded-2xl border border-line bg-surface-2/80 px-4 py-2 text-xs font-black">
         <span className="flex items-center gap-1.5 text-rose-400">
           <span className="h-3 w-3 rounded-full bg-rose-500" /> Red: {wins.p1}
@@ -1576,13 +1609,15 @@ export function TicTacToeGame({
   roomState,
   isHost,
   started,
+  level = 3,
   onSyncState,
   onScoreUpdate,
   onGameEnd,
 }: ArcadeGameProps) {
-  const [size, setSize] = useState<3 | 5>(3);
-  const [hardAi, setHardAi] = useState(true);
-  const [board, setBoard] = useState<string[]>(() => Array(9).fill(''));
+  const initialSize: 3 | 5 = level >= 4 ? 5 : 3;
+  const [size, setSize] = useState<3 | 5>(initialSize);
+  const [hardAi, setHardAi] = useState(level >= 3);
+  const [board, setBoard] = useState<string[]>(() => Array(initialSize * initialSize).fill(''));
   const [turn, setTurn] = useState<'X' | 'O'>('X');
   const [tally, setTally] = useState({ x: 0, d: 0, o: 0 });
   const endedRef = useRef(false);
@@ -1621,7 +1656,10 @@ export function TicTacToeGame({
       const r = checkTtt(nb, size);
       const nextT: 'X' | 'O' = mark === 'X' ? 'O' : 'X';
       setBoard(nb);
-      if (!r.winner) setTurn(nextT);
+      if (!r.winner) {
+        setTurn(nextT);
+        gameAudio.playMove();
+      }
       if (multiplayer) {
         onSyncState({
           state: { size, board: nb, turn: nextT, winner: r.winner },
@@ -1699,7 +1737,7 @@ export function TicTacToeGame({
   };
 
   return (
-    <div className="flex w-full max-w-[360px] flex-col items-center gap-3">
+    <div className="flex w-full max-w-[340px] flex-col items-center gap-2.5">
       <div className="flex flex-wrap items-center justify-center gap-1.5">
         <button type="button" disabled={multiplayer && !isHost} onClick={() => reset(3)} className={cn('rounded-full px-3 py-1 text-xs font-extrabold disabled:opacity-40', size === 3 ? 'bg-primary text-white' : 'bg-surface-2 text-muted')}>
           3×3 Classic
@@ -1714,14 +1752,14 @@ export function TicTacToeGame({
         )}
       </div>
 
-      <div className="flex w-full justify-around rounded-2xl border border-line bg-surface-2/70 py-2 text-xs font-black">
+      <div className="flex w-full justify-around rounded-2xl border border-line bg-surface-2/70 py-1.5 text-xs font-black">
         <span className="text-primary">X: {tally.x}</span>
         <span className="text-muted">Draws: {tally.d}</span>
         <span className="text-accent">O: {tally.o}</span>
       </div>
 
       <div
-        className="grid aspect-square w-full max-w-[min(90vw,340px,54vh)] gap-2"
+        className="grid aspect-square w-full max-w-[min(86vw,310px,46vh)] gap-1.5"
         style={{
           gridTemplateColumns: `repeat(${size}, minmax(0, 1fr))`,
           gridTemplateRows: `repeat(${size}, minmax(0, 1fr))`,
@@ -1758,26 +1796,113 @@ export function TicTacToeGame({
 }
 
 /* ============================================================================
- * 5. NEON SNAKE ARENA — 60FPS SMOOTH INTERPOLATION + INPUT BUFFER + GOLDEN FRUIT
+ * 5. NEON SNAKE ARENA — 2-8P SHARED SCREEN + TAIL-BITE DEATH + RANK SKINS + LEVELS
  * ========================================================================== */
 
-export function SnakeGame({ onScoreUpdate, onGameEnd }: ArcadeGameProps) {
+interface SnakeEntity {
+  userId: string;
+  seat: number;
+  name: string;
+  skinId: SnakeSkinId;
+  body: Array<{ x: number; y: number }>;
+  dir: { x: number; y: number };
+  alive: boolean;
+  score: number;
+}
+
+const SNAKE_COLORS_BY_SEAT: SnakeSkinId[] = ['emerald', 'crimson', 'cyan', 'gold', 'amethyst', 'mythic', 'emerald', 'crimson'];
+
+function snakeObstaclesForLevel(lv: number, gridSize: number): Array<{ x: number; y: number }> {
+  if (lv <= 1) return [];
+  const obs: Array<{ x: number; y: number }> = [];
+  const mid = Math.floor(gridSize / 2);
+  if (lv === 2) {
+    for (let i = -2; i <= 2; i++) {
+      obs.push({ x: mid - 4, y: mid + i }, { x: mid + 4, y: mid + i });
+    }
+  } else if (lv === 3) {
+    for (let i = -3; i <= 3; i++) {
+      if (Math.abs(i) > 1) {
+        obs.push({ x: mid + i, y: mid }, { x: mid, y: mid + i });
+      }
+    }
+  } else if (lv === 4) {
+    const off = Math.max(4, Math.floor(gridSize / 4));
+    for (const cx of [off, gridSize - off - 1]) {
+      for (const cy of [off, gridSize - off - 1]) {
+        obs.push({ x: cx, y: cy }, { x: cx + 1, y: cy }, { x: cx, y: cy + 1 });
+      }
+    }
+  } else {
+    for (let x = 4; x < gridSize - 4; x += 4) {
+      obs.push({ x, y: 5 }, { x, y: gridSize - 6 });
+    }
+    for (let y = 7; y < gridSize - 7; y += 4) {
+      obs.push({ x: mid, y });
+    }
+  }
+  return obs;
+}
+
+export function SnakeGame({
+  multiplayer,
+  isHost,
+  started,
+  mySeat,
+  myUserId = 'local',
+  roomPlayers = [],
+  roomState,
+  playerNames,
+  level = 1,
+  selectedSnakeSkin = 'emerald',
+  unlockedSkins = ['emerald'],
+  playerRankName = 'Bronze Rookie',
+  onSelectSnakeSkin,
+  roomActionSignal,
+  onEmitAction,
+  onSyncState,
+  onScoreUpdate,
+  onGameEnd,
+}: ArcadeGameProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const gridSize = multiplayer ? 28 : 20;
+  const targetGoal = 100 + level * 60;
   const [score, setScore] = useState(0);
   const [best, setBest] = useState(0);
   const [wrapWalls, setWrapWalls] = useState(true);
   const [phase, setPhase] = useState<'idle' | 'playing' | 'over'>('idle');
+  const [mpPlayersView, setMpPlayersView] = useState<Array<{ userId: string; name: string; score: number; alive: boolean; skinId: SnakeSkinId }>>([]);
+  const [koToast, setKoToast] = useState<string | null>(null);
+  const endedRef = useRef(false);
+  const snakeSwipeRef = useRef<{ x: number; y: number } | null>(null);
+
+  const obstacles = useMemo(() => snakeObstaclesForLevel(level, gridSize), [level, gridSize]);
+
+  const spawnFree = useCallback(
+    (occupied: Array<{ x: number; y: number }>, size: number) => {
+      for (let k = 0; k < 250; k++) {
+        const p = { x: Math.floor(Math.random() * size), y: Math.floor(Math.random() * size) };
+        if (!occupied.some((s) => s.x === p.x && s.y === p.y)) return p;
+      }
+      return { x: 2, y: 2 };
+    },
+    [],
+  );
 
   const stateRef = useRef({
     snake: [{ x: 10, y: 10 }, { x: 9, y: 10 }, { x: 8, y: 10 }],
     prevSnake: [{ x: 10, y: 10 }, { x: 9, y: 10 }, { x: 8, y: 10 }],
     dir: { x: 1, y: 0 },
     queue: [] as Array<{ x: number; y: number }>,
-    food: { x: 15, y: 10 },
+    foods: [{ x: 15, y: 10 }] as Array<{ x: number; y: number }>,
     bonus: null as { x: number; y: number; ttl: number } | null,
+    snakesMp: [] as SnakeEntity[],
+    dirQueuesMp: new Map<string, Array<{ x: number; y: number }>>(),
+    skinsMp: new Map<string, SnakeSkinId>(),
     score: 0,
     lastStep: 0,
-    stepMs: 115,
+    lastSync: 0,
+    stepMs: Math.max(66, 130 - level * 11),
     running: false,
     wrap: true,
   });
@@ -1786,37 +1911,170 @@ export function SnakeGame({ onScoreUpdate, onGameEnd }: ArcadeGameProps) {
     stateRef.current.wrap = wrapWalls;
   }, [wrapWalls]);
 
-  const spawnFree = (occupied: Array<{ x: number; y: number }>) => {
-    for (let k = 0; k < 200; k++) {
-      const p = { x: Math.floor(Math.random() * 20), y: Math.floor(Math.random() * 20) };
-      if (!occupied.some((s) => s.x === p.x && s.y === p.y)) return p;
+  useEffect(() => {
+    stateRef.current.skinsMp.set(myUserId, selectedSnakeSkin);
+    if (multiplayer && onEmitAction) {
+      onEmitAction({ type: 'snake:skin', skinId: selectedSnakeSkin });
     }
-    return { x: 2, y: 2 };
-  };
+  }, [multiplayer, myUserId, onEmitAction, selectedSnakeSkin]);
+
+  const buildInitialMpSnakes = useCallback((): SnakeEntity[] => {
+    const seats = roomPlayers.length > 0
+      ? [...roomPlayers].sort((a, b) => a.seat - b.seat).slice(0, 8)
+      : [{ userId: myUserId, seat: mySeat, displayName: playerNames[0] || 'Host' }];
+    const spawns: Array<{ x: number; y: number; dx: number; dy: number }> = [
+      { x: 5, y: 5, dx: 1, dy: 0 },
+      { x: gridSize - 6, y: gridSize - 6, dx: -1, dy: 0 },
+      { x: gridSize - 6, y: 5, dx: -1, dy: 0 },
+      { x: 5, y: gridSize - 6, dx: 1, dy: 0 },
+      { x: Math.floor(gridSize / 2), y: 4, dx: 0, dy: 1 },
+      { x: Math.floor(gridSize / 2), y: gridSize - 5, dx: 0, dy: -1 },
+      { x: 4, y: Math.floor(gridSize / 2), dx: 1, dy: 0 },
+      { x: gridSize - 5, y: Math.floor(gridSize / 2), dx: -1, dy: 0 },
+    ];
+    return seats.map((p, idx) => {
+      const sp = spawns[idx % spawns.length]!;
+      const body = [
+        { x: sp.x, y: sp.y },
+        { x: sp.x - sp.dx, y: sp.y - sp.dy },
+        { x: sp.x - sp.dx * 2, y: sp.y - sp.dy * 2 },
+      ];
+      const chosen = stateRef.current.skinsMp.get(p.userId) ?? SNAKE_COLORS_BY_SEAT[idx % SNAKE_COLORS_BY_SEAT.length]!;
+      return {
+        userId: p.userId,
+        seat: p.seat,
+        name: p.displayName,
+        skinId: p.userId === myUserId ? selectedSnakeSkin : chosen,
+        body,
+        dir: { x: sp.dx, y: sp.dy },
+        alive: true,
+        score: 0,
+      };
+    });
+  }, [gridSize, mySeat, myUserId, playerNames, roomPlayers, selectedSnakeSkin]);
 
   const start = useCallback(() => {
+    if (multiplayer && (!started || !isHost)) return;
+    endedRef.current = false;
     const s = stateRef.current;
-    s.snake = [{ x: 10, y: 10 }, { x: 9, y: 10 }, { x: 8, y: 10 }];
-    s.prevSnake = s.snake.map((p) => ({ ...p }));
-    s.dir = { x: 1, y: 0 };
-    s.queue = [];
-    s.food = spawnFree(s.snake);
-    s.bonus = null;
-    s.score = 0;
-    s.stepMs = 115;
+    s.stepMs = Math.max(66, (multiplayer ? 132 : 122) - level * 10);
     s.lastStep = performance.now();
-    s.running = true;
+    s.score = 0;
     setScore(0);
-    setPhase('playing');
-  }, []);
+    setKoToast(null);
 
-  const pushDir = useCallback((dx: number, dy: number) => {
+    if (multiplayer) {
+      const mpSnakes = buildInitialMpSnakes();
+      const occ = [...obstacles, ...mpSnakes.flatMap((sn) => sn.body)];
+      const f1 = spawnFree(occ, gridSize);
+      const f2 = spawnFree([...occ, f1], gridSize);
+      const f3 = spawnFree([...occ, f1, f2], gridSize);
+      s.snakesMp = mpSnakes;
+      s.foods = [f1, f2, f3];
+      s.bonus = null;
+      s.dirQueuesMp.clear();
+      s.running = true;
+      setPhase('playing');
+      setMpPlayersView(mpSnakes.map((sn) => ({ userId: sn.userId, name: sn.name, score: sn.score, alive: sn.alive, skinId: sn.skinId })));
+      onSyncState({
+        state: { snakes: mpSnakes, foods: s.foods, bonus: null, koText: null, ended: false, level },
+        status: 'PLAYING',
+        winnerText: null,
+      });
+    } else {
+      const startPt = { x: 4, y: 10 };
+      s.snake = [startPt, { x: 3, y: 10 }, { x: 2, y: 10 }];
+      s.prevSnake = s.snake.map((p) => ({ ...p }));
+      s.dir = { x: 1, y: 0 };
+      s.queue = [];
+      s.foods = [spawnFree([...s.snake, ...obstacles], gridSize)];
+      s.bonus = null;
+      s.running = true;
+      setPhase('playing');
+    }
+  }, [buildInitialMpSnakes, gridSize, isHost, level, multiplayer, obstacles, onSyncState, spawnFree, started]);
+
+  // Receive remote player actions (steering + skins) on Host
+  useEffect(() => {
+    if (!multiplayer || !roomActionSignal) return;
+    const { fromUserId, action } = roomActionSignal;
+    if (!fromUserId || !action) return;
+    if (action.type === 'snake:skin' && typeof action.skinId === 'string') {
+      const skinId = action.skinId as SnakeSkinId;
+      stateRef.current.skinsMp.set(fromUserId, skinId);
+      const sn = stateRef.current.snakesMp.find((x) => x.userId === fromUserId);
+      if (sn) sn.skinId = skinId;
+    } else if (isHost && action.type === 'snake:dir' && typeof action.dx === 'number' && typeof action.dy === 'number') {
+      const sn = stateRef.current.snakesMp.find((x) => x.userId === fromUserId);
+      if (sn && sn.alive) {
+        const q = stateRef.current.dirQueuesMp.get(fromUserId) ?? [];
+        const refDir = q.length > 0 ? q[q.length - 1]! : sn.dir;
+        if (!(action.dx === -refDir.x && action.dy === -refDir.y) && (action.dx !== refDir.x || action.dy !== refDir.y)) {
+          if (q.length < 2) {
+            q.push({ x: action.dx, y: action.dy });
+            stateRef.current.dirQueuesMp.set(fromUserId, q);
+          }
+        }
+      }
+    }
+  }, [isHost, multiplayer, roomActionSignal]);
+
+  // Apply authoritative multiplayer state updates for ALL clients
+  useEffect(() => {
+    if (!multiplayer || !Array.isArray(roomState.snakes)) return;
+    const snakes = roomState.snakes as SnakeEntity[];
     const s = stateRef.current;
-    const refDir = s.queue.length > 0 ? s.queue[s.queue.length - 1]! : s.dir;
-    if (dx === -refDir.x && dy === -refDir.y) return;
-    if (dx === refDir.x && dy === refDir.y) return;
-    if (s.queue.length < 2) s.queue.push({ x: dx, y: dy });
-  }, []);
+    if (!isHost) {
+      s.snakesMp = snakes;
+      if (Array.isArray(roomState.foods)) s.foods = roomState.foods as Array<{ x: number; y: number }>;
+      s.bonus = (roomState.bonus as { x: number; y: number; ttl: number } | null) ?? null;
+      s.running = !roomState.ended;
+      setPhase(roomState.ended ? 'over' : 'playing');
+    }
+    const mine = snakes.find((sn) => sn.userId === myUserId);
+    if (mine) setScore(mine.score);
+    setMpPlayersView(snakes.map((sn) => ({ userId: sn.userId, name: sn.name, score: sn.score, alive: sn.alive, skinId: sn.skinId })));
+    if (typeof roomState.koText === 'string' && roomState.koText) {
+      setKoToast(roomState.koText);
+    }
+    if (roomState.ended === true && !endedRef.current && !isHost) {
+      endedRef.current = true;
+      const aliveList = snakes.filter((sn) => sn.alive);
+      const top = aliveList[0] ?? [...snakes].sort((a, b) => b.score - a.score)[0];
+      const won = top?.userId === myUserId;
+      const myPts = mine?.score ?? 0;
+      onScoreUpdate(myPts + (won ? 200 : 0));
+      onGameEnd(myPts + (won ? 200 : 0), won, won ? `${top?.name || 'You'} Won Shared Snake Arena!` : `${top?.name || 'Winner'} Survived Shared Arena!`);
+    }
+  }, [isHost, multiplayer, myUserId, onGameEnd, onScoreUpdate, roomState]);
+
+  const pushDir = useCallback(
+    (dx: number, dy: number) => {
+      if (multiplayer) {
+        if (!stateRef.current.running) return;
+        if (isHost) {
+          const sn = stateRef.current.snakesMp.find((x) => x.userId === myUserId);
+          if (!sn || !sn.alive) return;
+          const q = stateRef.current.dirQueuesMp.get(myUserId) ?? [];
+          const refDir = q.length > 0 ? q[q.length - 1]! : sn.dir;
+          if ((dx === -refDir.x && dy === -refDir.y) || (dx === refDir.x && dy === refDir.y)) return;
+          if (q.length < 2) {
+            q.push({ x: dx, y: dy });
+            stateRef.current.dirQueuesMp.set(myUserId, q);
+          }
+        } else {
+          onEmitAction?.({ type: 'snake:dir', dx, dy });
+        }
+        return;
+      }
+      const s = stateRef.current;
+      const refDir = s.queue.length > 0 ? s.queue[s.queue.length - 1]! : s.dir;
+      if (dx === -refDir.x && dy === -refDir.y) return;
+      if (dx === refDir.x && dy === refDir.y) return;
+      if (s.queue.length < 2) s.queue.push({ x: dx, y: dy });
+    },
+    [isHost, multiplayer, myUserId, onEmitAction],
+  );
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -1829,13 +2087,13 @@ export function SnakeGame({ onScoreUpdate, onGameEnd }: ArcadeGameProps) {
       const d = map[e.key];
       if (d) {
         e.preventDefault();
-        if (!stateRef.current.running) start();
+        if (!multiplayer && !stateRef.current.running) start();
         pushDir(d[0], d[1]);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [pushDir, start]);
+  }, [multiplayer, pushDir, start]);
 
   useEffect(() => {
     let raf = 0;
@@ -1845,7 +2103,8 @@ export function SnakeGame({ onScoreUpdate, onGameEnd }: ArcadeGameProps) {
       if (canvas) {
         const ctx = canvas.getContext('2d');
         if (ctx) {
-          if (s.running && now - s.lastStep >= s.stepMs) {
+          // ---- SOLO SIMULATION TICK ----
+          if (!multiplayer && s.running && now - s.lastStep >= s.stepMs) {
             s.lastStep = now;
             s.prevSnake = s.snake.map((p) => ({ ...p }));
             if (s.queue.length > 0) s.dir = s.queue.shift()!;
@@ -1853,34 +2112,41 @@ export function SnakeGame({ onScoreUpdate, onGameEnd }: ArcadeGameProps) {
             let nx = s.snake[0]!.x + s.dir.x;
             let ny = s.snake[0]!.y + s.dir.y;
             if (s.wrap) {
-              nx = (nx + 20) % 20;
-              ny = (ny + 20) % 20;
-            } else if (nx < 0 || nx >= 20 || ny < 0 || ny >= 20) {
+              nx = (nx + gridSize) % gridSize;
+              ny = (ny + gridSize) % gridSize;
+            } else if (nx < 0 || nx >= gridSize || ny < 0 || ny >= gridSize) {
               s.running = false;
+              gameAudio.playCrash();
               setPhase('over');
               setBest((b) => Math.max(b, s.score));
-              onGameEnd(s.score, s.score >= 120, `Neon Snake: ${s.score} pts`);
+              onGameEnd(s.score, s.score >= targetGoal, `Neon Snake Lv.${level}: ${s.score} pts (Wall Hit)`);
             }
 
             if (s.running) {
-              const ateFood = nx === s.food.x && ny === s.food.y;
+              const hitObs = obstacles.some((o) => o.x === nx && o.y === ny);
+              const foodIdx = s.foods.findIndex((f) => f.x === nx && f.y === ny);
+              const ateFood = foodIdx >= 0;
               const ateBonus = Boolean(s.bonus && nx === s.bonus.x && ny === s.bonus.y);
+              // Self / tail-bite check against own segments!
               const bodyCheck = ateFood ? s.snake : s.snake.slice(0, -1);
-              if (bodyCheck.some((seg) => seg.x === nx && seg.y === ny)) {
+              const bitTail = bodyCheck.some((seg) => seg.x === nx && seg.y === ny);
+              if (hitObs || bitTail) {
                 s.running = false;
+                gameAudio.playCrash();
                 setPhase('over');
                 setBest((b) => Math.max(b, s.score));
-                onGameEnd(s.score, s.score >= 120, `Neon Snake: ${s.score} pts`);
+                onGameEnd(s.score, s.score >= targetGoal, `Neon Snake Lv.${level}: ${bitTail ? 'Tail Bite!' : 'Barrier Hit!'} · ${s.score} pts`);
               } else {
                 const next = [{ x: nx, y: ny }, ...s.snake];
                 if (!ateFood) next.pop();
                 s.snake = next;
                 if (ateFood) {
                   s.score += 10;
-                  s.stepMs = Math.max(68, 115 - Math.floor(s.score / 25) * 3);
-                  s.food = spawnFree(s.snake);
-                  if (!s.bonus && Math.random() < 0.28) {
-                    const bp = spawnFree([...s.snake, s.food]);
+                  gameAudio.playPoint();
+                  s.stepMs = Math.max(58, 122 - level * 10 - Math.floor(s.score / 30) * 2);
+                  s.foods = [spawnFree([...s.snake, ...obstacles], gridSize)];
+                  if (!s.bonus && Math.random() < 0.3) {
+                    const bp = spawnFree([...s.snake, ...s.foods, ...obstacles], gridSize);
                     s.bonus = { x: bp.x, y: bp.y, ttl: 55 };
                   }
                   setScore(s.score);
@@ -1888,6 +2154,7 @@ export function SnakeGame({ onScoreUpdate, onGameEnd }: ArcadeGameProps) {
                 }
                 if (ateBonus) {
                   s.score += 35;
+                  gameAudio.playBonus();
                   s.bonus = null;
                   setScore(s.score);
                   onScoreUpdate(s.score);
@@ -1900,65 +2167,239 @@ export function SnakeGame({ onScoreUpdate, onGameEnd }: ArcadeGameProps) {
             }
           }
 
-          // Smooth 60fps interpolated render
+          // ---- MULTIPLAYER HOST AUTHORITATIVE SIMULATION (2-8 PLAYERS SHARED BOARD) ----
+          if (multiplayer && isHost && s.running && now - s.lastStep >= s.stepMs) {
+            s.lastStep = now;
+            let koMsg: string | null = null;
+            const liveSnakes = s.snakesMp.filter((sn) => sn.alive);
+
+            // Calculate next heads & apply wraps/walls
+            const nextHeads = new Map<string, { x: number; y: number }>();
+            for (const sn of liveSnakes) {
+              const q = s.dirQueuesMp.get(sn.userId);
+              if (q && q.length > 0) sn.dir = q.shift()!;
+              let nx = sn.body[0]!.x + sn.dir.x;
+              let ny = sn.body[0]!.y + sn.dir.y;
+              if (s.wrap) {
+                nx = (nx + gridSize) % gridSize;
+                ny = (ny + gridSize) % gridSize;
+              } else if (nx < 0 || nx >= gridSize || ny < 0 || ny >= gridSize) {
+                sn.alive = false;
+                koMsg = `💀 ${sn.name} hit the wall!`;
+                continue;
+              }
+              nextHeads.set(sn.userId, { x: nx, y: ny });
+            }
+
+            // Detect self/tail-bite, obstacle crash, or colliding with another snake's body!
+            for (const sn of liveSnakes) {
+              if (!sn.alive) continue;
+              const nh = nextHeads.get(sn.userId)!;
+              if (obstacles.some((o) => o.x === nh.x && o.y === nh.y)) {
+                sn.alive = false;
+                koMsg = `💥 ${sn.name} crashed into barrier!`;
+                continue;
+              }
+              // Tail bite (self)
+              const ateAnyFood = s.foods.some((f) => f.x === nh.x && f.y === nh.y);
+              const ownCheck = ateAnyFood ? sn.body : sn.body.slice(0, -1);
+              if (ownCheck.some((seg) => seg.x === nh.x && seg.y === nh.y)) {
+                sn.alive = false;
+                koMsg = `🐍 ${sn.name} bit their own tail!`;
+                continue;
+              }
+              // Other snakes (head-on or rival body/tail)
+              for (const other of liveSnakes) {
+                if (other.userId === sn.userId || !other.alive) continue;
+                const oHead = nextHeads.get(other.userId);
+                if (oHead && oHead.x === nh.x && oHead.y === nh.y) {
+                  sn.alive = false;
+                  other.alive = false;
+                  koMsg = `💥 Head-on collision: ${sn.name} & ${other.name}!`;
+                  break;
+                }
+                if (other.body.some((seg) => seg.x === nh.x && seg.y === nh.y)) {
+                  sn.alive = false;
+                  other.score += 25;
+                  koMsg = `⚔️ ${sn.name} ran into ${other.name}'s tail! (+25)`;
+                  break;
+                }
+              }
+            }
+
+            // Advance survivors & handle food + dropped loot from crashed snakes
+            for (const sn of liveSnakes) {
+              if (!sn.alive) {
+                // Drop 2 food pellets from fallen snake body!
+                if (sn.body.length > 0 && s.foods.length < 8) {
+                  s.foods.push(sn.body[0]!);
+                }
+                continue;
+              }
+              const nh = nextHeads.get(sn.userId)!;
+              const fIdx = s.foods.findIndex((f) => f.x === nh.x && f.y === nh.y);
+              const ateBonus = Boolean(s.bonus && s.bonus.x === nh.x && s.bonus.y === nh.y);
+              sn.body.unshift(nh);
+              if (fIdx >= 0) {
+                sn.score += 10;
+                const occ = [...obstacles, ...s.snakesMp.flatMap((x) => x.body), ...s.foods];
+                s.foods[fIdx] = spawnFree(occ, gridSize);
+                if (!s.bonus && Math.random() < 0.28) {
+                  const bp = spawnFree(occ, gridSize);
+                  s.bonus = { x: bp.x, y: bp.y, ttl: 65 };
+                }
+              } else {
+                sn.body.pop();
+              }
+              if (ateBonus) {
+                sn.score += 35;
+                s.bonus = null;
+              }
+            }
+
+            if (s.bonus) {
+              s.bonus.ttl -= 1;
+              if (s.bonus.ttl <= 0) s.bonus = null;
+            }
+
+            const stillAlive = s.snakesMp.filter((sn) => sn.alive);
+            const matchEnded = s.snakesMp.length >= 2 ? stillAlive.length <= 1 : stillAlive.length === 0;
+            if (koMsg) setKoToast(koMsg);
+
+            const mine = s.snakesMp.find((x) => x.userId === myUserId);
+            if (mine) {
+              setScore(mine.score);
+              onScoreUpdate(mine.score);
+            }
+            setMpPlayersView(s.snakesMp.map((sn) => ({ userId: sn.userId, name: sn.name, score: sn.score, alive: sn.alive, skinId: sn.skinId })));
+
+            if (matchEnded) {
+              s.running = false;
+              setPhase('over');
+              endedRef.current = true;
+              const winner = stillAlive[0] ?? [...s.snakesMp].sort((a, b) => b.score - a.score)[0];
+              const iWon = winner?.userId === myUserId;
+              const winSummary = `${winner?.name || 'Winner'} Won 8P Snake Arena!`;
+              onSyncState({
+                state: { snakes: s.snakesMp, foods: s.foods, bonus: s.bonus, koText: koMsg, ended: true, level },
+                status: 'FINISHED',
+                winnerText: winSummary,
+              });
+              const myPts = (mine?.score ?? 0) + (iWon ? 200 : 0);
+              onGameEnd(myPts, iWon, winSummary);
+            } else if (now - s.lastSync > 85) {
+              s.lastSync = now;
+              const scoresByUserId: Record<string, number> = {};
+              s.snakesMp.forEach((sn) => { scoresByUserId[sn.userId] = sn.score; });
+              onSyncState({
+                state: { snakes: s.snakesMp, foods: s.foods, bonus: s.bonus, koText: koMsg, ended: false, level },
+                status: 'PLAYING',
+                winnerText: null,
+              });
+            }
+          }
+
+          // ---- RENDER ARENA (60FPS) ----
           const W = canvas.width;
-          const cell = W / 20;
+          const cell = W / gridSize;
           ctx.fillStyle = '#070912';
           ctx.fillRect(0, 0, W, W);
 
           ctx.strokeStyle = 'rgba(255,255,255,0.035)';
           ctx.lineWidth = 1;
-          for (let i = 1; i < 20; i++) {
+          for (let i = 1; i < gridSize; i++) {
             ctx.beginPath(); ctx.moveTo(i * cell, 0); ctx.lineTo(i * cell, W); ctx.stroke();
             ctx.beginPath(); ctx.moveTo(0, i * cell); ctx.lineTo(W, i * cell); ctx.stroke();
           }
 
-          const pulse = 1 + Math.sin(now * 0.008) * 0.14;
-          // Apple
-          ctx.save();
-          ctx.shadowColor = '#FE2C55';
-          ctx.shadowBlur = 14;
-          ctx.fillStyle = '#FE2C55';
-          ctx.beginPath();
-          ctx.arc((s.food.x + 0.5) * cell, (s.food.y + 0.5) * cell, cell * 0.36 * pulse, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.restore();
+          // Obstacles
+          for (const ob of obstacles) {
+            ctx.fillStyle = '#334155';
+            ctx.beginPath();
+            ctx.roundRect(ob.x * cell + 1.5, ob.y * cell + 1.5, cell - 3, cell - 3, 4);
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+            ctx.strokeRect(ob.x * cell + 2, ob.y * cell + 2, cell - 4, cell - 4);
+          }
 
-          // Golden Bonus Fruit
+          const pulse = 1 + Math.sin(now * 0.008) * 0.14;
+          for (const f of s.foods) {
+            ctx.save();
+            ctx.shadowColor = '#FE2C55';
+            ctx.shadowBlur = 14;
+            ctx.fillStyle = '#FE2C55';
+            ctx.beginPath();
+            ctx.arc((f.x + 0.5) * cell, (f.y + 0.5) * cell, cell * 0.36 * pulse, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+
           if (s.bonus) {
             ctx.save();
             ctx.shadowColor = '#FBBF24';
             ctx.shadowBlur = 18;
             ctx.fillStyle = '#FDE047';
             ctx.beginPath();
-            ctx.arc((s.bonus.x + 0.5) * cell, (s.bonus.y + 0.5) * cell, cell * 0.4 * pulse, 0, Math.PI * 2);
+            ctx.arc((s.bonus.x + 0.5) * cell, (s.bonus.y + 0.5) * cell, cell * 0.42 * pulse, 0, Math.PI * 2);
             ctx.fill();
             ctx.restore();
           }
 
-          const frac = s.running ? Math.min(1, (now - s.lastStep) / s.stepMs) : 1;
-          for (let i = s.snake.length - 1; i >= 0; i--) {
-            const cur = s.snake[i]!;
-            const prev = s.prevSnake[Math.min(i, s.prevSnake.length - 1)]!;
-            const jump = Math.abs(cur.x - prev.x) > 1 || Math.abs(cur.y - prev.y) > 1;
-            const ix = jump ? cur.x : prev.x + (cur.x - prev.x) * frac;
-            const iy = jump ? cur.y : prev.y + (cur.y - prev.y) * frac;
-            const ratio = 1 - i / (s.snake.length + 3);
-            ctx.fillStyle = i === 0 ? '#25F4EE' : `rgba(16, 185, 129, ${Math.max(0.38, ratio)})`;
-            const pad = i === 0 ? 1.5 : 2.5;
-            ctx.beginPath();
-            ctx.roundRect(ix * cell + pad, iy * cell + pad, cell - pad * 2, cell - pad * 2, 6);
-            ctx.fill();
-
-            if (i === 0) {
-              ctx.fillStyle = '#070912';
-              const cx = (ix + 0.5) * cell;
-              const cy = (iy + 0.5) * cell;
+          const drawSnakeBody = (
+            segs: Array<{ x: number; y: number }>,
+            dir: { x: number; y: number },
+            skinId: SnakeSkinId,
+            label?: string,
+            alive = true,
+            interpolatePrev?: Array<{ x: number; y: number }>,
+          ) => {
+            const skin = snakeSkinById(skinId);
+            const frac = interpolatePrev && s.running ? Math.min(1, (now - s.lastStep) / s.stepMs) : 1;
+            ctx.save();
+            if (!alive) ctx.globalAlpha = 0.22;
+            for (let i = segs.length - 1; i >= 0; i--) {
+              const cur = segs[i]!;
+              const prev = interpolatePrev ? interpolatePrev[Math.min(i, interpolatePrev.length - 1)]! : cur;
+              const jump = Math.abs(cur.x - prev.x) > 1 || Math.abs(cur.y - prev.y) > 1;
+              const ix = jump ? cur.x : prev.x + (cur.x - prev.x) * frac;
+              const iy = jump ? cur.y : prev.y + (cur.y - prev.y) * frac;
+              const ratio = Math.max(0.38, 1 - i / (segs.length + 3));
+              if (skin.isRainbow) {
+                const hue = (i * 22 + Math.floor(now * 0.09)) % 360;
+                ctx.fillStyle = i === 0 ? '#FFFFFF' : `hsla(${hue}, 90%, 60%, ${ratio})`;
+              } else {
+                ctx.fillStyle = i === 0 ? skin.headHex : `rgba(${skin.bodyRgb[0]}, ${skin.bodyRgb[1]}, ${skin.bodyRgb[2]}, ${ratio})`;
+              }
+              const pad = i === 0 ? 1.2 : 2.2;
               ctx.beginPath();
-              ctx.arc(cx + s.dir.x * 4 - s.dir.y * 4, cy + s.dir.y * 4 + s.dir.x * 4, 2.3, 0, Math.PI * 2);
-              ctx.arc(cx + s.dir.x * 4 + s.dir.y * 4, cy + s.dir.y * 4 - s.dir.x * 4, 2.3, 0, Math.PI * 2);
+              ctx.roundRect(ix * cell + pad, iy * cell + pad, cell - pad * 2, cell - pad * 2, 5);
               ctx.fill();
+
+              if (i === 0) {
+                ctx.fillStyle = '#070912';
+                const cx = (ix + 0.5) * cell;
+                const cy = (iy + 0.5) * cell;
+                ctx.beginPath();
+                ctx.arc(cx + dir.x * 3 - dir.y * 3, cy + dir.y * 3 + dir.x * 3, Math.max(1.8, cell * 0.1), 0, Math.PI * 2);
+                ctx.arc(cx + dir.x * 3 + dir.y * 3, cy + dir.y * 3 - dir.x * 3, Math.max(1.8, cell * 0.1), 0, Math.PI * 2);
+                ctx.fill();
+                if (label) {
+                  ctx.font = 'bold 11px sans-serif';
+                  ctx.fillStyle = '#FFFFFF';
+                  ctx.textAlign = 'center';
+                  ctx.fillText(label.slice(0, 12), cx, Math.max(12, iy * cell - 4));
+                }
+              }
             }
+            ctx.restore();
+          };
+
+          if (multiplayer) {
+            for (const sn of s.snakesMp) {
+              drawSnakeBody(sn.body, sn.dir, sn.skinId, sn.userId === myUserId ? 'YOU' : sn.name, sn.alive);
+            }
+          } else {
+            drawSnakeBody(s.snake, s.dir, selectedSnakeSkin, undefined, true, s.prevSnake);
           }
         }
       }
@@ -1966,39 +2407,144 @@ export function SnakeGame({ onScoreUpdate, onGameEnd }: ArcadeGameProps) {
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [onGameEnd, onScoreUpdate]);
+  }, [gridSize, isHost, level, multiplayer, obstacles, onGameEnd, onScoreUpdate, onSyncState, selectedSnakeSkin, spawnFree, targetGoal]);
 
   return (
-    <div className="flex w-full max-w-[460px] flex-col items-center gap-3">
+    <div className={cn('flex w-full flex-col items-center gap-2', multiplayer ? 'max-w-[540px]' : 'max-w-[420px]')}>
+      {/* Rank-Based Snake Skin Selector */}
+      <div className="flex w-full items-center gap-1.5 overflow-x-auto no-scrollbar rounded-xl border border-line bg-surface-2/80 px-2.5 py-2">
+        <span className="shrink-0 text-[10px] font-black uppercase tracking-wider text-amber-300 mr-1">
+          🐍 Skins ({playerRankName}):
+        </span>
+        {SNAKE_SKINS.map((sk) => {
+          const unlocked = unlockedSkins.includes(sk.id) || sk.id === 'emerald';
+          const active = selectedSnakeSkin === sk.id;
+          return (
+            <button
+              key={sk.id}
+              type="button"
+              onClick={() => {
+                if (unlocked) onSelectSnakeSkin?.(sk.id);
+              }}
+              title={unlocked ? `${sk.name} (Unlocked)` : `Locked — ${sk.requiredRank}`}
+              className={cn(
+                'flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-extrabold transition-all',
+                active
+                  ? 'border-white bg-white/15 text-white shadow'
+                  : unlocked
+                    ? 'border-line bg-surface-1 text-fg hover:border-white/40'
+                    : 'border-line/50 bg-black/40 text-muted opacity-55 cursor-not-allowed',
+              )}
+            >
+              <span
+                className="h-2.5 w-2.5 rounded-full"
+                style={{
+                  background: sk.isRainbow
+                    ? 'linear-gradient(90deg, #FE2C55, #FBBF24, #25F4EE)'
+                    : `rgb(${sk.bodyRgb.join(',')})`,
+                }}
+              />
+              <span>{sk.name}</span>
+              {!unlocked && <span>🔒</span>}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Live Multi-Snake Scoreboard Pills (up to 8 players) */}
+      {multiplayer && mpPlayersView.length > 0 && (
+        <div className="flex w-full flex-wrap items-center justify-center gap-1.5">
+          {mpPlayersView.map((p) => {
+            const sk = snakeSkinById(p.skinId);
+            return (
+              <div
+                key={p.userId}
+                className={cn(
+                  'flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-black',
+                  p.alive ? 'border-white/20 bg-surface-2 text-white' : 'border-red-500/30 bg-red-950/30 text-white/50 line-through',
+                )}
+              >
+                <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: sk.glowHex }} />
+                <span>{p.userId === myUserId ? 'YOU' : p.name}</span>
+                <span className="text-accent">{p.score}</span>
+                {!p.alive && <span>💀</span>}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       <div className="flex w-full items-center justify-between text-xs font-black">
-        <span className="text-accent">Score: {score}</span>
-        <span className="text-amber-300">Best: {Math.max(best, score)}</span>
+        <span className="text-accent">Score: {score} {!multiplayer ? `· Goal: ${targetGoal}` : ''}</span>
+        <span className="text-amber-300">{multiplayer ? `${gridSize}×${gridSize} Shared Arena` : `Best: ${Math.max(best, score)}`}</span>
         <label className="flex cursor-pointer items-center gap-1.5 text-muted">
-          <input type="checkbox" checked={wrapWalls} onChange={(e) => setWrapWalls(e.target.checked)} className="accent-primary" />
-          Wrap Walls
+          <input
+            type="checkbox"
+            checked={wrapWalls}
+            disabled={multiplayer && !isHost}
+            onChange={(e) => setWrapWalls(e.target.checked)}
+            className="accent-primary"
+          />
+          🌀 Portal Walls
         </label>
       </div>
 
-      <div className="relative aspect-square w-full max-w-[min(94vw,460px,62vh)] overflow-hidden rounded-2xl border-2 border-accent/40 shadow-2xl">
-        <canvas ref={canvasRef} width={440} height={440} className="h-full w-full" />
+      {koToast && (
+        <div className="rounded-full border border-rose-400/40 bg-rose-500/15 px-3 py-1 text-xs font-black text-rose-200">
+          {koToast}
+        </div>
+      )}
+
+      <div
+        onPointerDown={(e) => {
+          snakeSwipeRef.current = { x: e.clientX, y: e.clientY };
+        }}
+        onPointerMove={(e) => {
+          const anchor = snakeSwipeRef.current;
+          if (!anchor) return;
+          const dx = e.clientX - anchor.x;
+          const dy = e.clientY - anchor.y;
+          if (Math.hypot(dx, dy) < 16) return;
+          if (Math.abs(dx) > Math.abs(dy)) pushDir(dx > 0 ? 1 : -1, 0);
+          else pushDir(0, dy > 0 ? 1 : -1);
+          snakeSwipeRef.current = { x: e.clientX, y: e.clientY };
+        }}
+        onPointerUp={() => { snakeSwipeRef.current = null; }}
+        onPointerCancel={() => { snakeSwipeRef.current = null; }}
+        className={cn(
+          'relative aspect-square w-full overflow-hidden rounded-2xl border-2 border-accent/45 shadow-2xl touch-none select-none',
+          multiplayer ? 'max-w-[min(90vw,410px,44vh)]' : 'max-w-[min(86vw,340px,40vh)]',
+        )}
+      >
+        <canvas ref={canvasRef} width={multiplayer ? 640 : 440} height={multiplayer ? 640 : 440} className="h-full w-full" />
         {phase !== 'playing' && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/65 backdrop-blur-[2px]">
-            <p className="text-xl font-black text-white">{phase === 'over' ? `Game Over · ${score} pts` : 'Neon Snake Arena'}</p>
-            <p className="text-xs text-white/75">Arrow Keys / WASD · Golden Fruit = +35 pts!</p>
-            <Button variant="primary" className="rounded-full px-7 py-2.5 text-sm font-black" onClick={start}>
-              {phase === 'over' ? 'Play Again' : 'Start Snake'}
-            </Button>
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 bg-black/65 backdrop-blur-[2px]">
+            <p className="text-lg font-black text-white sm:text-xl">
+              {phase === 'over' ? `Game Over · ${score} pts` : multiplayer ? `8P Shared Snake Arena (Lv.${level})` : `Neon Snake · Level ${level}`}
+            </p>
+            <p className="px-4 text-center text-xs text-white/75">
+              {multiplayer
+                ? 'Outer walls warp through! Tail-bite & rival crash eliminate.'
+                : 'Swipe / WASD / Arrows · Portal walls active · Golden Fruit = +35!'}
+            </p>
+            {multiplayer && !isHost ? (
+              <span className="rounded-full bg-white/10 px-4 py-2 text-xs font-bold text-white/80">Waiting for Host to Launch Arena...</span>
+            ) : (
+              <Button variant="primary" className="rounded-full px-7 py-2 text-sm font-black" onClick={start}>
+                {phase === 'over' ? 'Play Again' : 'Start Snake Arena'}
+              </Button>
+            )}
           </div>
         )}
       </div>
 
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-3 gap-1.5">
         <div />
-        <Button size="md" variant="secondary" className="h-12 w-16 text-lg font-black" onClick={() => pushDir(0, -1)}>▲</Button>
+        <Button size="sm" variant="secondary" className="h-10 w-14 text-base font-black" onClick={() => pushDir(0, -1)}>▲</Button>
         <div />
-        <Button size="md" variant="secondary" className="h-12 w-16 text-lg font-black" onClick={() => pushDir(-1, 0)}>◀</Button>
-        <Button size="md" variant="secondary" className="h-12 w-16 text-lg font-black" onClick={() => pushDir(0, 1)}>▼</Button>
-        <Button size="md" variant="secondary" className="h-12 w-16 text-lg font-black" onClick={() => pushDir(1, 0)}>▶</Button>
+        <Button size="sm" variant="secondary" className="h-10 w-14 text-base font-black" onClick={() => pushDir(-1, 0)}>◀</Button>
+        <Button size="sm" variant="secondary" className="h-10 w-14 text-base font-black" onClick={() => pushDir(0, 1)}>▼</Button>
+        <Button size="sm" variant="secondary" className="h-10 w-14 text-base font-black" onClick={() => pushDir(1, 0)}>▶</Button>
       </div>
     </div>
   );
@@ -2023,7 +2569,8 @@ const TILE_BG: Record<number, string> = {
   2048: 'bg-accent text-black shadow-[0_0_25px_#25F4EE]',
 };
 
-export function Game2048({ onScoreUpdate, onGameEnd }: ArcadeGameProps) {
+export function Game2048({ onScoreUpdate, onGameEnd, level = 4 }: ArcadeGameProps) {
+  const targetTile = level === 1 ? 256 : level === 2 ? 512 : level === 3 ? 1024 : level === 4 ? 2048 : 4096;
   const spawn = (g: number[]) => {
     const empty = g.map((v, i) => (v === 0 ? i : -1)).filter((i) => i >= 0);
     if (empty.length === 0) return g;
@@ -2037,6 +2584,7 @@ export function Game2048({ onScoreUpdate, onGameEnd }: ArcadeGameProps) {
   const [score, setScore] = useState(0);
   const [best, setBest] = useState(0);
   const [over, setOver] = useState(false);
+  const swipe2048Ref = useRef<{ x: number; y: number } | null>(null);
 
   const hasMoves = (g: number[]) => {
     if (g.includes(0)) return true;
@@ -2087,6 +2635,8 @@ export function Game2048({ onScoreUpdate, onGameEnd }: ArcadeGameProps) {
         }
       }
       if (ng.every((v, i) => v === grid[i])) return;
+      if (gained > 0) gameAudio.playPoint();
+      else gameAudio.playMove();
       setPrev({ grid, score });
       const withNew = spawn(ng);
       const nextScore = score + gained;
@@ -2094,12 +2644,13 @@ export function Game2048({ onScoreUpdate, onGameEnd }: ArcadeGameProps) {
       setScore(nextScore);
       setBest((b) => Math.max(b, nextScore));
       onScoreUpdate(nextScore);
-      if (!hasMoves(withNew)) {
+      if (withNew.includes(targetTile) || !hasMoves(withNew)) {
         setOver(true);
-        onGameEnd(nextScore, withNew.includes(2048) || nextScore >= 1500, `2048 Arena: ${nextScore} pts`);
+        const reached = withNew.includes(targetTile);
+        onGameEnd(nextScore, reached || nextScore >= targetTile, `2048 Arena (Goal ${targetTile}): ${nextScore} pts`);
       }
     },
-    [grid, onGameEnd, onScoreUpdate, over, score],
+    [grid, onGameEnd, onScoreUpdate, over, score, targetTile],
   );
 
   useEffect(() => {
@@ -2121,11 +2672,11 @@ export function Game2048({ onScoreUpdate, onGameEnd }: ArcadeGameProps) {
   };
 
   return (
-    <div className="flex w-full max-w-[360px] flex-col items-center gap-3">
+    <div className="flex w-full max-w-[330px] flex-col items-center gap-2.5">
       <div className="flex w-full items-center justify-between">
-        <div className="flex gap-2 text-xs font-black">
-          <span className="rounded-xl bg-surface-2 px-3 py-1.5 text-accent">Score: {score}</span>
-          <span className="rounded-xl bg-surface-2 px-3 py-1.5 text-amber-300">Best: {best}</span>
+        <div className="flex gap-1.5 text-xs font-black">
+          <span className="rounded-xl bg-surface-2 px-2.5 py-1 text-accent">Score: {score}</span>
+          <span className="rounded-xl bg-surface-2 px-2.5 py-1 text-amber-300">Best: {best}</span>
         </div>
         <div className="flex gap-1.5">
           <Button size="sm" variant="secondary" disabled={!prev} onClick={() => { if (prev) { setGrid(prev.grid); setScore(prev.score); setPrev(null); setOver(false); } }}>
@@ -2136,7 +2687,20 @@ export function Game2048({ onScoreUpdate, onGameEnd }: ArcadeGameProps) {
       </div>
 
       <div
-        className="grid aspect-square w-full max-w-[min(90vw,340px,54vh)] grid-cols-4 gap-2 rounded-2xl border border-line bg-[#090B12] p-2.5"
+        onPointerDown={(e) => {
+          swipe2048Ref.current = { x: e.clientX, y: e.clientY };
+        }}
+        onPointerUp={(e) => {
+          const s = swipe2048Ref.current;
+          swipe2048Ref.current = null;
+          if (!s) return;
+          const dx = e.clientX - s.x;
+          const dy = e.clientY - s.y;
+          if (Math.hypot(dx, dy) < 22) return;
+          if (Math.abs(dx) > Math.abs(dy)) move(dx > 0 ? 'right' : 'left');
+          else move(dy > 0 ? 'down' : 'up');
+        }}
+        className="grid aspect-square w-full max-w-[min(86vw,300px,42vh)] touch-none select-none grid-cols-4 gap-1.5 rounded-2xl border border-line bg-[#090B12] p-2"
         style={{ gridTemplateRows: 'repeat(4, minmax(0, 1fr))' }}
       >
         {grid.map((v, i) => (
@@ -2144,7 +2708,7 @@ export function Game2048({ onScoreUpdate, onGameEnd }: ArcadeGameProps) {
             key={i}
             className={cn(
               'flex aspect-square h-full w-full items-center justify-center overflow-hidden rounded-xl font-black leading-none transition-all duration-150',
-              v >= 1024 ? 'text-xl' : v >= 128 ? 'text-2xl' : 'text-3xl',
+              v >= 1024 ? 'text-lg' : v >= 128 ? 'text-xl' : 'text-2xl',
               TILE_BG[v] ?? 'bg-amber-400 text-black',
             )}
           >
@@ -2174,34 +2738,53 @@ export function PongGame({
   playerNames,
   isHost: roomHost,
   started,
+  level = 2,
+  roomActionSignal,
+  onEmitAction,
   onSyncState,
   onScoreUpdate,
   onGameEnd,
 }: ArcadeGameProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const sliderRef = useRef<HTMLDivElement | null>(null);
+  const thumbRef = useRef<HTMLDivElement | null>(null);
+  const keysRef = useRef({ left: false, right: false });
+  const targetScore = level === 1 ? 5 : level <= 3 ? 7 : level === 4 ? 9 : 11;
   const [scores, setScores] = useState({ p: 0, b: 0 });
   const [running, setRunning] = useState(false);
   const endedRef = useRef(false);
   const hostHydratedRef = useRef(false);
 
   const isHost = !multiplayer || roomHost;
+  const baseVy = 4.2 + level * 0.7;
   const st = useRef({
-    bx: 200, by: 220, vx: 4.2, vy: 5.0,
+    bx: 200, by: 220, vx: 3.6, vy: baseVy,
     px: 200, botX: 200, pScore: 0, bScore: 0,
     running: false,
+    lastFrame: 0,
     lastSync: 0,
     trail: [] as Array<{ x: number; y: number }>,
     sparks: [] as Array<{ x: number; y: number; vx: number; vy: number; life: number; color: string }>,
   });
+
+  // Handle Guest paddle action messages reliably on Host without roomState collision!
+  useEffect(() => {
+    if (!multiplayer || !isHost || !roomActionSignal) return;
+    if (roomActionSignal.action?.type === 'pong:paddle' && typeof roomActionSignal.action.x === 'number') {
+      const gx = Math.max(54, Math.min(346, roomActionSignal.action.x));
+      st.current.botX = 400 - gx;
+    }
+  }, [isHost, multiplayer, roomActionSignal]);
 
   useEffect(() => {
     if (!multiplayer || isHost) return;
     if (roomState.running === true) endedRef.current = false;
     const s0 = typeof roomState.s0 === 'number' ? roomState.s0 : 0;
     const s1 = typeof roomState.s1 === 'number' ? roomState.s1 : 0;
-    if (roomState.running !== false || (s0 < 7 && s1 < 7) || endedRef.current) return;
+    const goal = typeof roomState.goal === 'number' ? roomState.goal : targetScore;
+    if (roomState.running !== false || (s0 < goal && s1 < goal) || endedRef.current) return;
     endedRef.current = true;
-    const won = s1 >= 7;
+    const won = s1 >= goal;
     const finalScore = s1 * 60 + (won ? 180 : 0);
     onScoreUpdate(finalScore);
     onGameEnd(
@@ -2209,7 +2792,7 @@ export function PongGame({
       won,
       won ? `Ping Pong Victory ${s1}-${s0}!` : `Opponent Won ${s0}-${s1}`,
     );
-  }, [isHost, multiplayer, onGameEnd, onScoreUpdate, roomState]);
+  }, [isHost, multiplayer, onGameEnd, onScoreUpdate, roomState, targetScore]);
 
   useEffect(() => {
     if (!multiplayer) return;
@@ -2250,13 +2833,13 @@ export function PongGame({
     }
   }, [isHost, multiplayer, roomState]);
 
-  const serve = (dirY: number) => {
+  const serve = useCallback((dirY: number) => {
     const s = st.current;
     s.bx = 200; s.by = 220;
-    s.vx = (Math.random() < 0.5 ? -1 : 1) * (3.2 + Math.random() * 1.8);
-    s.vy = dirY * 5.0;
+    s.vx = (Math.random() < 0.5 ? -1 : 1) * (3.0 + Math.random() * 1.6);
+    s.vy = dirY * baseVy;
     s.trail = [];
-  };
+  }, [baseVy]);
 
   const start = () => {
     if (!started || (multiplayer && !isHost)) return;
@@ -2265,12 +2848,13 @@ export function PongGame({
     const s = st.current;
     s.pScore = 0; s.bScore = 0; s.px = 200; s.botX = 200; s.sparks = [];
     serve(1);
+    s.lastFrame = performance.now();
     s.running = true;
     setScores({ p: 0, b: 0 });
     setRunning(true);
     if (multiplayer) {
       onSyncState({
-        state: { bx: s.bx, by: s.by, p0x: s.px, p1x: 400 - s.botX, s0: 0, s1: 0, running: true },
+        state: { bx: s.bx, by: s.by, p0x: s.px, p1x: 400 - s.botX, s0: 0, s1: 0, goal: targetScore, running: true },
         turnSeat: 0,
         status: 'PLAYING',
         winnerText: null,
@@ -2293,6 +2877,21 @@ export function PongGame({
     };
     const tick = (now: number) => {
       const s = st.current;
+      if (keysRef.current.left || keysRef.current.right) {
+        const delta = (keysRef.current.right ? 1 : 0) - (keysRef.current.left ? 1 : 0);
+        if (delta !== 0 && started) {
+          const nextPx = Math.max(54, Math.min(346, s.px + delta * 7.5));
+          s.px = nextPx;
+          if (thumbRef.current) {
+            const pct = ((nextPx - 54) / 292) * 100;
+            thumbRef.current.style.left = `calc(${pct.toFixed(1)}% - 26px)`;
+          }
+          if (multiplayer && !isHost && now - s.lastSync > 35) {
+            s.lastSync = now;
+            onEmitAction?.({ type: 'pong:paddle', x: nextPx });
+          }
+        }
+      }
       const canvas = canvasRef.current;
       if (canvas) {
         const ctx = canvas.getContext('2d');
@@ -2300,67 +2899,120 @@ export function PongGame({
           const W = canvas.width;
           const H = canvas.height;
           if (s.running && (!multiplayer || isHost)) {
-            s.bx += s.vx;
-            s.by += s.vy;
+            const rawDt = s.lastFrame ? (now - s.lastFrame) / 16.667 : 1;
+            s.lastFrame = now;
+            const dt = Math.max(0.5, Math.min(2.0, rawDt));
+            const substeps = 3;
+            const subDt = dt / substeps;
+            const botSpeed = 3.0 + level * 1.15;
+
+            for (let step = 0; step < substeps && s.running; step++) {
+              const prevX = s.bx;
+              const prevY = s.by;
+              s.bx += s.vx * subDt;
+              s.by += s.vy * subDt;
+
+              if (s.bx <= 9 || s.bx >= W - 9) {
+                s.vx = -s.vx;
+                s.bx = Math.max(9, Math.min(W - 9, s.bx));
+                gameAudio.playBounce(0.85);
+                spawnSparks(s.bx, s.by, '#ffffff');
+              }
+
+              if (!multiplayer) {
+                const aiDiff = s.bx - s.botX;
+                s.botX = Math.max(54, Math.min(W - 54, s.botX + Math.max(-botSpeed * subDt, Math.min(botSpeed * subDt, aiDiff * 0.16))));
+              }
+
+              // Swept continuous paddle intersection (Zero tunneling even at master speed!)
+              const botFaceY = H - 32 - 8.5; // 408 - radius
+              const topFaceY = 32 + 8.5;
+              if (s.vy > 0 && prevY <= botFaceY && s.by >= botFaceY - 2 && s.by <= H - 14) {
+                const t = (botFaceY - prevY) / Math.max(0.001, s.by - prevY);
+                const hitX = prevX + (s.bx - prevX) * Math.max(0, Math.min(1, t));
+                if (Math.abs(hitX - s.px) <= 62) {
+                  const offset = (hitX - s.px) / 56;
+                  s.by = botFaceY - 1;
+                  s.vy = -Math.min(11.8, Math.abs(s.vy) * 1.05);
+                  s.vx = Math.max(-8.8, Math.min(8.8, offset * 8.0));
+                  gameAudio.playBounce(1.15);
+                  spawnSparks(hitX, H - 32, '#FE2C55');
+                }
+              }
+              if (s.vy < 0 && prevY >= topFaceY && s.by <= topFaceY + 2 && s.by >= 14) {
+                const t = (prevY - topFaceY) / Math.max(0.001, prevY - s.by);
+                const hitX = prevX + (s.bx - prevX) * Math.max(0, Math.min(1, t));
+                if (Math.abs(hitX - s.botX) <= 62) {
+                  const offset = (hitX - s.botX) / 56;
+                  s.by = topFaceY + 1;
+                  s.vy = Math.min(11.8, Math.abs(s.vy) * 1.045);
+                  s.vx = Math.max(-8.8, Math.min(8.8, offset * 7.6));
+                  gameAudio.playBounce(1.0);
+                  spawnSparks(hitX, 32, '#25F4EE');
+                }
+              }
+
+              // Lv.4+ Cyber Bumper Pegs in mid-arena
+              if (level >= 4) {
+                for (const pegX of [W * 0.28, W * 0.72]) {
+                  const dx = s.bx - pegX;
+                  const dy = s.by - H / 2;
+                  const dist = Math.hypot(dx, dy);
+                  if (dist < 18 && dist > 0.1) {
+                    const nx = dx / dist;
+                    const ny = dy / dist;
+                    const dot = s.vx * nx + s.vy * ny;
+                    if (dot < 0) {
+                      s.vx -= 2 * dot * nx;
+                      s.vy -= 2 * dot * ny;
+                      s.bx = pegX + nx * 19;
+                      s.by = H / 2 + ny * 19;
+                      gameAudio.playBounce(1.3);
+                      spawnSparks(pegX, H / 2, '#FBBF24');
+                    }
+                  }
+                }
+              }
+
+              if (s.by < 0) {
+                s.pScore += 1;
+                gameAudio.playPoint();
+                setScores({ p: s.pScore, b: s.bScore });
+                onScoreUpdate(s.pScore * 60);
+                if (s.pScore >= targetScore) {
+                  s.running = false;
+                  setRunning(false);
+                  endedRef.current = true;
+                  onGameEnd(s.pScore * 60 + 180, true, `Ping Pong Lv.${level} Victory ${s.pScore}-${s.bScore}!`);
+                } else serve(1);
+                break;
+              } else if (s.by > H) {
+                s.bScore += 1;
+                gameAudio.playCrash();
+                setScores({ p: s.pScore, b: s.bScore });
+                if (s.bScore >= targetScore) {
+                  s.running = false;
+                  setRunning(false);
+                  endedRef.current = true;
+                  onGameEnd(s.pScore * 60, false, `${multiplayer ? 'Opponent' : 'Bot'} Won ${s.bScore}-${s.pScore}`);
+                } else serve(-1);
+                break;
+              }
+            }
+
             s.trail.push({ x: s.bx, y: s.by });
             if (s.trail.length > 10) s.trail.shift();
 
-            if (s.bx <= 10 || s.bx >= W - 10) {
-              s.vx = -s.vx;
-              s.bx = Math.max(10, Math.min(W - 10, s.bx));
-              spawnSparks(s.bx, s.by, '#ffffff');
-            }
-
-            // AI paddle only in solo mode; in multiplayer, botX is driven by remote player!
-            if (!multiplayer) {
-              const aiDiff = s.bx - s.botX;
-              s.botX = Math.max(54, Math.min(W - 54, s.botX + Math.max(-4.6, Math.min(4.6, aiDiff * 0.14))));
-            }
-
-            // Bottom player paddle hit with spin physics
-            if (s.by >= H - 34 && s.by <= H - 16 && s.vy > 0 && Math.abs(s.bx - s.px) <= 58) {
-              const offset = (s.bx - s.px) / 58;
-              s.vy = -Math.min(10.5, Math.abs(s.vy) * 1.055);
-              s.vx = Math.max(-8.5, Math.min(8.5, offset * 7.8));
-              spawnSparks(s.bx, H - 30, '#FE2C55');
-            }
-            // Top paddle hit
-            if (s.by <= 34 && s.by >= 16 && s.vy < 0 && Math.abs(s.bx - s.botX) <= 58) {
-              const offset = (s.bx - s.botX) / 58;
-              s.vy = Math.min(10.5, Math.abs(s.vy) * 1.045);
-              s.vx = Math.max(-8.5, Math.min(8.5, offset * 7.2));
-              spawnSparks(s.bx, 30, '#25F4EE');
-            }
-
-            if (s.by < 0) {
-              s.pScore += 1;
-              setScores({ p: s.pScore, b: s.bScore });
-              onScoreUpdate(s.pScore * 60);
-              if (s.pScore >= 7) {
-                s.running = false;
-                setRunning(false);
-                endedRef.current = true;
-                onGameEnd(s.pScore * 60 + 180, true, `Ping Pong Victory ${s.pScore}-${s.bScore}!`);
-              } else serve(1);
-            } else if (s.by > H) {
-              s.bScore += 1;
-              setScores({ p: s.pScore, b: s.bScore });
-              if (s.bScore >= 7) {
-                s.running = false;
-                setRunning(false);
-                endedRef.current = true;
-                onGameEnd(s.pScore * 60, false, `${multiplayer ? 'Opponent' : 'Bot'} Won ${s.bScore}-${s.pScore}`);
-              } else serve(-1);
-            }
-
-            if (multiplayer && now - s.lastSync > 55) {
+            if (multiplayer && now - s.lastSync > 50) {
               s.lastSync = now;
               onSyncState({
-                state: { bx: s.bx, by: s.by, p0x: s.px, p1x: 400 - s.botX, s0: s.pScore, s1: s.bScore, running: s.running },
+                state: { bx: s.bx, by: s.by, p0x: s.px, p1x: 400 - s.botX, s0: s.pScore, s1: s.bScore, goal: targetScore, running: s.running },
                 status: s.running ? 'PLAYING' : 'FINISHED',
-                winnerText: s.running ? null : s.pScore >= 7 ? `You Won ${s.pScore}-${s.bScore}` : `Opponent Won ${s.bScore}-${s.pScore}`,
+                winnerText: s.running ? null : s.pScore >= targetScore ? `You Won ${s.pScore}-${s.bScore}` : `Opponent Won ${s.bScore}-${s.pScore}`,
               });
             }
+          } else {
+            s.lastFrame = now;
           }
 
           ctx.fillStyle = '#070914';
@@ -2369,6 +3021,16 @@ export function PongGame({
           ctx.strokeStyle = 'rgba(255,255,255,0.14)';
           ctx.beginPath(); ctx.moveTo(0, H / 2); ctx.lineTo(W, H / 2); ctx.stroke();
           ctx.setLineDash([]);
+
+          if (level >= 4) {
+            for (const pegX of [W * 0.28, W * 0.72]) {
+              ctx.fillStyle = '#FBBF24';
+              ctx.beginPath(); ctx.arc(pegX, H / 2, 9.5, 0, Math.PI * 2); ctx.fill();
+              ctx.strokeStyle = '#FFFFFF';
+              ctx.lineWidth = 2;
+              ctx.stroke();
+            }
+          }
 
           // Motion trail
           s.trail.forEach((p, idx) => {
@@ -2391,9 +3053,9 @@ export function PongGame({
 
           // Paddles
           ctx.fillStyle = '#25F4EE';
-          ctx.beginPath(); ctx.roundRect(s.botX - 52, 20, 104, 12, 6); ctx.fill();
+          ctx.beginPath(); ctx.roundRect(s.botX - 54, 20, 108, 12, 6); ctx.fill();
           ctx.fillStyle = '#FE2C55';
-          ctx.beginPath(); ctx.roundRect(s.px - 52, H - 32, 104, 12, 6); ctx.fill();
+          ctx.beginPath(); ctx.roundRect(s.px - 54, H - 32, 108, 12, 6); ctx.fill();
 
           // Glowing ball
           ctx.save();
@@ -2408,52 +3070,116 @@ export function PongGame({
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [isHost, multiplayer, onGameEnd, onScoreUpdate, onSyncState]);
+  }, [isHost, level, multiplayer, onEmitAction, onGameEnd, onScoreUpdate, onSyncState, serve, started, targetScore]);
 
-  const movePaddle = (clientX: number) => {
-    if (!started) return;
-    const rect = canvasRef.current?.getBoundingClientRect();
-    if (!rect) return;
+  useEffect(() => {
+    const down = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
+        e.preventDefault();
+        keysRef.current.left = true;
+      }
+      if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
+        e.preventDefault();
+        keysRef.current.right = true;
+      }
+    };
+    const up = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keysRef.current.left = false;
+      if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keysRef.current.right = false;
+    };
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    return () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+    };
+  }, []);
+
+  const applyPaddleClientX = (clientX: number, rect?: DOMRect) => {
+    if (!started || !rect || rect.width <= 0) return;
     const x = Math.max(54, Math.min(346, ((clientX - rect.left) / rect.width) * 400));
     st.current.px = x;
+    if (thumbRef.current) {
+      const pct = ((x - 54) / 292) * 100;
+      thumbRef.current.style.left = `calc(${pct.toFixed(1)}% - 26px)`;
+    }
     if (multiplayer && !isHost) {
       const now = performance.now();
-      if (now - st.current.lastSync > 45) {
+      if (now - st.current.lastSync > 35) {
         st.current.lastSync = now;
-        onSyncState({ state: { ...roomState, p1x: x } });
+        onEmitAction?.({ type: 'pong:paddle', x });
       }
     }
   };
 
   return (
-    <div className="flex w-full max-w-[460px] flex-col items-center gap-3">
-      <div className="flex w-full justify-between rounded-2xl border border-line bg-surface-2/80 px-4 py-2 text-sm font-black">
+    <div className="flex w-full max-w-[360px] flex-col items-center gap-2">
+      <div className="flex w-full justify-between rounded-2xl border border-line bg-surface-2/80 px-3.5 py-1.5 text-xs font-black sm:text-sm">
         <span className="text-primary">YOU: {scores.p}</span>
-        <span className="text-xs text-muted">First to 7</span>
+        <span className="text-[11px] text-muted">Lv.{level} · First to {targetScore}</span>
         <span className="text-accent">{multiplayer ? (playerNames[isHost ? 1 : 0] || 'OPPONENT') : 'BOT'}: {scores.b}</span>
       </div>
 
-      <div className="relative w-full overflow-hidden rounded-2xl border-2 border-line shadow-2xl">
+      <div className="relative aspect-[10/11] w-full max-w-[min(88vw,340px,44vh)] overflow-hidden rounded-2xl border-2 border-line shadow-2xl touch-none">
         <canvas
           ref={canvasRef}
           width={400}
           height={440}
-          onMouseMove={(e) => movePaddle(e.clientX)}
-          onTouchMove={(e) => { if (e.touches[0]) movePaddle(e.touches[0].clientX); }}
-          className="h-auto w-full touch-none cursor-ew-resize"
+          onPointerDown={(e) => {
+            e.currentTarget.setPointerCapture(e.pointerId);
+            applyPaddleClientX(e.clientX, canvasRef.current?.getBoundingClientRect());
+          }}
+          onPointerMove={(e) => applyPaddleClientX(e.clientX, canvasRef.current?.getBoundingClientRect())}
+          onTouchStart={(e) => {
+            if (e.touches[0]) applyPaddleClientX(e.touches[0].clientX, canvasRef.current?.getBoundingClientRect());
+          }}
+          onTouchMove={(e) => {
+            if (e.touches[0]) applyPaddleClientX(e.touches[0].clientX, canvasRef.current?.getBoundingClientRect());
+          }}
+          className="h-full w-full touch-none cursor-ew-resize select-none"
         />
         {!running && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/65">
-            <p className="text-lg font-black text-white">
-              {scores.p >= 7 ? '🏆 You Smashed It!' : scores.b >= 7 ? `${multiplayer ? 'Opponent' : 'Bot'} Won — Rematch!` : 'Move mouse or drag to smash!'}
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 bg-black/65">
+            <p className="px-3 text-center text-base font-black text-white sm:text-lg">
+              {scores.p >= targetScore ? '🏆 You Smashed It!' : scores.b >= targetScore ? `${multiplayer ? 'Opponent' : 'Bot'} Won — Rematch!` : `Ping Pong Lv.${level} — Drag or ← / →`}
             </p>
             {multiplayer && !isHost ? (
               <span className="rounded-full bg-white/10 px-4 py-2 text-xs font-bold text-white/80">Waiting for Host to Serve...</span>
             ) : (
-              <Button variant="primary" className="rounded-full px-7 py-2.5 text-sm font-black" onClick={start}>Serve Ball</Button>
+              <Button variant="primary" className="rounded-full px-7 py-2 text-sm font-black" onClick={start}>Serve Ball</Button>
             )}
           </div>
         )}
+      </div>
+
+      {/* Dedicated Thumb Drag Slider Bar — Prevents Fingers Covering the Paddle on Mobile */}
+      <div
+        ref={sliderRef}
+        onPointerDown={(e) => {
+          e.currentTarget.setPointerCapture(e.pointerId);
+          applyPaddleClientX(e.clientX, sliderRef.current?.getBoundingClientRect());
+        }}
+        onPointerMove={(e) => {
+          if (e.buttons > 0 || e.pointerType === 'touch') {
+            applyPaddleClientX(e.clientX, sliderRef.current?.getBoundingClientRect());
+          }
+        }}
+        onTouchStart={(e) => {
+          if (e.touches[0]) applyPaddleClientX(e.touches[0].clientX, sliderRef.current?.getBoundingClientRect());
+        }}
+        onTouchMove={(e) => {
+          if (e.touches[0]) applyPaddleClientX(e.touches[0].clientX, sliderRef.current?.getBoundingClientRect());
+        }}
+        className="relative flex h-9 w-full max-w-[min(88vw,340px)] touch-none cursor-ew-resize select-none items-center justify-center rounded-full border border-accent/40 bg-[#0B0D18] shadow-inner"
+      >
+        <span className="pointer-events-none text-[10px] font-black uppercase tracking-widest text-white/35">
+          ◄ Drag Paddle ►
+        </span>
+        <div
+          ref={thumbRef}
+          style={{ left: 'calc(50% - 26px)' }}
+          className="pointer-events-none absolute top-1 h-[26px] w-[52px] rounded-full bg-gradient-to-r from-accent to-sky-400 shadow-[0_0_16px_rgba(37,244,238,0.65)] ring-1 ring-white/40"
+        />
       </div>
     </div>
   );
@@ -2463,11 +3189,14 @@ export function PongGame({
  * 8. MEMORY MATCH (4x4 & 4x5 + COMBO STREAK + TIMER + STAR RATING)
  * ========================================================================== */
 
-const MEMORY_SYMBOLS = ['🎬', '🎧', '🎮', '🚀', '🔥', '💎', '⚡', '👑', '🐉', '🎸'];
+const MEMORY_SYMBOLS = ['🎬', '🎧', '🎮', '🚀', '🔥', '💎', '⚡', '👑', '🐉', '🎸', '🏆', '🌟'];
 
-export function MemoryMatchGame({ onScoreUpdate, onGameEnd }: ArcadeGameProps) {
-  const [pairsCount, setPairsCount] = useState<8 | 10>(8);
-  const [deck, setDeck] = useState<string[]>(() => [...MEMORY_SYMBOLS.slice(0, 8), ...MEMORY_SYMBOLS.slice(0, 8)].sort(() => Math.random() - 0.5));
+export function MemoryMatchGame({ onScoreUpdate, onGameEnd, level = 2 }: ArcadeGameProps) {
+  const defaultPairs: 6 | 8 | 10 | 12 = level === 1 ? 6 : level === 2 ? 8 : level <= 3 ? 10 : 12;
+  const [pairsCount, setPairsCount] = useState<6 | 8 | 10 | 12>(defaultPairs);
+  const [deck, setDeck] = useState<string[]>(() =>
+    [...MEMORY_SYMBOLS.slice(0, defaultPairs), ...MEMORY_SYMBOLS.slice(0, defaultPairs)].sort(() => Math.random() - 0.5),
+  );
   const [matched, setMatched] = useState<Set<number>>(new Set());
   const [flipped, setFlipped] = useState<number[]>([]);
   const [moves, setMoves] = useState(0);
@@ -2475,7 +3204,7 @@ export function MemoryMatchGame({ onScoreUpdate, onGameEnd }: ArcadeGameProps) {
   const [score, setScore] = useState(0);
   const [lock, setLock] = useState(false);
 
-  const reset = (pc: 8 | 10 = pairsCount) => {
+  const reset = (pc: 6 | 8 | 10 | 12 = pairsCount) => {
     setPairsCount(pc);
     setDeck([...MEMORY_SYMBOLS.slice(0, pc), ...MEMORY_SYMBOLS.slice(0, pc)].sort(() => Math.random() - 0.5));
     setMatched(new Set());
@@ -2490,12 +3219,16 @@ export function MemoryMatchGame({ onScoreUpdate, onGameEnd }: ArcadeGameProps) {
     if (lock || matched.has(idx) || flipped.includes(idx)) return;
     const nextFlip = [...flipped, idx];
     setFlipped(nextFlip);
-    if (nextFlip.length < 2) return;
+    if (nextFlip.length < 2) {
+      gameAudio.playMove();
+      return;
+    }
 
     const nextMoves = moves + 1;
     setMoves(nextMoves);
     const [a, b] = nextFlip;
     if (deck[a!] === deck[b!]) {
+      gameAudio.playCapture();
       const nc = combo + 1;
       const nextScore = score + 60 * nc;
       const nm = new Set(matched);
@@ -2517,22 +3250,33 @@ export function MemoryMatchGame({ onScoreUpdate, onGameEnd }: ArcadeGameProps) {
       window.setTimeout(() => {
         setFlipped([]);
         setLock(false);
-      }, 620);
+      }, level >= 5 ? 360 : 620);
     }
   };
 
   return (
-    <div className="flex w-full max-w-[380px] flex-col items-center gap-3">
-      <div className="flex w-full items-center justify-between text-xs font-black">
+    <div className="flex w-full max-w-[420px] flex-col items-center gap-2.5">
+      <div className="flex w-full flex-wrap items-center justify-between gap-2 text-xs font-black">
         <span className="text-accent">Score: {score} · x{Math.max(1, combo)}</span>
         <span className="text-muted">Moves: {moves}</span>
         <div className="flex gap-1">
-          <button type="button" onClick={() => reset(8)} className={cn('rounded-full px-2.5 py-0.5', pairsCount === 8 ? 'bg-primary text-white' : 'bg-surface-2 text-muted')}>4×4</button>
-          <button type="button" onClick={() => reset(10)} className={cn('rounded-full px-2.5 py-0.5', pairsCount === 10 ? 'bg-primary text-white' : 'bg-surface-2 text-muted')}>4×5</button>
+          <button type="button" onClick={() => reset(6)} className={cn('rounded-full px-2 py-0.5', pairsCount === 6 ? 'bg-primary text-white' : 'bg-surface-2 text-muted')}>3×4</button>
+          <button type="button" onClick={() => reset(8)} className={cn('rounded-full px-2 py-0.5', pairsCount === 8 ? 'bg-primary text-white' : 'bg-surface-2 text-muted')}>4×4</button>
+          <button type="button" onClick={() => reset(10)} className={cn('rounded-full px-2 py-0.5', pairsCount === 10 ? 'bg-primary text-white' : 'bg-surface-2 text-muted')}>4×5</button>
+          <button type="button" onClick={() => reset(12)} className={cn('rounded-full px-2 py-0.5', pairsCount === 12 ? 'bg-primary text-white' : 'bg-surface-2 text-muted')}>4×6</button>
         </div>
       </div>
 
-      <div className="grid w-full grid-cols-4 gap-2">
+      <div
+        className={cn(
+          'grid w-full',
+          pairsCount === 12
+            ? 'max-w-[min(94vw,400px,54vh)] grid-cols-6 gap-1.5'
+            : pairsCount === 10
+              ? 'max-w-[min(92vw,360px,50vh)] grid-cols-5 gap-1.5'
+              : 'max-w-[min(86vw,320px,46vh)] grid-cols-4 gap-2',
+        )}
+      >
         {deck.map((sym, i) => {
           const open = matched.has(i) || flipped.includes(i);
           return (
@@ -2541,7 +3285,8 @@ export function MemoryMatchGame({ onScoreUpdate, onGameEnd }: ArcadeGameProps) {
               type="button"
               onClick={() => tap(i)}
               className={cn(
-                'flex aspect-square items-center justify-center rounded-2xl border text-3xl transition-all duration-200',
+                'flex aspect-square items-center justify-center rounded-xl border transition-all duration-200',
+                pairsCount >= 10 ? 'text-xl sm:text-2xl' : 'text-2xl sm:text-3xl',
                 matched.has(i)
                   ? 'border-emerald-400 bg-emerald-500/20 scale-95'
                   : open
@@ -2549,7 +3294,7 @@ export function MemoryMatchGame({ onScoreUpdate, onGameEnd }: ArcadeGameProps) {
                     : 'border-line bg-surface-2 hover:border-white/30',
               )}
             >
-              {open ? sym : <span className="text-lg text-white/25">✦</span>}
+              {open ? sym : <span className="text-base text-white/25">✦</span>}
             </button>
           );
         })}
@@ -2566,19 +3311,22 @@ export function MemoryMatchGame({ onScoreUpdate, onGameEnd }: ArcadeGameProps) {
  * 9. MINI CAR RACING — 60FPS SMOOTH DRIFT + SAFE SPAWNER + SHIELD + NITRO
  * ========================================================================== */
 
-export function CarRacingGame({ onScoreUpdate, onGameEnd }: ArcadeGameProps) {
+export function CarRacingGame({ onScoreUpdate, onGameEnd, level = 2 }: ArcadeGameProps) {
+  const goalDist = level === 1 ? 150 : level === 2 ? 250 : level === 3 ? 400 : level === 4 ? 600 : 900;
+  const baseSpeed = 3.9 + level * 0.85;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [dist, setDist] = useState(0);
-  const [speedKmh, setSpeedKmh] = useState(140);
+  const [speedKmh, setSpeedKmh] = useState(Math.round(baseSpeed * 34));
   const [hasShield, setHasShield] = useState(false);
-  const [phase, setPhase] = useState<'idle' | 'playing' | 'crashed'>('idle');
+  const [phase, setPhase] = useState<'idle' | 'playing' | 'crashed' | 'won'>('idle');
+  const carSwipeRef = useRef<{ x: number; moved: boolean } | null>(null);
 
   const st = useRef({
     targetLane: 1,
     carX: 1, // smoothly interpolated 0..2
     tilt: 0,
     score: 0,
-    speed: 4.5,
+    speed: baseSpeed,
     nitro: false,
     shield: false,
     roadOffset: 0,
@@ -2589,10 +3337,10 @@ export function CarRacingGame({ onScoreUpdate, onGameEnd }: ArcadeGameProps) {
 
   const start = useCallback(() => {
     const s = st.current;
-    s.targetLane = 1; s.carX = 1; s.tilt = 0; s.score = 0; s.speed = 4.6;
+    s.targetLane = 1; s.carX = 1; s.tilt = 0; s.score = 0; s.speed = baseSpeed;
     s.nitro = false; s.shield = false; s.items = []; s.tick = 0; s.running = true;
-    setDist(0); setHasShield(false); setSpeedKmh(140); setPhase('playing');
-  }, []);
+    setDist(0); setHasShield(false); setSpeedKmh(Math.round(baseSpeed * 34)); setPhase('playing');
+  }, [baseSpeed]);
 
   const shiftLane = useCallback((delta: number) => {
     st.current.targetLane = Math.max(0, Math.min(2, st.current.targetLane + delta));
@@ -2631,7 +3379,7 @@ export function CarRacingGame({ onScoreUpdate, onGameEnd }: ArcadeGameProps) {
             s.tick += 1;
             const eff = s.speed * (s.nitro ? 1.55 : 1);
             s.roadOffset = (s.roadOffset + eff * 2.2) % 44;
-            s.speed = Math.min(11, 4.6 + s.score * 0.0028);
+            s.speed = Math.min(12.5, baseSpeed + s.score * 0.0028);
 
             // Smooth horizontal drift physics + steering tilt!
             const dx = s.targetLane - s.carX;
@@ -2643,6 +3391,12 @@ export function CarRacingGame({ onScoreUpdate, onGameEnd }: ArcadeGameProps) {
               setDist(s.score);
               setSpeedKmh(Math.round(eff * 34));
               if (s.tick % 24 === 0) onScoreUpdate(s.score);
+              if (s.score >= goalDist) {
+                s.running = false;
+                setPhase('won');
+                onScoreUpdate(s.score);
+                onGameEnd(s.score, true, `Mini Car Racing Lv.${level}: Finished ${goalDist}m Goal!`);
+              }
             }
 
             // Guaranteed passable traffic spawner (never blocks all 3 lanes!)
@@ -2677,21 +3431,25 @@ export function CarRacingGame({ onScoreUpdate, onGameEnd }: ArcadeGameProps) {
               if (distX < 34 && distY < (it.kind === 'truck' ? 54 : 44)) {
                 if (it.kind === 'coin') {
                   s.score += 30;
+                  gameAudio.playPoint();
                   setDist(s.score);
                   onScoreUpdate(s.score);
                   s.items.splice(i, 1);
                 } else if (it.kind === 'shield') {
                   s.shield = true;
+                  gameAudio.playBonus();
                   setHasShield(true);
                   s.items.splice(i, 1);
                 } else if (s.shield) {
                   s.shield = false;
+                  gameAudio.playBounce(0.75);
                   setHasShield(false);
                   s.items.splice(i, 1);
                 } else {
                   s.running = false;
+                  gameAudio.playCrash();
                   setPhase('crashed');
-                  onGameEnd(s.score, s.score >= 250, `Mini Car Racing: ${s.score}m`);
+                  onGameEnd(s.score, s.score >= goalDist, `Mini Car Racing Lv.${level}: ${s.score}m (Goal ${goalDist}m)`);
                   break;
                 }
               } else if (it.y > H + 80) {
@@ -2777,35 +3535,64 @@ export function CarRacingGame({ onScoreUpdate, onGameEnd }: ArcadeGameProps) {
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [onGameEnd, onScoreUpdate]);
+  }, [baseSpeed, goalDist, level, onGameEnd, onScoreUpdate]);
 
   return (
-    <div className="flex w-full max-w-[400px] flex-col items-center gap-3">
-      <div className="flex w-full items-center justify-between rounded-2xl border border-line bg-surface-2/80 px-4 py-2 text-xs font-black">
-        <span className="text-accent">{dist}m</span>
+    <div className="flex w-full max-w-[360px] flex-col items-center gap-2">
+      <div className="flex w-full items-center justify-between rounded-2xl border border-line bg-surface-2/80 px-3.5 py-1.5 text-xs font-black">
+        <span className="text-accent">{dist}m / {goalDist}m</span>
         {hasShield && <span className="rounded-full bg-sky-500/20 px-2 py-0.5 text-sky-300">🛡 SHIELD ON</span>}
         <span className="text-amber-300">{speedKmh} km/h</span>
       </div>
 
-      <div className="relative w-full max-w-[380px] overflow-hidden rounded-2xl border-2 border-line shadow-2xl">
-        <canvas ref={canvasRef} width={360} height={480} className="block h-auto w-full" />
+      <div
+        onPointerDown={(e) => {
+          carSwipeRef.current = { x: e.clientX, moved: false };
+        }}
+        onPointerMove={(e) => {
+          const sw = carSwipeRef.current;
+          if (!sw) return;
+          const dx = e.clientX - sw.x;
+          if (Math.abs(dx) >= 22) {
+            shiftLane(dx > 0 ? 1 : -1);
+            carSwipeRef.current = { x: e.clientX, moved: true };
+          }
+        }}
+        onPointerUp={(e) => {
+          const sw = carSwipeRef.current;
+          carSwipeRef.current = null;
+          if (sw && !sw.moved && st.current.running) {
+            const rect = e.currentTarget.getBoundingClientRect();
+            const rel = (e.clientX - rect.left) / Math.max(1, rect.width);
+            shiftLane(rel < 0.5 ? -1 : 1);
+          }
+        }}
+        className="relative aspect-[3/4] h-[min(44vh,340px)] max-w-full overflow-hidden rounded-2xl border-2 border-line shadow-2xl touch-none select-none"
+      >
+        <canvas ref={canvasRef} width={360} height={480} className="block h-full w-full" />
         {phase !== 'playing' && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/65">
-            <p className="text-xl font-black text-white">{phase === 'crashed' ? `💥 Crashed at ${dist}m!` : 'Mini Car Racing'}</p>
-            <p className="text-xs text-white/75">← / → Steer · Hold Space/Nitro · Grab Shields!</p>
-            <Button variant="primary" className="rounded-full px-7 py-2.5 text-sm font-black" onClick={start}>
-              {phase === 'crashed' ? 'Race Again' : 'Start Race'}
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 bg-black/65 px-3 text-center">
+            <p className="text-lg font-black text-white sm:text-xl">
+              {phase === 'won'
+                ? `🏁 Finished ${goalDist}m!`
+                : phase === 'crashed'
+                  ? `💥 Crashed at ${dist}m!`
+                  : `Mini Car Racing · Lv.${level}`}
+            </p>
+            <p className="text-xs text-white/75">Tap / Swipe / ← → Steer · Nitro Boost · Reach {goalDist}m!</p>
+            <Button variant="primary" className="rounded-full px-7 py-2 text-sm font-black" onClick={start}>
+              {phase === 'crashed' || phase === 'won' ? 'Race Again' : 'Start Race'}
             </Button>
           </div>
         )}
       </div>
 
-      <div className="flex w-full max-w-[380px] items-center justify-center gap-3">
-        <Button size="md" variant="secondary" className="h-12 flex-1 text-base font-black" onClick={() => shiftLane(-1)}>◀ Left</Button>
+      <div className="flex w-full max-w-[340px] items-center justify-center gap-2">
+        <Button size="sm" variant="secondary" className="h-10 flex-1 text-sm font-black" onClick={() => shiftLane(-1)}>◀ Left</Button>
         <Button
-          size="md"
+          size="sm"
           variant="primary"
-          className="h-12 flex-1 text-base font-black"
+          className="h-10 flex-1 text-sm font-black"
           onMouseDown={() => { st.current.nitro = true; }}
           onMouseUp={() => { st.current.nitro = false; }}
           onMouseLeave={() => { st.current.nitro = false; }}
@@ -2814,7 +3601,7 @@ export function CarRacingGame({ onScoreUpdate, onGameEnd }: ArcadeGameProps) {
         >
           ⚡ NITRO
         </Button>
-        <Button size="md" variant="secondary" className="h-12 flex-1 text-base font-black" onClick={() => shiftLane(1)}>Right ▶</Button>
+        <Button size="sm" variant="secondary" className="h-10 flex-1 text-sm font-black" onClick={() => shiftLane(1)}>Right ▶</Button>
       </div>
     </div>
   );

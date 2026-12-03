@@ -2,6 +2,9 @@ package cc.xhare.xhare_mobile
 
 import android.app.Activity
 import android.app.ActivityManager
+import android.Manifest
+import android.app.NotificationManager
+import android.content.pm.PackageManager
 import android.content.Context
 import android.content.Intent
 import android.os.BatteryManager
@@ -11,13 +14,19 @@ import android.util.Base64
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import com.google.firebase.FirebaseApp
+import com.google.firebase.messaging.FirebaseMessaging
 
 class MainActivity : FlutterActivity() {
     private val channelName = "cc.xhare/native"
     private val reqPickAudio = 9412
+    private val reqPickSubtitle = 9414
     private var methodChannel: MethodChannel? = null
+    private var pushChannel: MethodChannel? = null
     private var pendingAuthLink: String? = null
     private var pendingAudioResult: MethodChannel.Result? = null
+    private var pendingSubtitleResult: MethodChannel.Result? = null
+    private var pendingPushPermission: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -25,8 +34,53 @@ class MainActivity : FlutterActivity() {
 
         val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
         methodChannel = channel
+        pushChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "cc.xhare/push")
+        XhareMessagingService.createChannel(this)
+        XhareMessagingService.onTokenChanged = { token ->
+            runOnUiThread { pushChannel?.invokeMethod("onPushToken", token) }
+        }
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
+                "getPushStatus" -> {
+                    val configured = FirebaseApp.getApps(this).isNotEmpty() || FirebaseApp.initializeApp(this) != null
+                    val enabled = getSystemService(NotificationManager::class.java).areNotificationsEnabled()
+                    result.success(mapOf("configured" to configured, "permissionGranted" to enabled))
+                }
+                "requestPushPermission" -> {
+                    if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                        pendingPushPermission?.success(false)
+                        pendingPushPermission = result
+                        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 9413)
+                    } else result.success(getSystemService(NotificationManager::class.java).areNotificationsEnabled())
+                }
+                "getPushToken" -> {
+                    if (FirebaseApp.getApps(this).isEmpty() && FirebaseApp.initializeApp(this) == null) {
+                        result.success(null)
+                    } else {
+                        FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
+                            if (task.isSuccessful) result.success(task.result)
+                            else result.error("PUSH_UNAVAILABLE", "Could not register this device for notifications.", null)
+                        }
+                    }
+                }
+                "setPushSignedIn" -> {
+                    getSharedPreferences("xhare_push", Context.MODE_PRIVATE).edit()
+                        .putBoolean("signed_in", call.argument<Boolean>("signedIn") == true).apply()
+                    if (call.argument<Boolean>("signedIn") != true) {
+                        getSystemService(NotificationManager::class.java).cancelAll()
+                        if (FirebaseApp.getApps(this).isNotEmpty()) {
+                            FirebaseMessaging.getInstance().deleteToken().addOnCompleteListener { result.success(null) }
+                        } else result.success(null)
+                    } else {
+                        result.success(null)
+                    }
+                }
+                "getInitialNotification" -> {
+                    val opened = intent.getBooleanExtra("xhare_notification", false) || intent.hasExtra("google.message_id")
+                    intent.removeExtra("xhare_notification")
+                    intent.removeExtra("google.message_id")
+                    result.success(opened)
+                }
                 "shareText" -> {
                     val title = call.argument<String>("title") ?: "XHARE"
                     val text = call.argument<String>("text") ?: ""
@@ -53,6 +107,24 @@ class MainActivity : FlutterActivity() {
                         startActivityForResult(intent, reqPickAudio)
                     } catch (e: Exception) {
                         pendingAudioResult = null
+                        result.success(null)
+                    }
+                }
+                "pickSubtitleFile" -> {
+                    try {
+                        pendingSubtitleResult?.success(null)
+                        pendingSubtitleResult = result
+                        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "*/*"
+                            putExtra(
+                                Intent.EXTRA_MIME_TYPES,
+                                arrayOf("application/x-subrip", "text/vtt", "text/plain", "text/*")
+                            )
+                        }
+                        startActivityForResult(intent, reqPickSubtitle)
+                    } catch (e: Exception) {
+                        pendingSubtitleResult = null
                         result.success(null)
                     }
                 }
@@ -111,6 +183,14 @@ class MainActivity : FlutterActivity() {
                     pendingAuthLink = null
                     result.success(link)
                 }
+                "parseP2pUrl" -> {
+                    // Direct ExoPlayer playback on Android avoids SwarmCloud native WebRTC JNI conflicts
+                    val streamUrl = call.argument<String>("url")?.trim().orEmpty()
+                    result.success(streamUrl)
+                }
+                "stopP2p" -> {
+                    result.success(true)
+                }
                 else -> result.notImplemented()
             }
         }
@@ -152,16 +232,79 @@ class MainActivity : FlutterActivity() {
             }
             return
         }
+        if (requestCode == reqPickSubtitle) {
+            val cb = pendingSubtitleResult
+            pendingSubtitleResult = null
+            if (resultCode != Activity.RESULT_OK || data?.data == null) {
+                cb?.success(null)
+                return
+            }
+            val uri = data.data!!
+            try {
+                var name = "subtitles.srt"
+                contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0 && cursor.moveToFirst()) {
+                        name = cursor.getString(idx) ?: name
+                    }
+                }
+                val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                if (bytes != null && bytes.size <= 3 * 1024 * 1024) {
+                    val content = when {
+                        bytes.size >= 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte() ->
+                            String(bytes, 2, bytes.size - 2, Charsets.UTF_16LE)
+                        bytes.size >= 2 && bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte() ->
+                            String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE)
+                        bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte() ->
+                            String(bytes, 3, bytes.size - 3, Charsets.UTF_8)
+                        else -> bytes.toString(Charsets.UTF_8)
+                    }
+                    cb?.success(
+                        mapOf(
+                            "filename" to name,
+                            "content" to content
+                        )
+                    )
+                } else {
+                    cb?.success(null)
+                }
+            } catch (e: Exception) {
+                cb?.success(null)
+            }
+            return
+        }
         super.onActivityResult(requestCode, resultCode, data)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (intent.getBooleanExtra("xhare_notification", false) || intent.hasExtra("google.message_id")) {
+            pushChannel?.invokeMethod("onNotificationOpen", null)
+            intent.removeExtra("xhare_notification")
+            intent.removeExtra("google.message_id")
+        }
         val link = captureAuthLink(intent)
         if (link != null) {
             methodChannel?.invokeMethod("onAuthCallback", link)
         }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 9413) {
+            pendingPushPermission?.success(grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED)
+            pendingPushPermission = null
+        }
+    }
+
+    override fun onDestroy() {
+        XhareMessagingService.onTokenChanged = null
+        pendingPushPermission?.success(false)
+        pendingPushPermission = null
+        pendingSubtitleResult?.success(null)
+        pendingSubtitleResult = null
+        super.onDestroy()
     }
 
     private fun captureAuthLink(intent: Intent?): String? {

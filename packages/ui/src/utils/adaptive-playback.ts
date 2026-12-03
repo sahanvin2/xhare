@@ -40,24 +40,43 @@ function currentHints(): ConnectionHints | undefined {
     (navigator as Navigator & { connection?: ConnectionHints }).connection;
 }
 
-export function adaptiveHlsConfig(): Record<string, unknown> {
+export interface AdaptiveHlsConfigOptions {
+  /** Allow up to 720p Auto with deeper ABR buffer for long-form & Watch videos. */
+  highBitrate?: boolean;
+}
+
+export function adaptiveHlsConfig(opts?: AdaptiveHlsConfigOptions): Record<string, unknown> {
   const target = connectionTarget(currentHints());
+  const high = Boolean(opts?.highBitrate);
   return {
-    enableWorker: true, startLevel: -1, testBandwidth: false,
-    abrEwmaDefaultEstimate: target === 240 ? 400_000 : target === 360 ? 850_000 : 1_800_000,
-    abrBandWidthFactor: 0.8, abrBandWidthUpFactor: 0.65,
-    maxStarvationDelay: 2, maxLoadingDelay: 2, maxBufferLength: 20, maxMaxBufferLength: 40,
-    backBufferLength: 15,
+    enableWorker: true,
+    startLevel: -1,
+    testBandwidth: false,
+    abrEwmaDefaultEstimate:
+      target === 240 ? (high ? 450_000 : 400_000) : target === 360 ? (high ? 1_000_000 : 850_000) : (high ? 2_600_000 : 1_800_000),
+    abrBandWidthFactor: 0.8,
+    abrBandWidthUpFactor: high ? 0.72 : 0.65,
+    maxStarvationDelay: 2,
+    maxLoadingDelay: 2,
+    maxBufferLength: high ? 24 : 20,
+    maxMaxBufferLength: high ? 48 : 40,
+    backBufferLength: high ? 20 : 15,
   };
 }
 
-/** Auto stays at SD or below; an explicit quality selection removes that cap. */
-export function attachAdaptiveHls(hls: AdaptiveHls, onLevels?: (levels: StreamLevel[]) => void): () => void {
+/** Auto caps at maxAutoResolution (720p on long/Watch, 480p on feed Shorts); explicit picks uncap. */
+export function attachAdaptiveHls(
+  hls: AdaptiveHls,
+  onLevels?: (levels: StreamLevel[]) => void,
+  maxAutoResolution = 480,
+): () => void {
   let recoveries = 0;
   const onManifest = () => {
     const levels = hls.levels || [];
-    hls.autoLevelCapping = levelAtOrBelow(levels, 480);
-    hls.startLevel = levelAtOrBelow(levels, connectionTarget(currentHints()));
+    const hintTarget = connectionTarget(currentHints());
+    const startTarget = hintTarget >= 480 ? maxAutoResolution : Math.min(hintTarget, maxAutoResolution);
+    hls.autoLevelCapping = levelAtOrBelow(levels, maxAutoResolution);
+    hls.startLevel = levelAtOrBelow(levels, startTarget);
     hls.nextAutoLevel = hls.startLevel;
     onLevels?.(levels);
   };

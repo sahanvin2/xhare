@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
+import '../core/config/app_config.dart';
 import '../core/network/api_client.dart';
 import '../models/xhare_models.dart';
 import 'xhare_audio_controller.dart';
@@ -12,6 +13,26 @@ class XhareRepository {
   static final XhareRepository instance = XhareRepository._();
   final ApiClient _api = ApiClient.instance;
 
+  /// Bumped whenever the video feeds should reload (e.g. after an upload).
+  final ValueNotifier<int> feedRefresh = ValueNotifier<int>(0);
+
+  /// Bumped after a public video upload completes so the shell routes to Videos.
+  final ValueNotifier<int> navigateToVideosTick = ValueNotifier<int>(0);
+
+  /// The most recently uploaded video, shown first in the Videos feed until the
+  /// server-ranked feed includes it.
+  XhareVideo? recentUpload;
+
+  void announceUploadedVideo(XhareVideo video, {bool openVideos = true}) {
+    recentUpload = video;
+    feedRefresh.value++;
+    if (openVideos) {
+      navigateToVideosTick.value++;
+    }
+  }
+
+  void requestFeedRefresh() => feedRefresh.value++;
+
   // ---------------------------------------------------------------------------
   // AUTH & ACCOUNT
   // ---------------------------------------------------------------------------
@@ -20,6 +41,14 @@ class XhareRepository {
     final res = await _api.post(
       '/auth/login',
       data: {'email': identifier.trim(), 'password': password},
+    );
+    return Map<String, dynamic>.from(res as Map);
+  }
+
+  Future<Map<String, dynamic>> loginWithGoogle(String idToken) async {
+    final res = await _api.post(
+      '/auth/oauth/google/token',
+      data: {'idToken': idToken},
     );
     return Map<String, dynamic>.from(res as Map);
   }
@@ -1060,9 +1089,25 @@ class XhareRepository {
     });
     final res = await _api.post('/media/upload', data: form);
     if (res is Map) {
-      return (res['url'] ?? res['key'] ?? '').toString();
+      final url = (res['url'] ?? res['cdnUrl'] ?? '').toString().trim();
+      if (url.isNotEmpty) return url;
+      final key = (res['key'] ?? '').toString().trim();
+      if (key.isNotEmpty) {
+        return '${AppConfig.apiBaseUrl}/media/view?key=${Uri.encodeComponent(key)}';
+      }
     }
     return '';
+  }
+
+  Future<Map<String, dynamic>> uploadMediaVideo(
+    Uint8List bytes, {
+    String filename = 'video.mp4',
+  }) async {
+    final form = FormData.fromMap({
+      'file': MultipartFile.fromBytes(bytes, filename: filename),
+    });
+    final res = await _api.post('/media/upload', data: form);
+    return res is Map ? Map<String, dynamic>.from(res) : <String, dynamic>{};
   }
 
   Future<XharePost> createPost({
@@ -1213,40 +1258,246 @@ class XhareRepository {
 
   Future<XhareCommunity> createCommunity({
     required String name,
-    required String tagline,
+    String? slug,
+    String tagline = '',
     required String description,
-    String category = 'General',
+    String category = 'Filmmaking & Creators',
+    String privacy = 'PUBLIC',
+    String? avatarUrl,
+    String? bannerUrl,
+    List<String> rules = const [],
+    bool requireRuleAcceptance = false,
+    bool requirePostApproval = false,
   }) async {
     final res = await _api.post(
       '/communities',
       data: {
         'name': name,
-        'tagline': tagline,
+        if (slug != null && slug.trim().isNotEmpty) 'slug': slug.trim(),
+        'tagline': tagline.trim().isNotEmpty ? tagline.trim() : name,
         'description': description,
         'category': category,
-        'privacy': 'PUBLIC',
+        'privacy': privacy,
+        if (avatarUrl != null && avatarUrl.trim().isNotEmpty)
+          'avatarUrl': avatarUrl.trim(),
+        if (bannerUrl != null && bannerUrl.trim().isNotEmpty)
+          'bannerUrl': bannerUrl.trim(),
+        'rules': rules,
+        'requireRuleAcceptance': requireRuleAcceptance,
+        'requirePostApproval': requirePostApproval,
       },
     );
     return XhareCommunity.fromJson(Map<String, dynamic>.from(res as Map));
   }
 
-  Future<bool> toggleJoinCommunity(String id) async {
+  Future<void> updateCommunity(
+    String id, {
+    required String name,
+    required String category,
+    required String description,
+    required String privacy,
+    String? avatarUrl,
+    String? bannerUrl,
+    List<String> rules = const [],
+    bool requireRuleAcceptance = false,
+    bool requirePostApproval = false,
+  }) async {
+    await _api.patch(
+      '/communities/$id',
+      data: {
+        'name': name,
+        'category': category,
+        'description': description,
+        'privacy': privacy,
+        'avatarUrl': avatarUrl != null && avatarUrl.trim().isNotEmpty
+            ? avatarUrl.trim()
+            : null,
+        'bannerUrl': bannerUrl != null && bannerUrl.trim().isNotEmpty
+            ? bannerUrl.trim()
+            : '/images/og-image.jpg',
+        'rules': rules,
+        'requireRuleAcceptance': requireRuleAcceptance,
+        'requirePostApproval': requirePostApproval,
+      },
+    );
+  }
+
+  Future<void> deleteCommunity(String id) async {
+    await _api.delete('/communities/$id');
+  }
+
+  Future<Map<String, dynamic>> toggleJoinCommunityDetailed(
+    String id, {
+    bool rulesAccepted = true,
+  }) async {
     final res = await _api.post(
       '/communities/$id/join',
-      data: {'rulesAccepted': true},
+      data: {'rulesAccepted': rulesAccepted},
     );
-    return res is Map && res['joined'] == true;
+    return res is Map
+        ? Map<String, dynamic>.from(res)
+        : const {'joined': false};
+  }
+
+  Future<bool> toggleJoinCommunity(String id) async {
+    final res = await toggleJoinCommunityDetailed(id);
+    return res['joined'] == true;
+  }
+
+  Future<({List<XharePost> items, List<XharePost> pendingItems, bool privateLocked})>
+      fetchCommunityPostsWorkspace(
+    String communityId, {
+    String sort = 'latest',
+  }) async {
+    final res = await _api.get(
+      '/communities/$communityId/posts',
+      query: {'sort': sort},
+    );
+    final rawItems = (res is Map && res['items'] is List)
+        ? res['items'] as List
+        : const [];
+    final rawPending = (res is Map && res['pendingItems'] is List)
+        ? res['pendingItems'] as List
+        : const [];
+    final locked = res is Map && res['privateLocked'] == true;
+    return (
+      items: rawItems
+          .whereType<Map>()
+          .map((e) => XharePost.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
+      pendingItems: rawPending
+          .whereType<Map>()
+          .map((e) => XharePost.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
+      privateLocked: locked,
+    );
   }
 
   Future<List<XharePost>> fetchCommunityPosts(String communityId) async {
-    final res = await _api.get('/communities/$communityId/posts');
-    final items = (res is Map && res['items'] is List)
-        ? res['items'] as List
+    final res = await fetchCommunityPostsWorkspace(communityId);
+    return res.items;
+  }
+
+  Future<XharePost> createCommunityPost(
+    String communityId, {
+    required String title,
+    String subtitle = '',
+    required String body,
+    required String category,
+    String kind = 'POST',
+    List<String> tags = const [],
+    bool commentsDisabled = false,
+    List<Map<String, dynamic>> attachments = const [],
+    String mediaPosition = 'TOP',
+    bool isCollab = false,
+    String collabType = 'VIDEO_COLLAB',
+    String? videoId,
+    String? videoUrl,
+    String? videoTitle,
+    String? videoPosterUrl,
+    String? coverUrl,
+  }) async {
+    final resolvedKind = isCollab
+        ? 'COLLAB'
+        : (videoId != null && videoId.isNotEmpty) ||
+                (videoUrl != null && videoUrl.isNotEmpty)
+            ? 'VIDEO_POST'
+            : kind;
+    final res = await _api.post(
+      '/communities/$communityId/posts',
+      data: {
+        'kind': resolvedKind,
+        'title': title,
+        'subtitle': subtitle,
+        'body': body,
+        'category': isCollab ? 'Collab Project' : category,
+        if (tags.isNotEmpty) 'tags': tags,
+        'commentsDisabled': commentsDisabled,
+        if (attachments.isNotEmpty) 'attachments': attachments,
+        'mediaPosition': mediaPosition,
+        'isCollab': isCollab,
+        if (isCollab) 'collabType': collabType,
+        if (videoId != null && videoId.isNotEmpty) 'videoId': videoId,
+        if (videoUrl != null && videoUrl.isNotEmpty) 'videoUrl': videoUrl,
+        if (videoTitle != null && videoTitle.isNotEmpty)
+          'videoTitle': videoTitle,
+        if (videoPosterUrl != null && videoPosterUrl.isNotEmpty)
+          'videoPosterUrl': videoPosterUrl,
+        if (coverUrl != null && coverUrl.isNotEmpty) 'coverUrl': coverUrl,
+      },
+    );
+    return XharePost.fromJson(Map<String, dynamic>.from(res as Map));
+  }
+
+  Future<void> moderateCommunityPost(
+    String communityId,
+    String postId,
+    String action,
+  ) async {
+    await _api.patch(
+      '/communities/$communityId/posts/$postId/moderate',
+      data: {'action': action},
+    );
+  }
+
+  Future<XharePost> contributeToCollab(
+    String communityId,
+    String postId, {
+    required String role,
+    required String content,
+    String? videoUrl,
+  }) async {
+    final res = await _api.post(
+      '/communities/$communityId/posts/$postId/collab',
+      data: {
+        'role': role,
+        'content': content,
+        if (videoUrl != null && videoUrl.trim().isNotEmpty)
+          'videoUrl': videoUrl.trim(),
+      },
+    );
+    return XharePost.fromJson(Map<String, dynamic>.from(res as Map));
+  }
+
+  Future<({
+    List<Map<String, dynamic>> active,
+    List<Map<String, dynamic>> pending,
+    List<Map<String, dynamic>> banned,
+  })> fetchCommunityMembers(String communityId) async {
+    final res = await _api.get('/communities/$communityId/members');
+    List<Map<String, dynamic>> parseList(dynamic v) => (v is List)
+        ? v.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
         : const [];
-    return items
-        .whereType<Map>()
-        .map((e) => XharePost.fromJson(Map<String, dynamic>.from(e)))
-        .toList();
+    if (res is Map) {
+      return (
+        active: parseList(res['active']),
+        pending: parseList(res['pending']),
+        banned: parseList(res['banned']),
+      );
+    }
+    return (
+      active: const <Map<String, dynamic>>[],
+      pending: const <Map<String, dynamic>>[],
+      banned: const <Map<String, dynamic>>[],
+    );
+  }
+
+  Future<void> manageCommunityMember(
+    String communityId,
+    String targetUserId,
+    String action,
+  ) async {
+    await _api.patch(
+      '/communities/$communityId/members/$targetUserId',
+      data: {'action': action},
+    );
+  }
+
+  Future<Map<String, dynamic>> fetchCommunityAnalytics(
+    String communityId,
+  ) async {
+    final res = await _api.get('/communities/$communityId/analytics');
+    return res is Map ? Map<String, dynamic>.from(res) : const {};
   }
 
   Future<List<Map<String, dynamic>>> fetchCommunityChat(
@@ -1262,10 +1513,14 @@ class XhareRepository {
         .toList();
   }
 
-  Future<void> sendCommunityChat(String communityId, String body) async {
+  Future<void> sendCommunityChat(
+    String communityId,
+    String body, {
+    String topicTag = 'General',
+  }) async {
     await _api.post(
       '/communities/$communityId/chat',
-      data: {'body': body, 'topicTag': 'General'},
+      data: {'body': body, 'topicTag': topicTag},
     );
   }
 
@@ -1494,11 +1749,27 @@ class XhareRepository {
         .toList();
   }
 
+  Future<Map<String, dynamic>> fetchGameProfile({String? displayName}) async {
+    try {
+      final res = await _api.get(
+        '/games/profile',
+        query: {
+          if (displayName != null && displayName.trim().isNotEmpty)
+            'displayName': displayName.trim(),
+        },
+      );
+      return res is Map ? Map<String, dynamic>.from(res) : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
   Future<void> recordGameScore({
     required String gameId,
     required int score,
     bool won = false,
     String mode = 'solo',
+    int level = 1,
     String? playerName,
   }) async {
     try {
@@ -1509,6 +1780,7 @@ class XhareRepository {
           'score': score,
           'won': won,
           'mode': mode,
+          'level': level,
           if (playerName != null && playerName.trim().isNotEmpty)
             'displayName': playerName.trim(),
         },
@@ -1702,7 +1974,16 @@ class XhareRepository {
   Future<XharePost?> fetchPostById(String id) async {
     try {
       final res = await _api.get('/posts/$id');
-      if (res is Map) return XharePost.fromJson(Map<String, dynamic>.from(res));
+      final envelope =
+          res is Map ? Map<String, dynamic>.from(res) : <String, dynamic>{};
+      final payload = ApiClient.unwrap(envelope);
+      if (payload is! Map) return null;
+      final map = Map<String, dynamic>.from(payload);
+      final postRaw = map['post'];
+      if (postRaw is Map) {
+        return XharePost.fromJson(Map<String, dynamic>.from(postRaw));
+      }
+      if (map['id'] != null) return XharePost.fromJson(map);
       return null;
     } catch (_) {
       return null;
@@ -1853,6 +2134,7 @@ class XhareRepository {
     required String title,
     String category = 'Entertainment',
     String description = '',
+    List<String> tags = const [],
   }) async {
     final created = await _api.post(
       '/live',
@@ -1860,6 +2142,7 @@ class XhareRepository {
         'title': title,
         'category': category,
         if (description.isNotEmpty) 'description': description,
+        if (tags.isNotEmpty) 'tags': tags,
       },
     );
     final map = Map<String, dynamic>.from(created as Map);
@@ -1869,6 +2152,79 @@ class XhareRepository {
       if (started is Map) return Map<String, dynamic>.from(started);
     }
     return map;
+  }
+
+  Future<Map<String, dynamic>> scheduleLive({
+    required String title,
+    required DateTime scheduledFor,
+    String category = 'Entertainment',
+    String description = '',
+    List<String> tags = const [],
+  }) async {
+    final res = await _api.post(
+      '/live/schedule',
+      data: {
+        'title': title,
+        'category': category,
+        'scheduledFor': scheduledFor.toUtc().toIso8601String(),
+        if (description.isNotEmpty) 'description': description,
+        if (tags.isNotEmpty) 'tags': tags,
+      },
+    );
+    return res is Map ? Map<String, dynamic>.from(res) : {};
+  }
+
+  Future<Map<String, dynamic>> fetchLiveStreamDetail(String id) async {
+    final res = await _api.get('/live/$id');
+    return res is Map ? Map<String, dynamic>.from(res) : {};
+  }
+
+  Future<Map<String, dynamic>> goLiveScheduled(String id) async {
+    final res = await _api.post('/live/$id/go-live', data: {});
+    return res is Map ? Map<String, dynamic>.from(res) : {};
+  }
+
+  Future<void> deleteLiveStream(String id) async {
+    await _api.delete('/live/$id');
+  }
+
+  Future<String?> uploadLiveThumbnail(
+    String streamId,
+    Uint8List bytes, {
+    String contentType = 'image/jpeg',
+    String filename = 'live-cover.jpg',
+  }) async {
+    final res = await _api.post(
+      '/live/$streamId/thumbnail-binary',
+      data: kIsWeb ? bytes : Stream.fromIterable([bytes]),
+      options: Options(
+        headers: {
+          'Content-Type': contentType,
+          'x-filename': filename,
+          if (!kIsWeb) 'Content-Length': bytes.length,
+        },
+      ),
+    );
+    if (res is Map) {
+      return (res['thumbUrl'] ?? res['thumbKey'])?.toString();
+    }
+    return null;
+  }
+
+  Future<Map<String, dynamic>> uploadLiveRecording(
+    String streamId,
+    Uint8List bytes, {
+    String filename = 'live-replay.webm',
+    bool publish = true,
+  }) async {
+    final form = FormData.fromMap({
+      'file': MultipartFile.fromBytes(bytes, filename: filename),
+    });
+    final res = await _api.post(
+      '/live/$streamId/recording?publish=$publish',
+      data: form,
+    );
+    return res is Map ? Map<String, dynamic>.from(res) : {};
   }
 
   Future<void> endLiveStream(String id) async {
@@ -1884,12 +2240,13 @@ class XhareRepository {
   }
 
   Future<Map<String, dynamic>> sendLiveChat(String id, String message) async {
-    final res = await _api.post('/live/$id/chat', data: {'message': message});
+    final res = await _api.post('/live/$id/chat', data: {'body': message});
     return res is Map ? Map<String, dynamic>.from(res) : {};
   }
 
-  Future<void> likeLiveStream(String id) async {
-    await _api.post('/live/$id/like', data: {});
+  Future<Map<String, dynamic>> likeLiveStream(String id) async {
+    final res = await _api.post('/live/$id/like', data: {});
+    return res is Map ? Map<String, dynamic>.from(res) : {};
   }
 
   Future<void> recordLiveView(String id) async {

@@ -2,8 +2,13 @@ import 'dart:async';
 import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 import '../../core/theme/xhare_theme.dart';
+import '../../services/xhare_game_audio.dart';
+import 'pong_duel_game.dart';
+import 'snake_arena_game.dart';
 
 typedef GameFinishCallback = void Function(int score, bool won);
+typedef GameRichFinishCallback =
+    void Function(int score, bool won, {bool isDraw, String? winnerLabel});
 typedef GameScoreCallback = void Function(int score);
 typedef GameStatePushCallback = void Function(Map<String, dynamic> payload);
 
@@ -14,12 +19,22 @@ class XhareGameCanvas extends StatelessWidget {
   final bool teamMode;
   final bool isHost;
   final bool started;
+  final int level;
   final int myPlayerIndex;
+  final String myUserId;
   final List<int> roomSeats;
   final List<String> playerNames;
+  final List<Map<String, dynamic>> roomPlayers;
+  final String selectedSnakeSkin;
+  final List<String> unlockedSkins;
+  final String playerRankName;
+  final ValueChanged<String>? onSelectSnakeSkin;
   final Map<String, dynamic>? remoteState;
+  final Map<String, dynamic>? roomActionSignal;
+  final ValueChanged<Map<String, dynamic>>? onEmitAction;
   final GameScoreCallback onScore;
   final GameFinishCallback onFinish;
+  final GameRichFinishCallback? onFinishRich;
   final GameStatePushCallback onPushState;
 
   const XhareGameCanvas({
@@ -29,12 +44,22 @@ class XhareGameCanvas extends StatelessWidget {
     required this.teamMode,
     required this.isHost,
     required this.started,
+    this.level = 1,
     required this.myPlayerIndex,
+    this.myUserId = '',
     this.roomSeats = const [0],
     this.playerNames = const ['You'],
+    this.roomPlayers = const [],
+    this.selectedSnakeSkin = 'emerald',
+    this.unlockedSkins = const ['emerald'],
+    this.playerRankName = 'Bronze Rookie',
+    this.onSelectSnakeSkin,
     required this.remoteState,
+    this.roomActionSignal,
+    this.onEmitAction,
     required this.onScore,
     required this.onFinish,
+    this.onFinishRich,
     required this.onPushState,
   });
 
@@ -47,6 +72,7 @@ class XhareGameCanvas extends StatelessWidget {
           teamMode: teamMode,
           isHost: isHost,
           started: started,
+          level: level,
           myPlayerIndex: myPlayerIndex,
           roomSeats: roomSeats,
           playerNames: playerNames,
@@ -60,6 +86,7 @@ class XhareGameCanvas extends StatelessWidget {
           isMultiplayer: isMultiplayer,
           isHost: isHost,
           started: started,
+          level: level,
           myPlayerIndex: myPlayerIndex,
           remoteState: remoteState,
           onScore: onScore,
@@ -71,10 +98,12 @@ class XhareGameCanvas extends StatelessWidget {
           isMultiplayer: isMultiplayer,
           isHost: isHost,
           started: started,
+          level: level,
           myPlayerIndex: myPlayerIndex,
           remoteState: remoteState,
           onScore: onScore,
           onFinish: onFinish,
+          onFinishRich: onFinishRich,
           onPushState: onPushState,
         );
       case 'tictactoe':
@@ -82,33 +111,69 @@ class XhareGameCanvas extends StatelessWidget {
           isMultiplayer: isMultiplayer,
           isHost: isHost,
           started: started,
+          level: level,
           myPlayerIndex: myPlayerIndex,
           remoteState: remoteState,
           onScore: onScore,
           onFinish: onFinish,
+          onFinishRich: onFinishRich,
           onPushState: onPushState,
         );
       case 'snake':
-        return _NeonSnakeGame(onScore: onScore, onFinish: onFinish);
-      case '2048':
-        return _Game2048(onScore: onScore, onFinish: onFinish);
-      case 'pong':
-        return _PingPongGame(
+        return XhareNeonSnakeArena(
           isMultiplayer: isMultiplayer,
           isHost: isHost,
           started: started,
+          level: level,
+          myPlayerIndex: myPlayerIndex,
+          myUserId: myUserId,
+          roomPlayers: roomPlayers,
+          selectedSnakeSkin: selectedSnakeSkin,
+          unlockedSkins: unlockedSkins,
+          playerRankName: playerRankName,
+          onSelectSnakeSkin: onSelectSnakeSkin,
+          remoteState: remoteState,
+          roomActionSignal: roomActionSignal,
+          onEmitAction: onEmitAction,
+          onScore: onScore,
+          onFinish: onFinish,
+          onFinishRich: onFinishRich,
+          onPushState: onPushState,
+        );
+      case '2048':
+        return _Game2048(
+          level: level,
+          onScore: onScore,
+          onFinish: onFinish,
+        );
+      case 'pong':
+        return XharePingPongDuel(
+          isMultiplayer: isMultiplayer,
+          isHost: isHost,
+          started: started,
+          level: level,
           myPlayerIndex: myPlayerIndex,
           playerNames: playerNames,
           remoteState: remoteState,
+          roomActionSignal: roomActionSignal,
+          onEmitAction: onEmitAction,
           onScore: onScore,
           onFinish: onFinish,
           onPushState: onPushState,
         );
       case 'memory':
-        return _MemoryMatchGame(onScore: onScore, onFinish: onFinish);
+        return _MemoryMatchGame(
+          level: level,
+          onScore: onScore,
+          onFinish: onFinish,
+        );
       case 'racing':
       default:
-        return _MiniCarRacingGame(onScore: onScore, onFinish: onFinish);
+        return _MiniCarRacingGame(
+          level: level,
+          onScore: onScore,
+          onFinish: onFinish,
+        );
     }
   }
 }
@@ -170,6 +235,7 @@ class _LudoRoyaleGame extends StatefulWidget {
   final bool teamMode;
   final bool isHost;
   final bool started;
+  final int level;
   final int myPlayerIndex;
   final List<int> roomSeats;
   final List<String> playerNames;
@@ -183,6 +249,7 @@ class _LudoRoyaleGame extends StatefulWidget {
     required this.teamMode,
     required this.isHost,
     required this.started,
+    this.level = 1,
     required this.myPlayerIndex,
     this.roomSeats = const [0],
     this.playerNames = const ['You'],
@@ -355,9 +422,11 @@ class _LudoRoyaleGameState extends State<_LudoRoyaleGame> {
     if (_turn != mySeat) return;
 
     setState(() => _rolling = true);
+    XhareGameAudio.playDiceRoll().ignore();
     await Future.delayed(const Duration(milliseconds: 240));
     if (!mounted) return;
     final val = _rng.nextInt(6) + 1;
+    if (val == 6) XhareGameAudio.playBonus().ignore();
     _handleRollResult(val);
   }
 
@@ -423,21 +492,26 @@ class _LudoRoyaleGameState extends State<_LudoRoyaleGame> {
   }
 
   int _pickBotToken(int seat, int roll, List<int> movable) {
+    if (widget.level <= 1 && movable.length > 1 && _rng.nextDouble() < 0.35) {
+      return movable[_rng.nextInt(movable.length)];
+    }
     int best = movable.first;
     int bestScore = -9999;
+    final capBonus = 150 + widget.level * 35;
+    final safeBonus = 45 + widget.level * 15;
     for (final idx in movable) {
       final pos = _tokens[seat][idx];
       final target = pos == -1 ? 0 : pos + roll;
       int w = pos == -1 ? 55 : pos;
-      if (target == _ludoHomeStep) w += 220;
+      if (target == _ludoHomeStep) w += 220 + widget.level * 20;
       if (target >= 51 && pos < 51) w += 120;
       final gTarget = _globalIdx(seat, target);
-      if (gTarget >= 0 && _ludoSafe.contains(gTarget)) w += 65;
+      if (gTarget >= 0 && _ludoSafe.contains(gTarget)) w += safeBonus;
       if (gTarget >= 0 && !_ludoSafe.contains(gTarget)) {
         for (int op = 0; op < 4; op++) {
           if (_isTeammate(seat, op)) continue;
           for (int ot = 0; ot < 4; ot++) {
-            if (_globalIdx(op, _tokens[op][ot]) == gTarget) w += 190;
+            if (_globalIdx(op, _tokens[op][ot]) == gTarget) w += capBonus;
           }
         }
       }
@@ -471,6 +545,11 @@ class _LudoRoyaleGameState extends State<_LudoRoyaleGame> {
 
     final mySeat = widget.isMultiplayer ? (widget.myPlayerIndex % 4) : 0;
     widget.onScore(_scoreFor(mySeat));
+    if (captured != null || nextPos == _ludoHomeStep) {
+      XhareGameAudio.playCapture().ignore();
+    } else {
+      XhareGameAudio.playMove().ignore();
+    }
 
     final seatDone = _tokens[moveSeat].every((s) => s >= _ludoHomeStep);
     final partnerDone = !_effectiveTeam || _tokens[(moveSeat + 2) % 4].every((s) => s >= _ludoHomeStep);
@@ -618,9 +697,18 @@ class _LudoRoyaleGameState extends State<_LudoRoyaleGame> {
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 4),
                     child: ChoiceChip(
-                      label: Text(item.$2, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800)),
+                      label: Text(
+                        item.$2,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                        ),
+                      ),
                       selected: _soloPreset == item.$1,
                       selectedColor: XhareColors.primary,
+                      backgroundColor: const Color(0xFF1A1A20),
+                      checkmarkColor: Colors.white,
                       onSelected: (_) => _reset(preset: item.$1),
                     ),
                   ),
@@ -1043,6 +1131,7 @@ class _CheckersProGame extends StatefulWidget {
   final bool isMultiplayer;
   final bool isHost;
   final bool started;
+  final int level;
   final int myPlayerIndex;
   final Map<String, dynamic>? remoteState;
   final GameScoreCallback onScore;
@@ -1053,6 +1142,7 @@ class _CheckersProGame extends StatefulWidget {
     required this.isMultiplayer,
     required this.isHost,
     required this.started,
+    this.level = 1,
     required this.myPlayerIndex,
     required this.remoteState,
     required this.onScore,
@@ -1223,8 +1313,12 @@ class _CheckersProGameState extends State<_CheckersProGame> {
   (int, List<_ChkMove>) _bestBotChain(List<int> b, int side, int? locked) {
     final moves = _allMoves(b, side, locked);
     if (moves.isEmpty) return (-999, const []);
+    if (widget.level <= 1 && locked == null && moves.length > 1 && Random().nextDouble() < 0.4) {
+      return (0, [moves[Random().nextInt(moves.length)]]);
+    }
     int bestScore = -9999;
     List<_ChkMove> bestChain = [moves.first];
+    final trapPenalty = widget.level >= 3 ? 42 : (widget.level == 2 ? 25 : 10);
     for (final m in moves) {
       final nb = List<int>.from(b);
       var p = nb[m.from];
@@ -1235,8 +1329,8 @@ class _CheckersProGameState extends State<_CheckersProGame> {
       if (p == -1 && toR == 7) p = -2;
       nb[m.to] = p;
 
-      int sc = (m.captured != null ? 50 : 0) + (side == -1 ? toR : 7 - toR);
-      if (p.abs() == 2 && b[m.from].abs() == 1) sc += 30;
+      int sc = (m.captured != null ? (45 + widget.level * 10) : 0) + (side == -1 ? toR : 7 - toR);
+      if (p.abs() == 2 && b[m.from].abs() == 1) sc += 25 + widget.level * 5;
       if (m.captured != null) {
         final more = _movesForPiece(nb, m.to, true);
         if (more.isNotEmpty) {
@@ -1248,7 +1342,7 @@ class _CheckersProGameState extends State<_CheckersProGame> {
           continue;
         }
       }
-      if (_allMoves(nb, -side, null).any((om) => om.captured != null)) sc -= 32;
+      if (_allMoves(nb, -side, null).any((om) => om.captured != null)) sc -= trapPenalty;
       if (sc > bestScore) {
         bestScore = sc;
         bestChain = [m];
@@ -1264,12 +1358,15 @@ class _CheckersProGameState extends State<_CheckersProGame> {
     if (m.captured != null) {
       _board[m.captured!] = 0;
       _chainCount++;
+      XhareGameAudio.playCapture().ignore();
       if (_turn == mySide) {
         _myCaps++;
         widget.onScore(_myCaps * 50 + (_chainCount > 1 ? _chainCount * 35 : 0));
       } else {
         _oppCaps++;
       }
+    } else {
+      XhareGameAudio.playMove().ignore();
     }
     final toRow = m.to ~/ 8;
     if (piece == 1 && toRow == 0) piece = 2;
@@ -1558,20 +1655,24 @@ class _ConnectFourGame extends StatefulWidget {
   final bool isMultiplayer;
   final bool isHost;
   final bool started;
+  final int level;
   final int myPlayerIndex;
   final Map<String, dynamic>? remoteState;
   final GameScoreCallback onScore;
   final GameFinishCallback onFinish;
+  final GameRichFinishCallback? onFinishRich;
   final GameStatePushCallback onPushState;
 
   const _ConnectFourGame({
     required this.isMultiplayer,
     required this.isHost,
     required this.started,
+    this.level = 1,
     required this.myPlayerIndex,
     required this.remoteState,
     required this.onScore,
     required this.onFinish,
+    this.onFinishRich,
     required this.onPushState,
   });
 
@@ -1630,9 +1731,16 @@ class _ConnectFourGameState extends State<_ConnectFourGame> {
     if (!widget.isMultiplayer || _finishReported || _winner == 0) return;
     _finishReported = true;
     final mySide = widget.myPlayerIndex % 2 == 0 ? 1 : 2;
-    final won = _winner == mySide;
-    final pts = won ? 250 : 60;
+    final isDraw = _winner == 3;
+    final won = !isDraw && _winner == mySide;
+    final pts = isDraw ? 90 : (won ? 250 : 60);
     widget.onScore(pts);
+    widget.onFinishRich?.call(
+      pts,
+      won,
+      isDraw: isDraw,
+      winnerLabel: isDraw ? 'Draw!' : (_winner == 1 ? 'Red' : 'Yellow'),
+    );
     widget.onFinish(pts, won);
   }
 
@@ -1767,7 +1875,10 @@ class _ConnectFourGameState extends State<_ConnectFourGame> {
       final res = _checkWin(_grid);
       _winner = res.$1;
       _winSet = res.$2;
-      if (_winner == 0) _turn = actor == 1 ? 2 : 1;
+      if (_winner == 0) {
+        _turn = actor == 1 ? 2 : 1;
+        XhareGameAudio.playMove().ignore();
+      }
       if (_winner == 1) _p1Wins++;
       if (_winner == 2) _p2Wins++;
     });
@@ -1787,16 +1898,25 @@ class _ConnectFourGameState extends State<_ConnectFourGame> {
     }
     final mySide = widget.isMultiplayer ? (widget.myPlayerIndex % 2 == 0 ? 1 : 2) : 1;
     if (_winner != 0) {
-      final won = _winner == mySide;
+      final isDraw = _winner == 3;
+      final won = !isDraw && _winner == mySide;
+      final pts = isDraw ? 90 : (won ? 250 : 60);
       _finishReported = true;
-      widget.onScore(won ? 250 : 60);
-      widget.onFinish(won ? 250 : 60, won);
+      widget.onScore(pts);
+      widget.onFinishRich?.call(
+        pts,
+        won,
+        isDraw: isDraw,
+        winnerLabel: isDraw ? 'Draw!' : (_winner == 1 ? 'Red' : 'Yellow'),
+      );
+      widget.onFinish(pts, won);
       return;
     }
     if (!widget.isMultiplayer && _turn == 2) {
-      Future.delayed(const Duration(milliseconds: 280), () {
+      Future.delayed(const Duration(milliseconds: 260), () {
         if (!mounted || _winner != 0 || _turn != 2) return;
-        final colPick = _minimax(List<int>.from(_grid), 4, -999999, 999999, true).$2;
+        final depth = widget.level.clamp(1, 5);
+        final colPick = _minimax(List<int>.from(_grid), depth, -999999, 999999, true).$2;
         if (colPick >= 0) _drop(colPick, 2);
       });
     }
@@ -1935,20 +2055,24 @@ class _TicTacToeGame extends StatefulWidget {
   final bool isMultiplayer;
   final bool isHost;
   final bool started;
+  final int level;
   final int myPlayerIndex;
   final Map<String, dynamic>? remoteState;
   final GameScoreCallback onScore;
   final GameFinishCallback onFinish;
+  final GameRichFinishCallback? onFinishRich;
   final GameStatePushCallback onPushState;
 
   const _TicTacToeGame({
     required this.isMultiplayer,
     required this.isHost,
     required this.started,
+    this.level = 1,
     required this.myPlayerIndex,
     required this.remoteState,
     required this.onScore,
     required this.onFinish,
+    this.onFinishRich,
     required this.onPushState,
   });
 
@@ -1969,7 +2093,9 @@ class _TicTacToeGameState extends State<_TicTacToeGame> {
   @override
   void initState() {
     super.initState();
-    _reset(3);
+    _size = (!widget.isMultiplayer && widget.level >= 4) ? 5 : 3;
+    _hardAi = widget.level >= 2;
+    _reset(_size);
     final rs = widget.remoteState;
     if (widget.isMultiplayer && rs != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1984,6 +2110,9 @@ class _TicTacToeGameState extends State<_TicTacToeGame> {
     super.didUpdateWidget(oldWidget);
     if (widget.isMultiplayer && widget.remoteState != null && widget.remoteState != oldWidget.remoteState) {
       _applyRemoteState(widget.remoteState!);
+    } else if (!widget.isMultiplayer && oldWidget.level != widget.level) {
+      _hardAi = widget.level >= 2;
+      _reset(widget.level >= 4 ? 5 : 3);
     }
   }
 
@@ -2005,9 +2134,16 @@ class _TicTacToeGameState extends State<_TicTacToeGame> {
     if (!widget.isMultiplayer || _finishReported || _winner == null) return;
     _finishReported = true;
     final myMark = widget.myPlayerIndex % 2 == 0 ? 'X' : 'O';
-    final won = _winner == myMark;
-    final pts = won ? (_size == 5 ? 200 : 140) : _winner == 'DRAW' ? 50 : 15;
+    final isDraw = _winner == 'DRAW';
+    final won = !isDraw && _winner == myMark;
+    final pts = won ? (_size == 5 ? 200 : 140) : (isDraw ? 50 : 15);
     widget.onScore(pts);
+    widget.onFinishRich?.call(
+      pts,
+      won,
+      isDraw: isDraw,
+      winnerLabel: isDraw ? 'Draw!' : 'Player $_winner',
+    );
     widget.onFinish(pts, won);
   }
 
@@ -2085,6 +2221,7 @@ class _TicTacToeGameState extends State<_TicTacToeGame> {
       _winCells = res.$2;
       if (_winner == null) {
         _turn = mark == 'X' ? 'O' : 'X';
+        XhareGameAudio.playMove().ignore();
       } else {
         if (_winner == 'X') _xWins++;
         if (_winner == 'DRAW') _draws++;
@@ -2105,10 +2242,17 @@ class _TicTacToeGameState extends State<_TicTacToeGame> {
       });
     }
     if (_winner != null) {
-      final won = _winner == myMark;
-      final pts = won ? (_size == 5 ? 200 : 140) : (_winner == 'DRAW' ? 50 : 15);
+      final isDraw = _winner == 'DRAW';
+      final won = !isDraw && _winner == myMark;
+      final pts = won ? (_size == 5 ? 200 : 140) : (isDraw ? 50 : 15);
       _finishReported = true;
       widget.onScore(pts);
+      widget.onFinishRich?.call(
+        pts,
+        won,
+        isDraw: isDraw,
+        winnerLabel: isDraw ? 'Draw!' : 'Player $_winner',
+      );
       widget.onFinish(pts, won);
       return;
     }
@@ -2161,15 +2305,31 @@ class _TicTacToeGameState extends State<_TicTacToeGame> {
           alignment: WrapAlignment.center,
           children: [
             ChoiceChip(
-              label: const Text('3×3'),
+              label: const Text(
+                '3×3',
+                style: TextStyle(
+                  fontWeight: FontWeight.w800,
+                  color: Colors.white,
+                ),
+              ),
               selected: _size == 3,
               selectedColor: XhareColors.primary,
+              backgroundColor: const Color(0xFF1A1A20),
+              checkmarkColor: Colors.white,
               onSelected: widget.isMultiplayer ? null : (_) => _reset(3),
             ),
             ChoiceChip(
-              label: const Text('5×5 Pro'),
+              label: const Text(
+                '5×5 Pro',
+                style: TextStyle(
+                  fontWeight: FontWeight.w800,
+                  color: Colors.white,
+                ),
+              ),
               selected: _size == 5,
               selectedColor: XhareColors.primary,
+              backgroundColor: const Color(0xFF1A1A20),
+              checkmarkColor: Colors.white,
               onSelected: widget.isMultiplayer ? null : (_) => _reset(5),
             ),
             if (!widget.isMultiplayer && _size == 3)
@@ -2431,7 +2591,10 @@ class _NeonSnakeGameState extends State<_NeonSnakeGame> {
                             const SizedBox(height: 10),
                             FilledButton(
                               onPressed: _start,
-                              style: FilledButton.styleFrom(backgroundColor: XhareColors.primary),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: XhareColors.primary,
+                                foregroundColor: Colors.white,
+                              ),
                               child: Text(_gameOver ? 'Play Again' : 'Start Snake', style: const TextStyle(fontWeight: FontWeight.w900)),
                             ),
                           ],
@@ -2533,9 +2696,10 @@ class _SmoothSnakePainter extends CustomPainter {
 // =============================================================================
 
 class _Game2048 extends StatefulWidget {
+  final int level;
   final GameScoreCallback onScore;
   final GameFinishCallback onFinish;
-  const _Game2048({required this.onScore, required this.onFinish});
+  const _Game2048({this.level = 1, required this.onScore, required this.onFinish});
 
   @override
   State<_Game2048> createState() => _Game2048State();
@@ -2549,6 +2713,8 @@ class _Game2048State extends State<_Game2048> {
   int _score = 0;
   int _best = 0;
   bool _over = false;
+
+  int get _goalTile => const [256, 512, 1024, 2048, 4096][(widget.level - 1).clamp(0, 4)];
 
   @override
   void initState() {
@@ -2633,15 +2799,21 @@ class _Game2048State extends State<_Game2048> {
       if (_grid[i] != before[i]) changed = true;
     }
     if (!changed) return;
+    if (_score > beforeScore) {
+      XhareGameAudio.playPoint().ignore();
+    } else {
+      XhareGameAudio.playMove().ignore();
+    }
     _prevGrid = before;
     _prevScore = beforeScore;
     _spawn();
     _best = max(_best, _score);
     widget.onScore(_score);
+    final hitGoal = _grid.any((v) => v >= _goalTile);
     final noMoves = !_hasMoves();
-    setState(() => _over = noMoves);
-    if (noMoves || _grid.contains(2048)) {
-      widget.onFinish(_score, _grid.contains(2048) || _score >= 1500);
+    setState(() => _over = noMoves || hitGoal);
+    if (noMoves || hitGoal) {
+      widget.onFinish(_score, hitGoal || _score >= _goalTile * 2);
     }
   }
 
@@ -2755,7 +2927,6 @@ class _PingPongGame extends StatefulWidget {
   final bool isHost;
   final bool started;
   final int myPlayerIndex;
-  final List<String> playerNames;
   final Map<String, dynamic>? remoteState;
   final GameScoreCallback onScore;
   final GameFinishCallback onFinish;
@@ -2765,7 +2936,6 @@ class _PingPongGame extends StatefulWidget {
     required this.isHost,
     required this.started,
     required this.myPlayerIndex,
-    this.playerNames = const ['You'],
     required this.remoteState,
     required this.onScore,
     required this.onFinish,
@@ -2984,9 +3154,7 @@ class _PingPongGameState extends State<_PingPongGame> {
 
   @override
   Widget build(BuildContext context) {
-    final oppLabel = widget.isMultiplayer
-        ? (widget.playerNames.length > 1 ? widget.playerNames[_isHost ? 1 : 0] : 'OPPONENT')
-        : 'BOT';
+    final oppLabel = widget.isMultiplayer ? 'OPPONENT' : 'BOT';
     return Column(
       children: [
         Row(
@@ -3039,7 +3207,10 @@ class _PingPongGameState extends State<_PingPongGame> {
                               else
                                 FilledButton(
                                   onPressed: _start,
-                                  style: FilledButton.styleFrom(backgroundColor: XhareColors.primary),
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: XhareColors.primary,
+                                    foregroundColor: Colors.white,
+                                  ),
                                   child: const Text('Serve Ball', style: TextStyle(fontWeight: FontWeight.w900)),
                                 ),
                             ],
@@ -3091,16 +3262,17 @@ class _PongPainter extends CustomPainter {
 // =============================================================================
 
 class _MemoryMatchGame extends StatefulWidget {
+  final int level;
   final GameScoreCallback onScore;
   final GameFinishCallback onFinish;
-  const _MemoryMatchGame({required this.onScore, required this.onFinish});
+  const _MemoryMatchGame({this.level = 1, required this.onScore, required this.onFinish});
 
   @override
   State<_MemoryMatchGame> createState() => _MemoryMatchGameState();
 }
 
 class _MemoryMatchGameState extends State<_MemoryMatchGame> {
-  static const _icons = ['🎬', '🎧', '🎮', '🚀', '🔥', '💎', '⚡', '👑', '🐉', '🎸'];
+  static const _icons = ['🎬', '🎧', '🎮', '🚀', '🔥', '💎', '⚡', '👑', '🐉', '🎸', '🌟', '🏆'];
   int _pairs = 8;
   late List<String> _deck;
   final Set<int> _matched = {};
@@ -3108,10 +3280,20 @@ class _MemoryMatchGameState extends State<_MemoryMatchGame> {
   int _moves = 0, _combo = 0, _score = 0;
   bool _lock = false;
 
+  int _pairsForLevel(int lvl) => const [6, 8, 10, 12, 10][(lvl - 1).clamp(0, 4)];
+
   @override
   void initState() {
     super.initState();
-    _reset(8);
+    _reset(_pairsForLevel(widget.level));
+  }
+
+  @override
+  void didUpdateWidget(covariant _MemoryMatchGame oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.level != widget.level) {
+      _reset(_pairsForLevel(widget.level));
+    }
   }
 
   void _reset(int pairs) {
@@ -3132,10 +3314,14 @@ class _MemoryMatchGameState extends State<_MemoryMatchGame> {
   void _tap(int idx) {
     if (_lock || _matched.contains(idx) || _flipped.contains(idx)) return;
     setState(() => _flipped.add(idx));
-    if (_flipped.length < 2) return;
+    if (_flipped.length < 2) {
+      XhareGameAudio.playMove().ignore();
+      return;
+    }
     _moves++;
     final a = _flipped[0], b = _flipped[1];
     if (_deck[a] == _deck[b]) {
+      XhareGameAudio.playCapture().ignore();
       _combo++;
       _score += 60 * _combo;
       _matched.addAll([a, b]);
@@ -3167,9 +3353,37 @@ class _MemoryMatchGameState extends State<_MemoryMatchGame> {
             Text('Moves: $_moves', style: const TextStyle(color: XhareColors.darkTextMuted, fontWeight: FontWeight.w700, fontSize: 12)),
             Row(
               children: [
-                ChoiceChip(label: const Text('4×4', style: TextStyle(fontSize: 11)), selected: _pairs == 8, selectedColor: XhareColors.primary, onSelected: (_) => _reset(8)),
+                ChoiceChip(
+                  label: const Text(
+                    '4×4',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                    ),
+                  ),
+                  selected: _pairs == 8,
+                  selectedColor: XhareColors.primary,
+                  backgroundColor: const Color(0xFF1A1A20),
+                  checkmarkColor: Colors.white,
+                  onSelected: (_) => _reset(8),
+                ),
                 const SizedBox(width: 4),
-                ChoiceChip(label: const Text('4×5', style: TextStyle(fontSize: 11)), selected: _pairs == 10, selectedColor: XhareColors.primary, onSelected: (_) => _reset(10)),
+                ChoiceChip(
+                  label: const Text(
+                    '4×5',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                    ),
+                  ),
+                  selected: _pairs == 10,
+                  selectedColor: XhareColors.primary,
+                  backgroundColor: const Color(0xFF1A1A20),
+                  checkmarkColor: Colors.white,
+                  onSelected: (_) => _reset(10),
+                ),
               ],
             ),
           ],
@@ -3220,9 +3434,10 @@ class _RaceItem {
 }
 
 class _MiniCarRacingGame extends StatefulWidget {
+  final int level;
   final GameScoreCallback onScore;
   final GameFinishCallback onFinish;
-  const _MiniCarRacingGame({required this.onScore, required this.onFinish});
+  const _MiniCarRacingGame({this.level = 1, required this.onScore, required this.onFinish});
 
   @override
   State<_MiniCarRacingGame> createState() => _MiniCarRacingGameState();
@@ -3236,6 +3451,17 @@ class _MiniCarRacingGameState extends State<_MiniCarRacingGame> {
   double _tilt = 0.0;
   int _score = 0;
   double _speed = 0.013;
+
+  int get _goalMeters => const [150, 250, 400, 600, 900][(widget.level - 1).clamp(0, 4)];
+  double get _baseSpeed => 0.011 + widget.level.clamp(1, 5) * 0.0022;
+
+  @override
+  void didUpdateWidget(covariant _MiniCarRacingGame oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.level != widget.level) {
+      _speed = _baseSpeed;
+    }
+  }
   double _roadOffset = 0;
   bool _running = false;
   bool _crashed = false;
@@ -3257,7 +3483,7 @@ class _MiniCarRacingGameState extends State<_MiniCarRacingGame> {
       _carX = 1.0;
       _tilt = 0.0;
       _score = 0;
-      _speed = 0.013;
+      _speed = _baseSpeed;
       _items.clear();
       _crashed = false;
       _shield = false;
@@ -3272,7 +3498,7 @@ class _MiniCarRacingGameState extends State<_MiniCarRacingGame> {
     _tick++;
     final eff = _speed * (_nitro ? 1.55 : 1.0);
     _roadOffset = (_roadOffset + eff * 44) % 44;
-    _speed = (0.013 + _score * 0.00001).clamp(0.013, 0.032);
+    _speed = (_baseSpeed + _score * 0.00001).clamp(_baseSpeed, 0.036);
 
     // Smooth drift interpolation & steering tilt
     final dx = _targetLane - _carX;
@@ -3308,19 +3534,23 @@ class _MiniCarRacingGameState extends State<_MiniCarRacingGame> {
       if ((it.lane - _carX).abs() < 0.42 && it.y >= 0.72 && it.y <= 0.90) {
         if (it.kind == 'coin') {
           _score += 30;
+          XhareGameAudio.playPoint().ignore();
           widget.onScore(_score);
           _items.removeAt(i);
         } else if (it.kind == 'shield') {
           _shield = true;
+          XhareGameAudio.playBonus().ignore();
           _items.removeAt(i);
         } else if (_shield) {
           _shield = false;
+          XhareGameAudio.playBounce().ignore();
           _items.removeAt(i);
         } else {
           _running = false;
           _crashed = true;
+          XhareGameAudio.playCrash().ignore();
           _timer?.cancel();
-          widget.onFinish(_score, _score >= 250);
+          widget.onFinish(_score, _score >= _goalMeters);
           break;
         }
       } else if (it.y > 1.15) {
@@ -3379,7 +3609,10 @@ class _MiniCarRacingGameState extends State<_MiniCarRacingGame> {
                               const SizedBox(height: 10),
                               FilledButton(
                                 onPressed: _start,
-                                style: FilledButton.styleFrom(backgroundColor: XhareColors.primary),
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: XhareColors.primary,
+                                  foregroundColor: Colors.white,
+                                ),
                                 child: Text(_crashed ? 'Race Again' : 'Start Race', style: const TextStyle(fontWeight: FontWeight.w900)),
                               ),
                             ],

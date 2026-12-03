@@ -45,6 +45,7 @@ class _PostVideoPickerSheetState extends State<_PostVideoPickerSheet> {
   Timer? _debounce;
   bool _loading = true;
   String? _error;
+  String _scope = 'all';
   List<Map<String, dynamic>> _items = const [];
 
   @override
@@ -60,16 +61,18 @@ class _PostVideoPickerSheetState extends State<_PostVideoPickerSheet> {
     super.dispose();
   }
 
-  Future<void> _load({String? query}) async {
+  Future<void> _load({String? query, String? scope}) async {
+    final nextScope = scope ?? _scope;
     if (mounted) {
       setState(() {
+        _scope = nextScope;
         _loading = true;
         _error = null;
       });
     }
     try {
       final items = await XhareRepository.instance.fetchPostVideoPicker(
-        scope: 'all',
+        scope: nextScope,
         q: query ?? _searchCtrl.text,
       );
       if (mounted) {
@@ -170,6 +173,37 @@ class _PostVideoPickerSheetState extends State<_PostVideoPickerSheet> {
               hintText: 'Search XHARE videos...',
               isDense: true,
               prefixIcon: Icon(XhareIcons.search, size: 17, color: palette.textMuted),
+            ),
+          ),
+          const SizedBox(height: 8),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (final sc in const [
+                  ('all', 'All Site Videos'),
+                  ('mine', 'My Videos'),
+                  ('saved', 'Saved'),
+                ])
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: ChoiceChip(
+                      label: Text(
+                        sc.$2,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                          color: _scope == sc.$1 ? Colors.white : palette.textMuted,
+                        ),
+                      ),
+                      selected: _scope == sc.$1,
+                      selectedColor: XhareColors.primary,
+                      backgroundColor: palette.surface2,
+                      checkmarkColor: Colors.white,
+                      onSelected: (_) => _load(scope: sc.$1),
+                    ),
+                  ),
+              ],
             ),
           ),
           const SizedBox(height: 10),

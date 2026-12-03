@@ -6,6 +6,7 @@ import { Avatar, Button, Icon, Modal, useToast } from '@xhare/ui';
 import { getApiBase } from '@/lib/api-base';
 import { useAuth } from '@/lib/store';
 import type { PostAttachmentItem, XharePostItem } from '@/lib/post-types';
+import { PostAuthGate } from '@/components/PostAuthGate';
 import { EmbeddedPostVideoPlayer } from './EmbeddedPostVideoPlayer';
 import { ContentOverflowMenu } from './discovery/ContentOverflowMenu';
 import { cn, formatCount, timeAgo } from '@/lib/utils';
@@ -71,6 +72,8 @@ export function PostReaderModal({
   initialCommentsOpen = false,
 }: PostReaderModalProps) {
   const me = useAuth((s) => s.me);
+  const accessToken = useAuth((s) => s.accessToken);
+  const ensureAccessToken = useAuth((s) => s.ensureAccessToken);
   const toast = useToast();
 
   const [commentsOpen, setCommentsOpen] = useState(initialCommentsOpen);
@@ -130,11 +133,16 @@ export function PostReaderModal({
 
   const handleDownloadResource = async (att: PostAttachmentItem) => {
     if (!post) return;
+    const token = accessToken || (await ensureAccessToken());
     window.open(att.url, '_blank', 'noopener,noreferrer');
     try {
       const res = await fetch(
         `${getApiBase()}/posts/${encodeURIComponent(post.id)}/attachments/${encodeURIComponent(att.id)}/download`,
-        { method: 'POST' },
+        {
+          method: 'POST',
+          credentials: 'include',
+          headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        },
       );
       if (res.ok) {
         const raw = await res.json();
@@ -268,10 +276,14 @@ export function PostReaderModal({
           {!mediaTop && post.coverUrl && !hasVideo && renderCoverBlock()}
           {!mediaTop && post.coverUrl && hasVideo && post.coverUrl !== post.videoPosterUrl && renderCoverBlock()}
 
-          {/* Formatted Article Body */}
-          <div className="space-y-4 text-[15px] leading-7 text-fg/95 whitespace-pre-line">
-            {post.body}
-          </div>
+          {/* Formatted Article Body (or sign-in gate for long-form) */}
+          {post.requiresAuth ? (
+            <PostAuthGate postId={post.id} teaser={post.teaser} />
+          ) : (
+            <div className="space-y-4 text-[15px] leading-7 text-fg/95 whitespace-pre-line">
+              {post.body}
+            </div>
+          )}
 
           {/* Tags */}
           {post.tags && post.tags.length > 0 && (
@@ -291,7 +303,7 @@ export function PostReaderModal({
           {!mediaTop && hasVideo && renderVideoBlock()}
 
           {/* External Outsourced Resource Vault Downloads */}
-          {attachments.length > 0 && (
+          {!post.requiresAuth && attachments.length > 0 && (
             <div className="space-y-2.5 rounded-2xl border border-line bg-surface-1/90 p-4">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">

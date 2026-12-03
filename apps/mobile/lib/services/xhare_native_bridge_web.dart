@@ -38,4 +38,8 @@ class XhareNativeBridgeImpl {
   static Future<String?> getInitialAuthLink() async => null;
 
   static void listenAuthCallbacks(void Function(String link) onLink) {}
+
+  static Future<String> parseP2pStreamUrl(String url, {bool isLive = false}) async => url;
+
+  static Future<void> stopP2p() async {}
 }

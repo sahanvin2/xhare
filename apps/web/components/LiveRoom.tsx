@@ -47,11 +47,20 @@ export interface LiveRoomProps {
   peakViewerCount?: number;
   totalViews?: number;
   initialLikeCount?: number;
+  initialPlaybackUrl?: string | null;
+  replayFallbackUrl?: string | null;
+  replayReady?: boolean;
 }
 
 const HEART_COLORS = ['#fe2c55', '#25f4ee', '#fbbf24', '#ec4899', '#a855f7'];
 const RTC_CONFIG: RTCConfiguration = {
-  iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }],
+  iceServers: [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun2.l.google.com:19302' },
+    { urls: 'stun:global.stun.twilio.com:3478' },
+  ],
+  iceCandidatePoolSize: 2,
 };
 
 function getCountdownLabel(iso?: string | null): string {
@@ -158,11 +167,19 @@ export function LiveRoom({
   const socketRef = useRef<Socket | null>(null);
   const hostPeersRef = useRef<Map<string, RTCPeerConnection>>(new Map());
   const viewerPeerRef = useRef<RTCPeerConnection | null>(null);
+  const hostRemoteSetRef = useRef<Set<string>>(new Set());
+  const pendingHostIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
+  const viewerRemoteSetRef = useRef(false);
+  const pendingViewerIceRef = useRef<RTCIceCandidateInit[]>([]);
   const autoThumbCapturedRef = useRef(Boolean(initialThumbUrl));
 
   const [broadcastSource, setBroadcastSource] = useState<'none' | 'camera' | 'screen'>('none');
+  const [micMuted, setMicMuted] = useState(false);
   const [remoteStreamActive, setRemoteStreamActive] = useState(false);
   const [viewerMuted, setViewerMuted] = useState(true);
+  const viewerMutedRef = useRef(viewerMuted);
+  viewerMutedRef.current = viewerMuted;
+  const [liveDims, setLiveDims] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
   const [showRtmp, setShowRtmp] = useState(false);
   const [hostKeys, setHostKeys] = useState<{ rtmpUrl?: string; streamKey?: string } | null>(null);
 
@@ -232,6 +249,8 @@ export function LiveRoom({
       if (!localStream || !mounted) return;
       const prev = hostPeersRef.current.get(watcherId);
       if (prev) prev.close();
+      hostRemoteSetRef.current.delete(watcherId);
+      pendingHostIceRef.current.delete(watcherId);
 
       const pc = new RTCPeerConnection(RTC_CONFIG);
       hostPeersRef.current.set(watcherId, pc);
@@ -245,6 +264,8 @@ export function LiveRoom({
       pc.onconnectionstatechange = () => {
         if (['failed', 'closed', 'disconnected'].includes(pc.connectionState)) {
           hostPeersRef.current.delete(watcherId);
+          hostRemoteSetRef.current.delete(watcherId);
+          pendingHostIceRef.current.delete(watcherId);
         }
       };
 
@@ -257,6 +278,8 @@ export function LiveRoom({
       if (viewerPeerRef.current) {
         viewerPeerRef.current.close();
       }
+      viewerRemoteSetRef.current = false;
+      pendingViewerIceRef.current = [];
       const pc = new RTCPeerConnection(RTC_CONFIG);
       viewerPeerRef.current = pc;
 
@@ -264,7 +287,7 @@ export function LiveRoom({
         const remoteStream = ev.streams[0] || new MediaStream([ev.track]);
         if (videoPreviewRef.current && remoteStream) {
           videoPreviewRef.current.srcObject = remoteStream;
-          videoPreviewRef.current.muted = viewerMuted;
+          videoPreviewRef.current.muted = viewerMutedRef.current;
           void videoPreviewRef.current.play().catch(() => {});
           setRemoteStreamActive(true);
         }
@@ -277,6 +300,11 @@ export function LiveRoom({
       };
 
       await pc.setRemoteDescription(new RTCSessionDescription(sdp));
+      viewerRemoteSetRef.current = true;
+      for (const queued of pendingViewerIceRef.current) {
+        await pc.addIceCandidate(new RTCIceCandidate(queued)).catch(() => {});
+      }
+      pendingViewerIceRef.current = [];
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
       socket.emit('rtc:answer', { toSocketId: fromSocketId, sdp: answer });
@@ -326,9 +354,21 @@ export function LiveRoom({
       }
     });
 
-    socket.on('rtc:watcher', (payload: { watcherId: string }) => {
-      if (isHost && payload?.watcherId) {
-        void createHostOfferForWatcher(payload.watcherId);
+    socket.on('stream:ended', () => {
+      if (viewerPeerRef.current) {
+        viewerPeerRef.current.close();
+        viewerPeerRef.current = null;
+      }
+      if (videoPreviewRef.current) videoPreviewRef.current.srcObject = null;
+      setRemoteStreamActive(false);
+      setStatus(LiveStreamStatus.ENDED);
+      setEndedAt(new Date().toISOString());
+    });
+
+    socket.on('rtc:watcher', (payload: { watcherId?: string; watcherSocketId?: string }) => {
+      const wid = payload?.watcherId || payload?.watcherSocketId;
+      if (isHost && wid) {
+        void createHostOfferForWatcher(wid);
       }
     });
 
@@ -342,13 +382,33 @@ export function LiveRoom({
       const pc = hostPeersRef.current.get(payload.fromSocketId);
       if (pc && payload.sdp) {
         await pc.setRemoteDescription(new RTCSessionDescription(payload.sdp)).catch(() => {});
+        hostRemoteSetRef.current.add(payload.fromSocketId);
+        const queued = pendingHostIceRef.current.get(payload.fromSocketId) || [];
+        for (const cand of queued) {
+          await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+        }
+        pendingHostIceRef.current.delete(payload.fromSocketId);
       }
     });
 
     socket.on('rtc:ice', async (payload: { fromSocketId: string; candidate: RTCIceCandidateInit }) => {
-      const pc = isHost ? hostPeersRef.current.get(payload.fromSocketId) : viewerPeerRef.current;
-      if (pc && payload.candidate) {
-        await pc.addIceCandidate(new RTCIceCandidate(payload.candidate)).catch(() => {});
+      if (!payload?.candidate) return;
+      if (isHost) {
+        const pc = hostPeersRef.current.get(payload.fromSocketId);
+        if (pc && hostRemoteSetRef.current.has(payload.fromSocketId)) {
+          await pc.addIceCandidate(new RTCIceCandidate(payload.candidate)).catch(() => {});
+        } else {
+          const list = pendingHostIceRef.current.get(payload.fromSocketId) || [];
+          list.push(payload.candidate);
+          pendingHostIceRef.current.set(payload.fromSocketId, list);
+        }
+      } else {
+        const pc = viewerPeerRef.current;
+        if (pc && viewerRemoteSetRef.current) {
+          await pc.addIceCandidate(new RTCIceCandidate(payload.candidate)).catch(() => {});
+        } else {
+          pendingViewerIceRef.current.push(payload.candidate);
+        }
       }
     });
 
@@ -368,6 +428,23 @@ export function LiveRoom({
       });
     });
 
+    socket.on(
+      'poll:state',
+      (p: { optionA?: string; optionB?: string; votesA?: number; votesB?: number }) => {
+        if (p.optionA) setPollOptionA(p.optionA);
+        if (p.optionB) setPollOptionB(p.optionB);
+        if (typeof p.votesA === 'number' && typeof p.votesB === 'number') {
+          setPollVotes({ a: p.votesA, b: p.votesB });
+        }
+      },
+    );
+
+    socket.on('like:update', (p: { likeCount?: number }) => {
+      if (typeof p?.likeCount === 'number') {
+        setLikes(p.likeCount);
+      }
+    });
+
     return () => {
       mounted = false;
       if (isHost) {
@@ -376,7 +453,7 @@ export function LiveRoom({
       socket.disconnect();
       socketRef.current = null;
     };
-  }, [accessToken, hostUserId, isHost, streamId, viewerMuted]);
+  }, [accessToken, hostUserId, isHost, streamId]);
 
   useEffect(() => {
     if (videoPreviewRef.current && !isHost) {
@@ -478,6 +555,9 @@ export function LiveRoom({
 
   const pushStreamToPeers = (stream: MediaStream) => {
     mediaStreamRef.current = stream;
+    stream.getAudioTracks().forEach((t) => {
+      t.enabled = !micMuted;
+    });
     if (videoPreviewRef.current) {
       videoPreviewRef.current.srcObject = stream;
       videoPreviewRef.current.muted = true;
@@ -573,9 +653,19 @@ export function LiveRoom({
     }
   };
 
+  const toggleMic = () => {
+    const nextMuted = !micMuted;
+    setMicMuted(nextMuted);
+    mediaStreamRef.current?.getAudioTracks().forEach((t) => {
+      t.enabled = !nextMuted;
+    });
+    toast.info(nextMuted ? 'Microphone muted' : 'Microphone live');
+  };
+
   const handleEndBroadcast = async () => {
     if (!isHost) return;
     stopLocalMedia();
+    socketRef.current?.emit('rtc:broadcaster-stop', { liveStreamId: streamId, ended: true });
     const token = accessToken || (await ensureAccessToken());
     const res = await fetch(`${getApiBase()}/live/${encodeURIComponent(streamId)}/end`, {
       method: 'POST',
@@ -587,7 +677,7 @@ export function LiveRoom({
     if (res?.ok) {
       setStatus(LiveStreamStatus.ENDED);
       setEndedAt(new Date().toISOString());
-      toast.info('Broadcast ended cleanly.');
+      toast.info('Broadcast ended.');
     }
   };
 
@@ -645,7 +735,10 @@ export function LiveRoom({
       if (res.ok) {
         const json = await res.json();
         const count = (json?.data ?? json)?.likeCount;
-        if (typeof count === 'number') setLikes(count);
+        if (typeof count === 'number') {
+          setLikes(count);
+          socketRef.current?.emit('stream:cheer', { liveStreamId: streamId, likeCount: count });
+        }
       } else {
         setLikes((c) => Math.max(0, c - 1));
       }
@@ -754,10 +847,19 @@ export function LiveRoom({
           </div>
         </div>
 
-        {/* Main Broadcast Video Stage */}
+        {/* Main Broadcast Video Stage (Adapts cleanly to Portrait 9:16, Square 1:1, and Landscape 16:9 without cutting edges) */}
         <div
           onContextMenu={(e) => e.preventDefault()}
-          className="relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-2xl border border-line bg-black shadow-2xl select-none"
+          className={cn(
+            'relative mx-auto flex items-center justify-center overflow-hidden rounded-2xl border border-line bg-black shadow-2xl select-none',
+            liveDims.w > 0 && liveDims.h > 0
+              ? liveDims.h > liveDims.w * 1.1
+                ? 'aspect-[9/16] max-h-[76vh] w-auto max-w-full'
+                : Math.abs(liveDims.w - liveDims.h) / Math.max(liveDims.w, liveDims.h) < 0.15
+                  ? 'aspect-square max-h-[76vh] w-auto max-w-full'
+                  : 'aspect-video w-full'
+              : 'aspect-video w-full',
+          )}
         >
           <video
             ref={videoPreviewRef}
@@ -768,6 +870,18 @@ export function LiveRoom({
             controlsList="nodownload noplaybackrate"
             disablePictureInPicture
             onContextMenu={(e) => e.preventDefault()}
+            onLoadedMetadata={(e) => {
+              const v = e.currentTarget;
+              if (v.videoWidth > 0 && v.videoHeight > 0) {
+                setLiveDims({ w: v.videoWidth, h: v.videoHeight });
+              }
+            }}
+            onResize={(e) => {
+              const v = e.currentTarget;
+              if (v.videoWidth > 0 && v.videoHeight > 0) {
+                setLiveDims({ w: v.videoWidth, h: v.videoHeight });
+              }
+            }}
             className={cn('h-full w-full object-contain', !hasActiveVideo && 'hidden')}
           />
 
@@ -809,7 +923,7 @@ export function LiveRoom({
                     {isHost
                       ? 'Click "Start Camera" or "Share Screen" below to stream live to everyone watching this room.'
                       : status === LiveStreamStatus.ENDED
-                        ? 'This LIVE broadcast has wrapped up.'
+                        ? 'This LIVE broadcast has ended. Live streams are watchable only while live.'
                         : 'Waiting for host to turn on camera or screen broadcast... Chat & gifts are open!'}
                   </p>
                 )}
@@ -930,6 +1044,16 @@ export function LiveRoom({
               >
                 {broadcastSource === 'screen' ? 'Stop Screen' : 'Share Screen'}
               </Button>
+              {broadcastSource !== 'none' && (
+                <Button
+                  size="sm"
+                  variant={micMuted ? 'danger' : 'secondary'}
+                  leftIcon={micMuted ? 'mute' : 'volume'}
+                  onClick={toggleMic}
+                >
+                  {micMuted ? 'Mic Muted' : 'Mic On'}
+                </Button>
+              )}
               <input
                 ref={coverUploadRef}
                 type="file"
@@ -977,10 +1101,20 @@ export function LiveRoom({
               {isHost && (
                 <button
                   type="button"
-                  onClick={() => setEditingPoll((v) => !v)}
+                  onClick={() => {
+                    if (editingPoll) {
+                      socketRef.current?.emit('poll:update', {
+                        liveStreamId: streamId,
+                        optionA: pollOptionA,
+                        optionB: pollOptionB,
+                      });
+                      toast.success('Poll synced to live viewers!');
+                    }
+                    setEditingPoll((v) => !v);
+                  }}
                   className="font-semibold text-accent hover:underline"
                 >
-                  {editingPoll ? 'Done' : 'Edit options'}
+                  {editingPoll ? 'Save & Sync' : 'Edit options'}
                 </button>
               )}
               <span className="text-muted">
@@ -1021,6 +1155,7 @@ export function LiveRoom({
                     onClick={() => {
                       if (isHost) return;
                       if (votedOption === opt.id) return;
+                      socketRef.current?.emit('poll:vote', { liveStreamId: streamId, option: opt.id });
                       setPollVotes((prev) => ({
                         ...prev,
                         [opt.id]: prev[opt.id] + 1,

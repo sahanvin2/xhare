@@ -40,6 +40,13 @@ export class JwtStrategy {
       throw new UnauthorizedException("Account not found.");
     }
 
+    if (payload.jti) {
+      const session = await this.prisma.client.session.findUnique({ where: { id: payload.jti } });
+      if (!session || session.userId !== user.id || session.revokedAt || session.expiresAt.getTime() <= Date.now()) {
+        throw new UnauthorizedException("Session expired or revoked.");
+      }
+    }
+
     const roles = user.roles.map((ur) => ur.role.key) as RoleKey[];
 
     return {
@@ -48,6 +55,7 @@ export class JwtStrategy {
       email: user.email,
       roles,
       isSuspended: user.isSuspended,
+      sessionId: payload.jti,
     };
   }
 }

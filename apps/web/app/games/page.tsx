@@ -15,6 +15,8 @@ import {
   SnakeGame,
   TicTacToeGame,
 } from '@/components/games/ArcadeGames';
+import { ARCADE_RANKS, GAME_LEVELS, SNAKE_SKINS, snakeSkinById, type SnakeSkinId } from '@/components/games/ArcadeMeta';
+import { GameResultOverlay } from '@/components/games/GameResultOverlay';
 import { getApiBase } from '@/lib/api-base';
 import { useAuth } from '@/lib/store';
 import { cn, formatCount } from '@/lib/utils';
@@ -174,13 +176,13 @@ const CATALOG_FALLBACK: CatalogGame[] = [
   {
     id: 'snake',
     name: 'Neon Snake Arena',
-    tagline: 'Silky 60fps neon snake solo or live multiplayer score race (no teams)',
+    tagline: '2–8 player shared-arena neon battle, tail-bite elimination, levels & rank skins',
     category: 'Arcade',
     supportsSolo: true,
     supportsBots: false,
     supportsMultiplayer: true,
     supportsTeams: false,
-    maxPlayers: 4,
+    maxPlayers: 8,
     playTime: '1–5 min',
     accentColor: '#10B981',
     iconKey: 'bolt',
@@ -293,13 +295,55 @@ export default function GamesArcadePage() {
   const [room, setRoom] = useState<GameRoom | null>(null);
   const [joinCodeInput, setJoinCodeInput] = useState('');
   const [chatDraft, setChatDraft] = useState('');
+  const [gameLevel, setGameLevel] = useState<number>(1);
+  const [gameResetKey, setGameResetKey] = useState<number>(0);
+  const [selectedSnakeSkin, setSelectedSnakeSkin] = useState<SnakeSkinId>('emerald');
+  const [playerProfile, setPlayerProfile] = useState<{
+    totalScore: number;
+    wins: number;
+    matches: number;
+    rankName: string;
+    unlockedSkins: string[];
+  }>({ totalScore: 0, wins: 0, matches: 0, rankName: 'Bronze Rookie', unlockedSkins: ['emerald'] });
+  const [lastRoomAction, setLastRoomAction] = useState<{
+    fromUserId?: string;
+    fromName?: string;
+    action: Record<string, unknown>;
+    seq: number;
+  } | null>(null);
+  const [cheerBurst, setCheerBurst] = useState<{ id: number; text: string } | null>(null);
+  const [matchResult, setMatchResult] = useState<{
+    open: boolean;
+    outcome: 'win' | 'lose' | 'draw';
+    score: number;
+    level: number;
+    summary: string;
+  }>({ open: false, outcome: 'win', score: 0, level: 1, summary: '' });
+
+  const guestDisplayName = guestSessionId ? `Guest ${guestSessionId.slice(0, 4).toUpperCase()}` : 'Guest Player';
+  const guestUsername = guestSessionId ? `guest_${guestSessionId.slice(0, 12)}` : 'guest';
+  const myDisplayName = me?.displayName || guestDisplayName;
+  const myUsername = me?.username || guestUsername;
+
+  const triggerCheerBanner = useCallback((text: string) => {
+    const id = Date.now() + Math.random();
+    setCheerBurst({ id, text });
+    window.setTimeout(() => {
+      setCheerBurst((cur) => (cur?.id === id ? null : cur));
+    }, 2600);
+  }, []);
 
   const loadMeta = useCallback(async (selectedGame?: string | null) => {
     try {
-      const [cRes, rRes, lRes] = await Promise.all([
+      const profileQs = myDisplayName ? `?displayName=${encodeURIComponent(myDisplayName)}` : '';
+      const [cRes, rRes, lRes, pRes] = await Promise.all([
         fetch(`${getApiBase()}/games/catalog`),
         fetch(`${getApiBase()}/games/rooms`),
         fetch(`${getApiBase()}/games/leaderboard${selectedGame ? `?gameId=${encodeURIComponent(selectedGame)}` : ''}`),
+        fetch(`${getApiBase()}/games/profile${profileQs}`, {
+          credentials: 'include',
+          headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
+        }).catch(() => null),
       ]);
       const cJson = cRes.ok ? await cRes.json() : [];
       const rJson = rRes.ok ? await rRes.json() : [];
@@ -312,8 +356,21 @@ export default function GamesArcadePage() {
       setCatalog(mergedCatalog);
       setOpenRooms(Array.isArray(rJson?.data ?? rJson) ? (rJson?.data ?? rJson) : []);
       setLeaderboard(Array.isArray(lJson?.data ?? lJson) ? (lJson?.data ?? lJson) : []);
+      if (pRes?.ok) {
+        const pJson = await pRes.json();
+        const prof = pJson?.data ?? pJson;
+        if (prof && typeof prof.rankName === 'string') {
+          setPlayerProfile({
+            totalScore: Number(prof.totalScore ?? 0),
+            wins: Number(prof.wins ?? 0),
+            matches: Number(prof.matches ?? 0),
+            rankName: prof.rankName,
+            unlockedSkins: Array.isArray(prof.unlockedSkins) ? prof.unlockedSkins : ['emerald'],
+          });
+        }
+      }
     } catch {}
-  }, []);
+  }, [accessToken, myDisplayName]);
 
   useEffect(() => {
     void loadMeta(activeGameId);
@@ -378,13 +435,29 @@ export default function GamesArcadePage() {
     sock.on('room:started', (r: GameRoom) => setRoom(r));
     sock.on('room:chat', (msg: RoomChatMessage) => {
       setRoom((prev) => (prev ? { ...prev, chat: [...prev.chat.slice(-80), msg] } : prev));
+      if (QUICK_EMOJIS.includes(msg.text)) {
+        triggerCheerBanner(`${msg.text} ${msg.displayName}`);
+      }
+    });
+    sock.on('room:action', (payload: { fromUserId?: string; fromName?: string; action?: Record<string, unknown> }) => {
+      if (payload?.action) {
+        if (payload.action.type === 'cheer' && typeof payload.action.text === 'string') {
+          triggerCheerBanner(`${payload.action.text} ${payload.fromName || 'Player'}`);
+        }
+        setLastRoomAction({
+          fromUserId: payload.fromUserId,
+          fromName: payload.fromName,
+          action: payload.action,
+          seq: Date.now() + Math.random(),
+        });
+      }
     });
     sock.on('room:error', (err: { message?: string }) => {
       toast.error(err?.message || 'Could not join room');
     });
     socketRef.current = sock;
     return sock;
-  }, [accessToken, guestSessionId, me?.displayName, toast]);
+  }, [accessToken, guestSessionId, me?.displayName, toast, triggerCheerBanner]);
 
   useEffect(() => {
     return () => {
@@ -455,33 +528,40 @@ export default function GamesArcadePage() {
     setChatDraft('');
   };
 
-  const guestDisplayName = guestSessionId ? `Guest ${guestSessionId.slice(0, 4).toUpperCase()}` : 'Guest Player';
-  const guestUsername = guestSessionId ? `guest_${guestSessionId.slice(0, 12)}` : 'guest';
-  const myDisplayName = me?.displayName || guestDisplayName;
-  const myUsername = me?.username || guestUsername;
-
-  const handleGameEnd = (score: number, won: boolean, summary: string) => {
-    if (!activeGameId) return;
-    toast.success(`${summary} · +${score} pts`);
-    fetch(`${getApiBase()}/games/score`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-      },
-      body: JSON.stringify({
-        gameId: activeGameId,
+  const handleGameEnd = useCallback(
+    (score: number, won: boolean, summary: string) => {
+      if (!activeGameId) return;
+      const isDraw = /\bdraw\b|\btie\b/i.test(summary);
+      const outcome: 'win' | 'lose' | 'draw' = isDraw ? 'draw' : won ? 'win' : 'lose';
+      setMatchResult({
+        open: true,
+        outcome,
         score,
-        won,
-        mode: room ? room.mode : 'solo',
-        username: myUsername,
-        displayName: myDisplayName,
-      }),
-    })
-      .then(() => loadMeta(activeGameId))
-      .catch(() => {});
-  };
+        level: gameLevel,
+        summary,
+      });
+      fetch(`${getApiBase()}/games/score`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        },
+        body: JSON.stringify({
+          gameId: activeGameId,
+          score,
+          won,
+          level: gameLevel,
+          mode: room ? room.mode : 'solo',
+          username: myUsername,
+          displayName: myDisplayName,
+        }),
+      })
+        .then(() => loadMeta(activeGameId))
+        .catch(() => {});
+    },
+    [accessToken, activeGameId, gameLevel, loadMeta, myDisplayName, myUsername, room],
+  );
 
   const guestUserId = guestSessionId ? `guest_${guestSessionId}` : '';
   const myPlayer = room?.players.find(
@@ -534,7 +614,31 @@ export default function GamesArcadePage() {
       roomState: room?.state ?? {},
       turnSeat: room?.turnSeat ?? 0,
       roomSeats: room?.players.map((p) => p.seat) ?? [0],
-      playerNames: room?.players.map((p) => p.displayName) ?? [me?.displayName || 'You', 'Bot'],
+      roomPlayers:
+        room?.players.map((p) => ({
+          userId: p.userId,
+          seat: p.seat,
+          displayName: p.displayName,
+          team: p.team,
+          score: p.score,
+          isHost: p.isHost,
+        })) ?? [],
+      myUserId: myPlayer?.userId || me?.id || guestUserId || 'local',
+      playerNames: room?.players.map((p) => p.displayName) ?? [myDisplayName, 'Bot'],
+      level: gameLevel,
+      onLevelChange: (lv: number) => {
+        setGameLevel(lv);
+        setGameResetKey((k) => k + 1);
+      },
+      selectedSnakeSkin,
+      unlockedSkins: playerProfile.unlockedSkins,
+      playerRankName: playerProfile.rankName,
+      onSelectSnakeSkin: (skinId: SnakeSkinId) => setSelectedSnakeSkin(skinId),
+      roomActionSignal: lastRoomAction,
+      onEmitAction: (action: Record<string, unknown>) => {
+        if (!room) return;
+        ensureSocket().emit('room:action', { code: room.code, action });
+      },
       onSyncState: (patch: { state: Record<string, unknown>; turnSeat?: number; status?: 'PLAYING' | 'FINISHED'; winnerText?: string | null }) => {
         if (!room) return;
         ensureSocket().emit('room:state', { code: room.code, ...patch });
@@ -545,16 +649,17 @@ export default function GamesArcadePage() {
       onGameEnd: handleGameEnd,
     };
 
+    const k = `${activeGameId}-${gameResetKey}-${gameLevel}-${room?.code ?? 'solo'}`;
     switch (activeGameId) {
-      case 'ludo': return <LudoGame {...commonProps} />;
-      case 'tictactoe': return <TicTacToeGame {...commonProps} />;
-      case 'connect4': return <ConnectFourGame {...commonProps} />;
-      case 'snake': return <SnakeGame {...commonProps} />;
-      case '2048': return <Game2048 {...commonProps} />;
-      case 'pong': return <PongGame {...commonProps} />;
-      case 'memory': return <MemoryMatchGame {...commonProps} />;
-      case 'checkers': return <CheckersGame {...commonProps} />;
-      case 'racing': return <CarRacingGame {...commonProps} />;
+      case 'ludo': return <LudoGame key={k} {...commonProps} />;
+      case 'tictactoe': return <TicTacToeGame key={k} {...commonProps} />;
+      case 'connect4': return <ConnectFourGame key={k} {...commonProps} />;
+      case 'snake': return <SnakeGame key={k} {...commonProps} />;
+      case '2048': return <Game2048 key={k} {...commonProps} />;
+      case 'pong': return <PongGame key={k} {...commonProps} />;
+      case 'memory': return <MemoryMatchGame key={k} {...commonProps} />;
+      case 'checkers': return <CheckersGame key={k} {...commonProps} />;
+      case 'racing': return <CarRacingGame key={k} {...commonProps} />;
       default: return null;
     }
   };
@@ -563,41 +668,48 @@ export default function GamesArcadePage() {
     <PageShell className={cn('max-w-[1400px]', activeGameId ? 'pb-16 md:pt-14' : 'pb-28 md:pt-16')}>
       {/* Header — Hidden during active gameplay so the full game board & dice fit 100% inside one screen! */}
       {!activeGameId && (
-        <div className="rounded-2xl border border-line bg-gradient-to-br from-[#1b0c18] via-surface-1 to-[#0a1a24] p-5 sm:p-6">
-          <div className="flex flex-col gap-4">
-            <div className="flex items-center gap-4 pr-36 sm:pr-44">
+        <div className="rounded-2xl border border-line bg-gradient-to-br from-[#141724] via-[#10121c] to-[#0a0b10] p-4 sm:p-5">
+          <div className="flex flex-col gap-3.5">
+            <div className="flex items-center gap-3.5">
               <img
                 src="/logos/hub_games.webp"
                 alt="XHARE Arcade"
-                width={64}
-                height={64}
-                className="h-16 w-16 shrink-0 rounded-2xl object-cover shadow-lg ring-1 ring-white/15"
+                width={56}
+                height={56}
+                className="h-12 w-12 shrink-0 rounded-2xl object-cover shadow-lg ring-1 ring-white/15 sm:h-14 sm:w-14"
               />
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h1 className="text-2xl font-black text-fg">XHARE Games</h1>
-                  <Badge variant="creator">MULTIPLAYER &amp; TEAMS</Badge>
+                  <h1 className="text-xl font-black text-fg sm:text-2xl">XHARE Games</h1>
+                  <span className="rounded-full border border-accent/35 bg-accent/10 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-accent">
+                    Solo · 1v1 · Races
+                  </span>
                 </div>
-                <p className="mt-0.5 text-xs text-muted sm:text-sm">
-                  Solo vs AI, 1v1 Friends, 2v2 Teams &amp; In-Game Text Chat.
+                <p className="mt-0.5 text-xs leading-snug text-muted sm:text-sm">
+                  Play Web ↔ Mobile together with instant room codes &amp; in-game text chat.
                 </p>
               </div>
             </div>
 
             {/* Join by Room Code */}
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-2">
               <input
                 value={joinCodeInput}
                 onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') joinRoomByCode(joinCodeInput);
                 }}
-                placeholder="Enter Friend Room Code (e.g. XH4829)"
+                placeholder="Enter 6-letter Room Code..."
                 maxLength={8}
-                className="h-10 w-64 rounded-full border border-line bg-black/45 px-4 text-xs font-bold uppercase tracking-wider text-fg placeholder:normal-case placeholder:tracking-normal placeholder:text-muted focus:border-primary focus:outline-none"
+                className="h-10 min-w-0 flex-1 rounded-full border border-line bg-black/50 px-4 text-xs font-bold uppercase tracking-wider text-fg placeholder:normal-case placeholder:tracking-normal placeholder:text-muted focus:border-primary focus:outline-none sm:max-w-sm sm:text-sm"
               />
-              <Button size="sm" variant="primary" className="h-10 rounded-full px-5" onClick={() => joinRoomByCode(joinCodeInput)}>
-                Join Room
+              <Button
+                size="sm"
+                variant="primary"
+                className="h-10 shrink-0 rounded-full px-5 font-black"
+                onClick={() => joinRoomByCode(joinCodeInput)}
+              >
+                Join
               </Button>
             </div>
           </div>
@@ -606,8 +718,8 @@ export default function GamesArcadePage() {
 
       {/* ACTIVE GAME ARENA + MULTIPLAYER ROOM & IN-GAME CHAT */}
       {activeGameId && activeGameMeta ? (
-        <div className="grid gap-4 xl:grid-cols-[1fr_280px]">
-          <div className="rounded-2xl border border-line bg-surface-1 p-3.5 sm:p-4">
+        <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1fr)_280px]">
+          <div className="min-w-0 overflow-hidden rounded-2xl border border-line bg-surface-1 p-2.5 sm:p-4">
             <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2">
               <div className="flex items-center gap-2.5">
                 <Button size="sm" variant="secondary" leftIcon="back" className="rounded-full" onClick={leaveRoom}>
@@ -698,12 +810,90 @@ export default function GamesArcadePage() {
             </div>
 
             {room?.winnerText && (
-              <div className="mb-4 rounded-xl border border-amber-400/40 bg-amber-500/15 px-4 py-2.5 text-center text-sm font-black text-amber-300">
+              <div className="mb-3 rounded-xl border border-amber-400/50 bg-amber-500/15 px-4 py-2.5 text-center text-sm font-black text-amber-300 shadow-lg">
                 🏆 {room.winnerText}
               </div>
             )}
 
-            <div className="flex justify-center py-2">{renderActiveGame()}</div>
+            {/* High-Visibility Live Match HUD + Cheers Strip (Web & Mobile Responsive) */}
+            {room && (
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-accent/35 bg-gradient-to-r from-[#190c18] via-surface-2 to-[#0b1922] px-3.5 py-2.5">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className={cn('inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 font-black', room.status === 'PLAYING' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300')}>
+                    <span className={cn('h-2 w-2 rounded-full', room.status === 'PLAYING' ? 'bg-emerald-400 animate-ping' : 'bg-amber-400')} />
+                    {room.status === 'PLAYING' ? 'LIVE MATCH' : room.status === 'FINISHED' ? 'FINISHED' : `LOBBY ${room.players.length}/${room.maxPlayers}`}
+                  </span>
+                  {room.status === 'PLAYING' && activeGameId !== 'snake' && activeGameId !== 'pong' && (
+                    <span className="rounded-full border border-primary/40 bg-primary/15 px-3 py-1 font-black text-primary">
+                      {myPlayer?.seat === room.turnSeat ? '⚡ YOUR TURN' : `⏳ ${room.players.find((p) => p.seat === room.turnSeat)?.displayName || 'Player'}'s Turn`}
+                    </span>
+                  )}
+                  {activeGameId === 'snake' && (
+                    <span className="rounded-full border border-emerald-400/40 bg-emerald-500/15 px-3 py-1 font-black text-emerald-300">
+                      🐍 {room.players.length}/{room.maxPlayers} Snakes Shared Arena
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-1">
+                  {['🔥', '👏', '🎉', '🏆'].map((em) => (
+                    <button
+                      key={em}
+                      type="button"
+                      onClick={() => {
+                        ensureSocket().emit('room:action', { code: room.code, action: { type: 'cheer', text: em } });
+                        sendRoomChat(em);
+                        triggerCheerBanner(`${em} ${myDisplayName}`);
+                      }}
+                      className="rounded-full border border-white/15 bg-white/5 px-2.5 py-1 text-xs hover:border-primary hover:bg-primary/20 active:scale-95"
+                      title="Send live mid-screen cheer"
+                    >
+                      {em}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Shared Level Picker + Player Rank Badge */}
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-surface-2/60 px-3 py-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-black uppercase tracking-wider text-muted mr-1">Level:</span>
+                {(GAME_LEVELS[activeGameId] ?? []).map((lv) => (
+                  <button
+                    key={lv.level}
+                    type="button"
+                    disabled={Boolean(room && !myPlayer?.isHost)}
+                    onClick={() => {
+                      setGameLevel(lv.level);
+                      setGameResetKey((k) => k + 1);
+                    }}
+                    title={lv.subtitle}
+                    className={cn(
+                      'rounded-full px-2.5 py-1 text-[11px] font-extrabold transition-all disabled:opacity-50',
+                      gameLevel === lv.level
+                        ? 'bg-primary text-white shadow'
+                        : 'border border-line bg-surface-1 text-muted hover:text-fg',
+                    )}
+                  >
+                    Lv.{lv.level}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center gap-2 text-[11px] font-bold">
+                <span className="rounded-full border border-amber-400/35 bg-amber-400/10 px-2.5 py-0.5 text-amber-300">
+                  🏅 {playerProfile.rankName} · {playerProfile.totalScore} pts
+                </span>
+              </div>
+            </div>
+
+            <div className="relative flex justify-center py-2">
+              {cheerBurst && (
+                <div className="pointer-events-none fixed left-1/2 top-1/2 z-[220] -translate-x-1/2 -translate-y-1/2 animate-bounce rounded-full border-2 border-amber-300/70 bg-black/80 px-6 py-3 text-xl font-black text-white shadow-[0_0_40px_rgba(251,191,36,0.55)] backdrop-blur-md">
+                  ✨ {cheerBurst.text} ✨
+                </div>
+              )}
+              {renderActiveGame()}
+            </div>
           </div>
 
           {/* Right Sidebar: Team Roster + Live In-Game Text Chat OR Leaderboard */}
@@ -735,20 +925,30 @@ export default function GamesArcadePage() {
                     </div>
                   </div>
                   <div className="space-y-1.5">
-                    {room.players.map((p) => (
-                      <div key={p.socketId} className="flex items-center justify-between rounded-xl bg-surface-2 px-3 py-2 text-xs">
-                        <div>
-                          <span className="font-bold text-fg">{p.displayName}</span>
-                          {p.isHost && <span className="ml-1.5 text-[10px] text-amber-400">★ Host</span>}
+                    {room.players.map((p) => {
+                      const isTurn = room.status === 'PLAYING' && activeGameId !== 'snake' && activeGameId !== 'pong' && room.turnSeat === p.seat;
+                      return (
+                        <div
+                          key={p.socketId}
+                          className={cn(
+                            'flex items-center justify-between rounded-xl border px-3 py-2 text-xs transition-all',
+                            isTurn ? 'border-primary bg-primary/15 shadow-sm' : 'border-transparent bg-surface-2',
+                          )}
+                        >
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className={cn('h-2 w-2 shrink-0 rounded-full', isTurn ? 'bg-primary animate-pulse' : 'bg-emerald-400')} />
+                            <span className="truncate font-bold text-fg">{p.displayName}</span>
+                            {p.isHost && <span className="shrink-0 text-[10px] text-amber-400">★ Host</span>}
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-bold', p.team === 'ALPHA' ? 'bg-primary/20 text-primary' : 'bg-accent/20 text-accent')}>
+                              {room.mode === '2v2' ? p.team : `P${p.seat + 1}`}
+                            </span>
+                            <span className="font-mono font-bold text-fg">{p.score}</span>
+                          </div>
                         </div>
-                        <div className="flex items-center gap-2">
-                          <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-bold', p.team === 'ALPHA' ? 'bg-primary/20 text-primary' : 'bg-accent/20 text-accent')}>
-                            {p.team}
-                          </span>
-                          <span className="font-mono font-bold text-fg">{p.score}</span>
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
 
@@ -841,17 +1041,18 @@ export default function GamesArcadePage() {
             </section>
           )}
 
-          {/* Clean Borderless 3x3 Arcade Grid — Big Custom Logo + Bold Game Name Only */}
-          <div className="grid grid-cols-3 gap-5 sm:gap-7">
+          {/* Clean Borderless 3x3 Arcade Grid — Big Glossy Logo + Bold Game Name (Web & Mobile Parity) */}
+          <div className="grid grid-cols-3 gap-2.5 sm:gap-6">
             {catalog.map((g) => (
-              <div
+              <button
                 key={g.id}
+                type="button"
                 onClick={() => {
                   setRoom(null);
                   setPlayMode('solo');
                   setActiveGameId(g.id);
                 }}
-                className="group relative flex cursor-pointer flex-col items-center justify-center rounded-2xl px-2 py-4 text-center transition-transform hover:scale-[1.03]"
+                className="group relative flex cursor-pointer flex-col items-center justify-start rounded-2xl px-1.5 py-2.5 text-center transition-all hover:scale-[1.03] hover:bg-surface-2/60 active:scale-95 sm:px-3 sm:py-4"
               >
                 <img
                   src={gameLogoFor(g.id)}
@@ -859,40 +1060,42 @@ export default function GamesArcadePage() {
                   width={96}
                   height={96}
                   loading="eager"
-                  className="h-[82px] w-[82px] shrink-0 rounded-[22px] object-cover shadow-2xl transition-transform group-hover:scale-105 sm:h-[96px] sm:w-[96px]"
+                  className="h-[74px] w-[74px] shrink-0 rounded-[20px] object-cover shadow-2xl transition-transform group-hover:scale-105 sm:h-[96px] sm:w-[96px] sm:rounded-[24px]"
                 />
-                <h2 className="mt-3 text-[15px] font-black tracking-tight text-fg sm:text-[17px]">{g.name}</h2>
-
-                <div
-                  className="mt-3 flex w-full max-w-[210px] gap-1.5"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    className="h-8 flex-1 rounded-full text-xs"
-                    onClick={() => {
-                      setRoom(null);
-                      setPlayMode('solo');
-                      setActiveGameId(g.id);
-                    }}
-                  >
-                    Play
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    className="h-8 flex-1 rounded-full text-xs"
-                    onClick={() => createMultiplayerRoom(g.id, g.supportsTeams ? '2v2' : g.maxPlayers > 2 ? 'party' : '1v1')}
-                  >
-                    {g.supportsTeams ? 'Team Code' : g.maxPlayers > 2 ? 'Race Room' : '1v1 Room'}
-                  </Button>
-                </div>
-              </div>
+                <h2 className="mt-2 line-clamp-2 text-[12px] font-black leading-tight tracking-tight text-fg sm:mt-3 sm:text-[15px]">
+                  {g.name}
+                </h2>
+              </button>
             ))}
           </div>
+          {/* Bottom Overlay + Clean Ending */}
         </div>
       )}
+
+      <GameResultOverlay
+        open={matchResult.open}
+        outcome={matchResult.outcome}
+        gameName={activeGameMeta?.name || 'XHARE Arcade'}
+        score={matchResult.score}
+        level={matchResult.level}
+        summary={matchResult.summary}
+        rankName={playerProfile.rankName}
+        hasNextLevel={matchResult.outcome === 'win' && gameLevel < 5}
+        onNextLevel={() => {
+          setMatchResult((m) => ({ ...m, open: false }));
+          setGameLevel((lv) => Math.min(5, lv + 1));
+          setGameResetKey((k) => k + 1);
+        }}
+        onPlayAgain={() => {
+          setMatchResult((m) => ({ ...m, open: false }));
+          setGameResetKey((k) => k + 1);
+        }}
+        onClose={() => setMatchResult((m) => ({ ...m, open: false }))}
+        onExit={() => {
+          setMatchResult((m) => ({ ...m, open: false }));
+          leaveRoom();
+        }}
+      />
     </PageShell>
   );
 }

@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 
+import { safeNextPath } from '@/lib/safe-next';
+
 function getOrigin(req: NextRequest): string {
   const proto = req.headers.get('x-forwarded-proto') || req.nextUrl.protocol.replace(':', '') || 'http';
   const host = req.headers.get('x-forwarded-host') || req.headers.get('host') || 'localhost:3000';
@@ -41,12 +43,13 @@ export async function GET(req: NextRequest) {
     const oauthNext = req.cookies.get('xhare_oauth_next')?.value || '';
     const isMobileWeb = oauthNext === '/mobile/' || oauthNext === 'mobile';
     const isNativeApp = oauthNext === 'app';
+    const safeNext = safeNextPath(oauthNext);
 
     const targetRedirect = isMobileWeb
       ? `${origin}/mobile/?oauth_token=${encodeURIComponent(payload.accessToken ?? '')}&oauth_refresh=${encodeURIComponent(payload.refreshToken ?? '')}`
       : isNativeApp
         ? `xhare://auth/callback?accessToken=${encodeURIComponent(payload.accessToken ?? '')}&refreshToken=${encodeURIComponent(payload.refreshToken ?? '')}`
-        : `${origin}/auth/callback`;
+        : `${origin}/auth/callback?next=${encodeURIComponent(safeNext)}`;
 
     const res = NextResponse.redirect(targetRedirect);
     res.cookies.delete('xhare_oauth_state');

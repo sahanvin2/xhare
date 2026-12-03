@@ -22,12 +22,11 @@ import { ContentOverflowMenu } from './discovery/ContentOverflowMenu';
 import { PostCommentsDrawer } from './discovery/PostCommentsDrawer';
 import { PostEditorModal } from './discovery/PostEditorModal';
 import { RichArticleContent, stripFormattingForExcerpt } from './discovery/RichArticleContent';
-import { RichTextEditorField } from './discovery/RichTextEditorField';
 import { SriLankaDottedMap } from './SriLankaDottedMap';
 import { getApiBase } from '@/lib/api-base';
-import type { PickerVideoItem, XharePostItem } from '@/lib/post-types';
-import { useAuth, useUI } from '@/lib/store';
-import { cn, formatCount, formatDuration, timeAgo } from '@/lib/utils';
+import type { PostAttachmentItem, XharePostItem } from '@/lib/post-types';
+import { extractApiError, fetchWithAuth, useAuth, useUI } from '@/lib/store';
+import { cn, formatCount, timeAgo } from '@/lib/utils';
 
 interface CommunityItem {
   id: string;
@@ -91,6 +90,13 @@ interface CommunityPostItem {
   videoTitle?: string | null;
   videoPosterUrl?: string | null;
   coverUrl?: string | null;
+  mediaPosition?: 'TOP' | 'BOTTOM';
+  attachments?: PostAttachmentItem[];
+  requiresAuth?: boolean;
+  isLongForm?: boolean;
+  teaser?: string | null;
+  commentsDisabled?: boolean;
+  readTimeMin?: number;
   likeCount: number;
   commentCount: number;
   shareCount: number;
@@ -270,6 +276,8 @@ export function CommunitiesHubClient() {
   const toast = useToast();
 
   const [communities, setCommunities] = useState<CommunityItem[]>([]);
+  const communitiesRef = useRef<CommunityItem[]>([]);
+  communitiesRef.current = communities;
   const [selectedId, setSelectedId] = useState<string>('');
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
@@ -288,7 +296,6 @@ export function CommunitiesHubClient() {
     banned: CommunityMemberItem[];
   }>({ active: [], pending: [], banned: [] });
   const [analyticsData, setAnalyticsData] = useState<CommunityAnalyticsData | null>(null);
-  const [pickerVideos, setPickerVideos] = useState<PickerVideoItem[]>([]);
 
   // Live Chat input
   const [chatInput, setChatInput] = useState('');
@@ -332,12 +339,6 @@ export function CommunitiesHubClient() {
   // Create Community Post / Collab Modal state
   const [postModalOpen, setPostModalOpen] = useState(false);
   const [isCollabMode, setIsCollabMode] = useState(false);
-  const [collabType, setCollabType] = useState<'VIDEO_COLLAB' | 'CO_ARTICLE'>('VIDEO_COLLAB');
-  const [postTitle, setPostTitle] = useState('');
-  const [postSubtitle, setPostSubtitle] = useState('');
-  const [postBody, setPostBody] = useState('');
-  const [attachedVideoId, setAttachedVideoId] = useState('');
-  const [submittingPost, setSubmittingPost] = useState(false);
 
   // Contribute to Collab Modal state
   const [collabTarget, setCollabTarget] = useState<CommunityPostItem | null>(null);
@@ -370,12 +371,9 @@ export function CommunitiesHubClient() {
   const loadCommunities = useCallback(async () => {
     setLoading(true);
     try {
-      const token = me ? await getAuthToken() : null;
-      const res = await fetch(`${getApiBase()}/communities`, {
-        credentials: 'include',
-        cache: 'no-store',
-        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-      });
+      const res = me
+        ? await fetchWithAuth(`${getApiBase()}/communities`, { cache: 'no-store' })
+        : await fetch(`${getApiBase()}/communities`, { credentials: 'include', cache: 'no-store' });
       if (res.ok) {
         const raw = await res.json();
         const items = (raw?.data?.items || raw?.items || []) as CommunityItem[];
@@ -402,11 +400,24 @@ export function CommunitiesHubClient() {
   }, [me, getAuthToken]);
 
   const loadActiveWorkspace = useCallback(
-    async (commId: string) => {
+    async (commId: string, canModerateOverride?: boolean) => {
       if (!commId) return;
+      const target = communitiesRef.current.find((c) => c.id === commId);
+      const canModerate =
+        canModerateOverride ??
+        Boolean(
+          me &&
+            target &&
+            (target.myRole === 'ADMIN' ||
+              target.myRole === 'MODERATOR' ||
+              target.canModerate ||
+              target.canManage ||
+              target.creatorId === me.id),
+        );
       const api = getApiBase();
       const token = me ? await getAuthToken() : null;
       const headers = token ? { Authorization: `Bearer ${token}` } : undefined;
+      const emptyMembers = { active: [], pending: [], banned: [] };
       const [postsRes, chatRes, membersRes, analyticsRes] = await Promise.all([
         fetch(`${api}/communities/${encodeURIComponent(commId)}/posts`, {
           credentials: 'include',
@@ -418,23 +429,23 @@ export function CommunitiesHubClient() {
           cache: 'no-store',
           headers,
         }).catch(() => null),
-        fetch(`${api}/communities/${encodeURIComponent(commId)}/members`, {
-          credentials: 'include',
-          cache: 'no-store',
-          headers,
-        }).catch(() => null),
-        fetch(`${api}/communities/${encodeURIComponent(commId)}/analytics`, {
-          credentials: 'include',
-          cache: 'no-store',
-          headers,
-        }).catch(() => null),
+        canModerate
+          ? fetchWithAuth(`${api}/communities/${encodeURIComponent(commId)}/members`, {
+              cache: 'no-store',
+            }).catch(() => null)
+          : Promise.resolve(null),
+        canModerate
+          ? fetchWithAuth(`${api}/communities/${encodeURIComponent(commId)}/analytics`, {
+              cache: 'no-store',
+            }).catch(() => null)
+          : Promise.resolve(null),
       ]);
 
       if (postsRes?.ok) {
         const rawP = await postsRes.json();
         const payload = rawP?.data ?? rawP;
         setCommunityPosts(payload?.items || []);
-        setPendingPosts(payload?.pendingItems || []);
+        setPendingPosts(canModerate ? payload?.pendingItems || [] : []);
       }
       if (chatRes?.ok) {
         const rawC = await chatRes.json();
@@ -448,10 +459,14 @@ export function CommunitiesHubClient() {
           pending: payload?.pending || [],
           banned: payload?.banned || [],
         });
+      } else {
+        setMembersData(emptyMembers);
       }
       if (analyticsRes?.ok) {
         const rawA = await analyticsRes.json();
         setAnalyticsData((rawA?.data ?? rawA) as CommunityAnalyticsData);
+      } else {
+        setAnalyticsData(null);
       }
     },
     [me, getAuthToken],
@@ -460,26 +475,6 @@ export function CommunitiesHubClient() {
   useEffect(() => {
     void loadCommunities();
   }, [loadCommunities]);
-
-  // Load real videos for attaching to community posts
-  useEffect(() => {
-    let active = true;
-    (async () => {
-      const token = me ? await getAuthToken() : null;
-      const qs = new URLSearchParams({ scope: 'all' });
-      const res = await fetch(`${getApiBase()}/posts/video-picker?${qs.toString()}`, {
-        credentials: 'include',
-        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-      }).catch(() => null);
-      if (!res?.ok || !active) return;
-      const raw = await res.json();
-      const items = (raw?.data?.items || raw?.items || []) as PickerVideoItem[];
-      if (active) setPickerVideos(items);
-    })();
-    return () => {
-      active = false;
-    };
-  }, [me, getAuthToken]);
 
   // Deep-link ?group=<slug>
   useEffect(() => {
@@ -493,12 +488,38 @@ export function CommunitiesHubClient() {
     }
   }, [communities, selectedId]);
 
-  useEffect(() => {
-    void loadActiveWorkspace(selectedId);
-  }, [selectedId, loadActiveWorkspace]);
-
   const activeCommunity =
     communities.find((c) => c.id === selectedId) || communities[0] || null;
+
+  const isCommunityAdmin = Boolean(
+    me &&
+      activeCommunity &&
+      (activeCommunity.myRole === 'ADMIN' ||
+        activeCommunity.canManage ||
+        activeCommunity.creatorId === me.id),
+  );
+  const isCommunityModOrAdmin = Boolean(
+    me &&
+      activeCommunity &&
+      (isCommunityAdmin ||
+        activeCommunity.myRole === 'MODERATOR' ||
+        activeCommunity.canModerate),
+  );
+
+  useEffect(() => {
+    void loadActiveWorkspace(selectedId, isCommunityModOrAdmin);
+  }, [selectedId, isCommunityModOrAdmin, loadActiveWorkspace]);
+
+  // Guard restricted community tabs cleanly if user logs out or switches to a community they don't moderate
+  useEffect(() => {
+    if (
+      (!isCommunityModOrAdmin &&
+        (activeTab === 'members' || activeTab === 'moderation' || activeTab === 'analytics')) ||
+      (!isCommunityAdmin && activeTab === 'settings')
+    ) {
+      setActiveTab('feed');
+    }
+  }, [activeTab, isCommunityAdmin, isCommunityModOrAdmin]);
 
   // Populate Settings editor when active community changes
   useEffect(() => {
@@ -537,19 +558,18 @@ export function CommunitiesHubClient() {
       return;
     }
     try {
-      const token = await getAuthToken();
-      const res = await fetch(`${getApiBase()}/communities/${encodeURIComponent(comm.id)}/join`, {
+      const res = await fetchWithAuth(`${getApiBase()}/communities/${encodeURIComponent(comm.id)}/join`, {
         method: 'POST',
-        credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ rulesAccepted }),
       });
       const raw = await res.json().catch(() => ({}));
       if (!res.ok) {
-        toast.error(raw?.message || raw?.error?.detail || 'Could not update membership.');
+        if (res.status === 401) {
+          toast.error('Your session expired. Please log in again to join communities.');
+          return;
+        }
+        toast.error(extractApiError(raw, 'Could not update membership.'));
         return;
       }
       const data = raw?.data ?? raw;
@@ -753,67 +773,6 @@ export function CommunitiesHubClient() {
     }
   };
 
-  const handleCreateCommunityPost = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!me) {
-      toast.info('Please log in to publish in communities.');
-      return;
-    }
-    if (!activeCommunity || !postTitle.trim() || !postBody.trim()) return;
-    setSubmittingPost(true);
-    try {
-      const token = await getAuthToken();
-      const pickedVideo = pickerVideos.find((v) => v.id === attachedVideoId);
-      const res = await fetch(
-        `${getApiBase()}/communities/${encodeURIComponent(activeCommunity.id)}/posts`,
-        {
-          method: 'POST',
-          credentials: 'include',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
-          },
-          body: JSON.stringify({
-            kind: isCollabMode ? 'COLLAB' : pickedVideo ? 'VIDEO_POST' : 'POST',
-            title: postTitle.trim(),
-            subtitle: postSubtitle.trim(),
-            body: postBody.trim(),
-            category: isCollabMode ? 'Collab Project' : activeCommunity.category,
-            isCollab: isCollabMode,
-            collabType: isCollabMode ? collabType : undefined,
-            videoId: attachedVideoId || undefined,
-            videoUrl: pickedVideo?.videoUrl || undefined,
-            videoTitle: pickedVideo?.title || undefined,
-            videoPosterUrl: pickedVideo?.thumbUrl || undefined,
-            coverUrl: pickedVideo?.thumbUrl || undefined,
-          }),
-        },
-      );
-      if (res.ok) {
-        const raw = await res.json();
-        const created = raw?.data ?? raw;
-        toast.success(
-          created?.moderationStatus === 'PENDING'
-            ? 'Post submitted to Community Moderators for approval!'
-            : isCollabMode
-              ? 'Open Collaboration published!'
-              : 'Post published to community!',
-        );
-        setPostModalOpen(false);
-        setPostTitle('');
-        setPostSubtitle('');
-        setPostBody('');
-        setAttachedVideoId('');
-        await Promise.all([loadCommunities(), loadActiveWorkspace(activeCommunity.id)]);
-      } else {
-        const raw = await res.json().catch(() => ({}));
-        toast.error(raw?.message || 'Could not publish community post.');
-      }
-    } finally {
-      setSubmittingPost(false);
-    }
-  };
-
   const handleContributeCollab = async (e: FormEvent) => {
     e.preventDefault();
     if (!me) {
@@ -917,14 +876,6 @@ export function CommunitiesHubClient() {
 
   const shownPosts =
     activeTab === 'collab' ? communityPosts.filter((p) => p.isCollab) : communityPosts;
-  const isCommunityAdmin = Boolean(
-    activeCommunity &&
-      (activeCommunity.myRole === 'ADMIN' || (me?.id && activeCommunity.creatorId === me.id)),
-  );
-  const isCommunityModOrAdmin = Boolean(
-    activeCommunity && (isCommunityAdmin || activeCommunity.myRole === 'MODERATOR'),
-  );
-
   const isPrivateLocked = Boolean(
     activeCommunity &&
       activeCommunity.privacy === 'PRIVATE' &&
@@ -938,9 +889,12 @@ export function CommunitiesHubClient() {
     { id: 'collab', label: `Collabs (${communityPosts.filter((p) => p.isCollab).length})` },
     { id: 'chat', label: `Live Chat (${chatMessages.length})` },
     { id: 'guidance', label: 'Guidance' },
-    { id: 'members', label: `Members (${membersData.active.length})` },
     ...(isCommunityModOrAdmin
       ? [
+          {
+            id: 'members',
+            label: `Members (${membersData.active.length || activeCommunity?.memberCount || 0})`,
+          },
           {
             id: 'moderation',
             label: `Moderation${pendingQueueTotal > 0 ? ` (${pendingQueueTotal})` : ''}`,
@@ -952,7 +906,7 @@ export function CommunitiesHubClient() {
   ];
 
   return (
-    <PageShell className="max-w-[1380px] !pt-12 pb-24 md:!pt-20 md:pb-16">
+    <PageShell className="max-w-[1380px] !pt-12 pb-24 md:!pt-[88px] md:pb-16">
       <MobileTopTabs variant="bar" />
       {/* Mobile-only Horizontal Side-Scrolling Circular Quick-Switch Carousel (Desktop uses Left Directory Rail) */}
       <section className="mb-5 rounded-3xl border border-line bg-surface-1 p-3.5 shadow-sm lg:hidden">
@@ -1442,6 +1396,8 @@ export function CommunitiesHubClient() {
                             const previewImage = post.videoPosterUrl || post.coverUrl;
                             const hasVisualMedia = Boolean(hasVideo || previewImage);
                             const isLongBody = post.body.length > 520;
+                            const isGated = Boolean(post.requiresAuth);
+                            const gateNext = `/posts/${encodeURIComponent(post.id)}?from=communities`;
                             const canEditPost = Boolean(
                               me && (me.id === post.authorId || activeCommunity.canModerate),
                             );
@@ -1557,9 +1513,10 @@ export function CommunitiesHubClient() {
                                                 videoTitle: post.videoTitle,
                                                 videoPosterUrl: post.videoPosterUrl,
                                                 coverUrl: post.coverUrl,
-                                                mediaPosition: 'TOP',
-                                                attachments: [],
-                                                readTimeMin: 2,
+                                                mediaPosition: post.mediaPosition === 'BOTTOM' ? 'BOTTOM' : 'TOP',
+                                                attachments: Array.isArray(post.attachments) ? post.attachments : [],
+                                                commentsDisabled: Boolean(post.commentsDisabled),
+                                                readTimeMin: post.readTimeMin ?? 2,
                                                 viewCount: 0,
                                                 readCount: 0,
                                                 likeCount: post.likeCount,
@@ -1615,7 +1572,20 @@ export function CommunitiesHubClient() {
                                         {post.subtitle}
                                       </p>
                                     )}
-                                    {isLongBody ? (
+                                    {isGated ? (
+                                      <div className="space-y-2.5">
+                                        <p className="text-[15px] leading-relaxed text-fg/85">
+                                          {stripFormattingForExcerpt(post.teaser || post.body, 420)}
+                                        </p>
+                                        <Link
+                                          href={`/login?next=${encodeURIComponent(gateNext)}`}
+                                          className="inline-flex items-center gap-1.5 rounded-full bg-primary px-3.5 py-1.5 text-xs font-bold text-white transition-colors hover:brightness-110"
+                                        >
+                                          <Icon name="lock" size={12} />
+                                          Sign in to read the full article
+                                        </Link>
+                                      </div>
+                                    ) : isLongBody ? (
                                       <p className="text-[15px] leading-relaxed text-fg/85">
                                         {stripFormattingForExcerpt(post.body, 420)}{' '}
                                         <Link
@@ -1648,11 +1618,13 @@ export function CommunitiesHubClient() {
                                   {hasVisualMedia && (
                                     <Link
                                       href={`/posts/${encodeURIComponent(post.id)}?from=communities`}
-                                      className="group/media relative block aspect-[16/10] w-full overflow-hidden rounded-xl border border-line/70 bg-black"
+                                      className="group/media relative block aspect-[16/10] w-full overflow-hidden rounded-xl border border-line/70 bg-surface-2"
                                     >
                                       <img
                                         src={previewImage || '/images/og-image.jpg'}
                                         alt={post.title}
+                                        loading="eager"
+                                        decoding="async"
                                         onError={(e) => {
                                           if (!e.currentTarget.src.endsWith('/images/og-image.jpg')) {
                                             e.currentTarget.src = '/images/og-image.jpg';
@@ -1671,7 +1643,7 @@ export function CommunitiesHubClient() {
                                 </div>
 
                                 {/* Co-Creator Contributions */}
-                                {post.isCollab && (
+                                {!post.requiresAuth && post.isCollab && (
                                   <div className="rounded-2xl border border-line bg-surface-2/50 p-4 space-y-3">
                                     <div className="flex flex-wrap items-center justify-between gap-2">
                                       <span className="text-xs font-bold uppercase tracking-wider text-accent">
@@ -1752,7 +1724,7 @@ export function CommunitiesHubClient() {
                                     </button>
                                   </div>
 
-                                  {post.isCollab && (
+                                  {!post.requiresAuth && post.isCollab && (
                                     <button
                                       type="button"
                                       onClick={() => setCollabTarget(post)}
@@ -1866,18 +1838,9 @@ export function CommunitiesHubClient() {
                     </div>
                   )}
 
-                  {/* TAB 4: MEMBERS & ROLES (ADMIN CAN PROMOTE TO MODERATOR / REMOVE / BAN) */}
-                  {activeTab === 'members' && (
+                  {/* TAB 4: MEMBERS & ROLES (ADMIN & MODERATORS ONLY) */}
+                  {activeTab === 'members' && isCommunityModOrAdmin && (
                     <div className="space-y-4">
-                      {!isCommunityModOrAdmin && (
-                        <div className="rounded-2xl border border-line/60 bg-surface-2/40 p-3.5 text-xs text-muted flex items-center gap-2.5">
-                          <Icon name="lock" size={14} className="text-accent shrink-0" />
-                          <span>
-                            <strong>Member Privacy Protection:</strong> As a community member, you see community leadership (Admins &amp; Moderators) and mutual friends. Full directory management is restricted to community leadership.
-                          </span>
-                        </div>
-                      )}
-
                       <div className="rounded-3xl border border-line bg-surface-1 p-5 space-y-3">
                         <div className="flex items-center justify-between">
                           <div>
@@ -1887,24 +1850,13 @@ export function CommunitiesHubClient() {
                             <p className="text-xs text-muted">
                               {isCommunityAdmin
                                 ? 'You have full Community Admin rights to appoint Moderators and manage membership.'
-                                : isCommunityModOrAdmin
-                                  ? 'Moderator access: You can review and moderate regular members.'
-                                  : 'Community leadership and mutual friends in this group.'}
+                                : 'Moderator access: You can review and moderate regular members.'}
                             </p>
                           </div>
                         </div>
 
                         <div className="divide-y divide-line/60">
-                          {membersData.active
-                            .filter((m) =>
-                              isCommunityModOrAdmin
-                                ? true
-                                : m.role === 'ADMIN' ||
-                                  m.role === 'MODERATOR' ||
-                                  m.userId === me?.id ||
-                                  Boolean(m.isFriend),
-                            )
-                            .map((m) => {
+                          {membersData.active.map((m) => {
                             const isFounder = m.userId === activeCommunity.creatorId;
                             const canManageThisUser =
                               !isFounder &&
@@ -2107,8 +2059,8 @@ export function CommunitiesHubClient() {
                     </div>
                   )}
 
-                  {/* TAB 5: MODERATION QUEUE (PENDING POSTS & PRIVATE JOIN REQUESTS) */}
-                  {activeTab === 'moderation' && activeCommunity.canModerate && (
+                  {/* TAB 5: MODERATION QUEUE (ADMIN & MODERATORS ONLY) */}
+                  {activeTab === 'moderation' && isCommunityModOrAdmin && (
                     <div className="space-y-5">
                       {/* Pending Private Join Requests */}
                       <div className="rounded-3xl border border-line bg-surface-1 p-5 space-y-3">
@@ -2227,8 +2179,8 @@ export function CommunitiesHubClient() {
                     </div>
                   )}
 
-                  {/* TAB 6: COMMUNITY ANALYTICS */}
-                  {activeTab === 'analytics' && activeCommunity.canModerate && analyticsData && (
+                  {/* TAB 6: COMMUNITY ANALYTICS (ADMIN & MODERATORS ONLY) */}
+                  {activeTab === 'analytics' && isCommunityModOrAdmin && analyticsData && (
                     <div className="space-y-5">
                       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                         <div className="rounded-2xl border border-line bg-surface-1 p-4">
@@ -2876,125 +2828,6 @@ export function CommunitiesHubClient() {
         </form>
       </Modal>
 
-      {/* =====================================================================
-          POST OR COLLAB IN COMMUNITY MODAL (Moodle-Grade Rich Text Toolbar)
-         ===================================================================== */}
-      <Modal
-        open={postModalOpen}
-        onClose={() => setPostModalOpen(false)}
-        title={
-          isCollabMode
-            ? `Start a Collaboration in r/${activeCommunity?.slug ?? 'community'}`
-            : `Create Post in r/${activeCommunity?.slug ?? 'community'}`
-        }
-        size="xl"
-        className="max-w-4xl"
-      >
-        <form onSubmit={handleCreateCommunityPost} className="space-y-4">
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => setIsCollabMode(false)}
-              className={cn(
-                'h-11 rounded-2xl border text-xs font-bold transition-all',
-                !isCollabMode
-                  ? 'border-primary bg-primary/15 text-primary'
-                  : 'border-line bg-surface-2 text-muted',
-              )}
-            >
-              Community Post / Article / Video
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsCollabMode(true)}
-              className={cn(
-                'h-11 rounded-2xl border text-xs font-bold transition-all',
-                isCollabMode
-                  ? 'border-accent bg-accent/15 text-accent'
-                  : 'border-line bg-surface-2 text-muted',
-              )}
-            >
-              Open Collaboration
-            </button>
-          </div>
-
-          {isCollabMode && (
-            <div>
-              <label className="mb-1.5 block text-xs font-bold text-fg">
-                Collaboration Format
-              </label>
-              <Select
-                value={collabType}
-                onChange={(v) => setCollabType(v as typeof collabType)}
-                options={[
-                  { value: 'VIDEO_COLLAB', label: 'Video Production Collaboration' },
-                  { value: 'CO_ARTICLE', label: 'Co-Authored Article / Subtitle Project' },
-                ]}
-              />
-            </div>
-          )}
-
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div>
-              <label className="mb-1.5 block text-xs font-bold text-fg">Headline *</label>
-              <input
-                type="text"
-                required
-                value={postTitle}
-                onChange={(e) => setPostTitle(e.target.value)}
-                placeholder="Write a clear headline..."
-                className={UNIFIED_INPUT}
-              />
-            </div>
-
-            <div>
-              <label className="mb-1.5 block text-xs font-bold text-fg">Short Subtitle</label>
-              <input
-                type="text"
-                value={postSubtitle}
-                onChange={(e) => setPostSubtitle(e.target.value)}
-                placeholder="Optional summary..."
-                className={UNIFIED_INPUT}
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="mb-1.5 block text-xs font-bold text-fg">
-              Attach Playable Xhare Video (optional)
-            </label>
-            <Select
-              value={attachedVideoId}
-              onChange={setAttachedVideoId}
-              options={[
-                { value: '', label: 'No video attached' },
-                ...pickerVideos.map((v) => ({
-                  value: v.id,
-                  label: `${v.title} (@${v.author.username} · ${formatDuration(v.durationMs)})`,
-                })),
-              ]}
-            />
-          </div>
-
-          <RichTextEditorField
-            value={postBody}
-            onChange={setPostBody}
-            label="Post Content (Font Styles, Bold, Headings, Inline Images & Links) *"
-            placeholder="Share details, formatted guides, images, links, or collaboration roles..."
-            rows={8}
-          />
-
-          <div className="flex justify-end gap-2 border-t border-line pt-3">
-            <Button type="button" variant="secondary" onClick={() => setPostModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" variant="primary" loading={submittingPost}>
-              {isCollabMode ? 'Launch Collaboration' : 'Publish to Community'}
-            </Button>
-          </div>
-        </form>
-      </Modal>
-
       {/* CONTRIBUTE TO COLLAB MODAL */}
       <Modal
         open={Boolean(collabTarget)}
@@ -3063,13 +2896,23 @@ export function CommunitiesHubClient() {
         }}
       />
 
-      {/* INDUSTRIAL EDIT POST MODAL FOR COMMUNITY POSTS */}
+      {/* UNIFIED INDUSTRIAL COMPOSER & EDIT MODAL FOR COMMUNITY POSTS */}
       <PostEditorModal
-        open={Boolean(editingCommPost)}
-        onClose={() => setEditingCommPost(null)}
+        open={postModalOpen || Boolean(editingCommPost)}
+        onClose={() => {
+          setPostModalOpen(false);
+          setEditingCommPost(null);
+        }}
         post={editingCommPost}
+        communityId={editingCommPost ? null : activeCommunity?.id}
+        communitySlug={activeCommunity?.slug}
+        communityCategory={activeCommunity?.category}
+        requirePostApproval={Boolean(activeCommunity?.requirePostApproval)}
+        initialIsCollab={isCollabMode}
         onSaved={() => {
-          if (activeCommunity) void loadActiveWorkspace(activeCommunity.id);
+          if (activeCommunity) {
+            void Promise.all([loadCommunities(), loadActiveWorkspace(activeCommunity.id)]);
+          }
         }}
       />
     </PageShell>

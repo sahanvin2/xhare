@@ -40,8 +40,14 @@ export class QueueService implements OnModuleDestroy {
     return this.moderation.add(JOBS.MODERATE_CONTENT, payload);
   }
 
-  enqueueNotification(payload: { userId: string; type: string; actorId?: string | null; title?: string; body?: string; data?: Record<string, unknown> }): Promise<unknown> {
-    return this.notification.add(JOBS.SEND_NOTIFICATION, payload);
+  enqueueNotification(payload: { userId: string; type: string; actorId?: string | null; title?: string; body?: string; data?: Record<string, unknown> }, jobId?: string): Promise<unknown> {
+    return this.notification.add(JOBS.SEND_NOTIFICATION, payload, jobId ? {
+      jobId, removeOnComplete: { age: 30 * 86400 }, removeOnFail: { age: 30 * 86400 },
+    } : {});
+  }
+
+  enqueueWelcomeEmail(userId: string, provider: string, verifyUrl?: string): Promise<unknown> {
+    return this.enqueueNotification({ userId, type: "WELCOME_EMAIL", data: { provider, verifyUrl } }, `welcome-${userId}`);
   }
 
   enqueueFingerprint(videoId: string): Promise<unknown> {

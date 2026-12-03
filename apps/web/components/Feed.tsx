@@ -312,6 +312,7 @@ export function Feed({ kind }: FeedProps) {
   const containerRef = useRef<HTMLDivElement>(null);
 
   const isLoggedIn = useAuth((s) => s.isLoggedIn);
+  const me = useAuth((s) => s.me);
   const accessToken = useAuth((s) => s.accessToken);
   const toggleLike = useEngagement((s) => s.toggleLike);
   const toggleSave = useEngagement((s) => s.toggleSave);
@@ -573,10 +574,21 @@ export function Feed({ kind }: FeedProps) {
   }, [savePosition, contentMode]);
 
   useEffect(() => {
-    if (!isLoggedIn && activeIndex >= 1 && !dismissedOnceRef.current && contentMode === 'videos') {
-      setLoginPromptOpen(true);
+    if (isLoggedIn || Boolean(me)) {
+      setLoginPromptOpen(false);
+      return;
     }
-  }, [isLoggedIn, activeIndex, contentMode]);
+    if (!mounted || activeIndex < 1 || dismissedOnceRef.current || contentMode !== 'videos') {
+      return;
+    }
+    try {
+      if (sessionStorage.getItem('xhare-guest-login-dismissed') === '1') {
+        dismissedOnceRef.current = true;
+        return;
+      }
+    } catch {}
+    setLoginPromptOpen(true);
+  }, [mounted, isLoggedIn, me, activeIndex, contentMode]);
 
   useEffect(() => {
     if (activeIndex >= videos.length - 2 && hasNextPage && contentMode === 'videos') {
@@ -638,7 +650,19 @@ export function Feed({ kind }: FeedProps) {
           break;
         case 'm':
         case 'M':
-          toggleMuted();
+          if (container) {
+            const item = container.querySelectorAll<HTMLElement>('.feed-snap-item')[activeIndex];
+            const muteButton = item?.querySelector<HTMLButtonElement>(
+              'button[aria-label="Mute"], button[aria-label="Unmute"]',
+            );
+            if (muteButton) {
+              muteButton.click();
+            } else {
+              toggleMuted();
+            }
+          } else {
+            toggleMuted();
+          }
           break;
         case ' ':
           if (video) {
@@ -994,6 +1018,9 @@ export function Feed({ kind }: FeedProps) {
         open={loginPromptOpen}
         onClose={() => {
           dismissedOnceRef.current = true;
+          try {
+            sessionStorage.setItem('xhare-guest-login-dismissed', '1');
+          } catch {}
           setLoginPromptOpen(false);
         }}
         onLogin={() => {

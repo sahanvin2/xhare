@@ -29,6 +29,14 @@ interface LiveSocket extends Socket {
  * 2) Coordinates multi-peer WebRTC live video & audio streaming between Host & Viewers
  * 3) Tracks real-time connected room viewers cleanly
  */
+interface LivePollState {
+  optionA: string;
+  optionB: string;
+  votesA: number;
+  votesB: number;
+  votedBy: Map<string, "a" | "b">;
+}
+
 @WebSocketGateway({ namespace: "/live", cors: { origin: "*", credentials: true } })
 export class LiveGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @WebSocketServer()
@@ -36,6 +44,7 @@ export class LiveGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   private readonly logger = new Logger(LiveGateway.name);
   private readonly broadcasterByStream = new Map<string, string>();
+  private readonly pollByStream = new Map<string, LivePollState>();
 
   constructor(
     private readonly jwt: JwtService,
@@ -97,6 +106,91 @@ export class LiveGateway implements OnGatewayConnection, OnGatewayDisconnect {
       peakViewerCount: nextPeak,
       broadcasterSocketId: this.broadcasterByStream.get(body.liveStreamId) ?? null,
     });
+    const poll = this.getOrInitPoll(body.liveStreamId);
+    client.emit("poll:state", {
+      liveStreamId: body.liveStreamId,
+      optionA: poll.optionA,
+      optionB: poll.optionB,
+      votesA: poll.votesA,
+      votesB: poll.votesB,
+    });
+  }
+
+  private getOrInitPoll(streamId: string): LivePollState {
+    let poll = this.pollByStream.get(streamId);
+    if (!poll) {
+      poll = {
+        optionA: "Drop more behind-the-scenes clips!",
+        optionB: "Do a live Q&A session next!",
+        votesA: 0,
+        votesB: 0,
+        votedBy: new Map(),
+      };
+      this.pollByStream.set(streamId, poll);
+    }
+    return poll;
+  }
+
+  @SubscribeMessage("poll:update")
+  async pollUpdate(
+    @ConnectedSocket() client: LiveSocket,
+    @MessageBody() body: { liveStreamId: string; optionA?: string; optionB?: string; resetVotes?: boolean },
+  ): Promise<void> {
+    if (!body?.liveStreamId || !client.userId) return;
+    const stream = await this.prisma.client.liveStream.findUnique({ where: { id: body.liveStreamId } });
+    if (!stream || stream.userId !== client.userId) return;
+    const poll = this.getOrInitPoll(body.liveStreamId);
+    if (body.optionA && body.optionA.trim()) poll.optionA = body.optionA.trim().slice(0, 80);
+    if (body.optionB && body.optionB.trim()) poll.optionB = body.optionB.trim().slice(0, 80);
+    if (body.resetVotes) {
+      poll.votesA = 0;
+      poll.votesB = 0;
+      poll.votedBy.clear();
+    }
+    this.server.to(`stream:${body.liveStreamId}`).emit("poll:state", {
+      liveStreamId: body.liveStreamId,
+      optionA: poll.optionA,
+      optionB: poll.optionB,
+      votesA: poll.votesA,
+      votesB: poll.votesB,
+    });
+  }
+
+  @SubscribeMessage("poll:vote")
+  pollVote(
+    @ConnectedSocket() client: LiveSocket,
+    @MessageBody() body: { liveStreamId: string; option: "a" | "b" },
+  ): void {
+    if (!body?.liveStreamId || (body.option !== "a" && body.option !== "b")) return;
+    const voterKey = client.userId || client.id;
+    const poll = this.getOrInitPoll(body.liveStreamId);
+    const prev = poll.votedBy.get(voterKey);
+    if (prev === body.option) return;
+    if (prev === "a") poll.votesA = Math.max(0, poll.votesA - 1);
+    if (prev === "b") poll.votesB = Math.max(0, poll.votesB - 1);
+    poll.votedBy.set(voterKey, body.option);
+    if (body.option === "a") poll.votesA += 1;
+    else poll.votesB += 1;
+    this.server.to(`stream:${body.liveStreamId}`).emit("poll:state", {
+      liveStreamId: body.liveStreamId,
+      optionA: poll.optionA,
+      optionB: poll.optionB,
+      votesA: poll.votesA,
+      votesB: poll.votesB,
+    });
+  }
+
+  @SubscribeMessage("stream:cheer")
+  streamCheer(
+    @ConnectedSocket() client: LiveSocket,
+    @MessageBody() body: { liveStreamId: string; likeCount?: number },
+  ): void {
+    if (!body?.liveStreamId) return;
+    this.server.to(`stream:${body.liveStreamId}`).emit("like:update", {
+      liveStreamId: body.liveStreamId,
+      ...(typeof body.likeCount === "number" ? { likeCount: body.likeCount } : {}),
+      fromSocketId: client.id,
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -125,12 +219,18 @@ export class LiveGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @SubscribeMessage("rtc:broadcaster-stop")
   async broadcasterStop(
     @ConnectedSocket() client: LiveSocket,
-    @MessageBody() body: { liveStreamId: string },
+    @MessageBody() body: { liveStreamId: string; ended?: boolean },
   ): Promise<void> {
     if (!body?.liveStreamId) return;
     if (this.broadcasterByStream.get(body.liveStreamId) === client.id) {
       this.broadcasterByStream.delete(body.liveStreamId);
       this.server.to(`stream:${body.liveStreamId}`).emit("rtc:broadcaster-offline", {
+        liveStreamId: body.liveStreamId,
+        ended: Boolean(body.ended),
+      });
+    }
+    if (body.ended) {
+      this.server.to(`stream:${body.liveStreamId}`).emit("stream:ended", {
         liveStreamId: body.liveStreamId,
       });
     }
@@ -147,6 +247,7 @@ export class LiveGateway implements OnGatewayConnection, OnGatewayDisconnect {
     this.server.to(hostSocketId).emit("rtc:watcher", {
       liveStreamId: body.liveStreamId,
       watcherId: client.id,
+      watcherSocketId: client.id,
     });
   }
 

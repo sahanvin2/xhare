@@ -96,8 +96,8 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> with SingleTick
           isScrollable: true,
           tabAlignment: TabAlignment.start,
           indicatorColor: XhareColors.primary,
-          labelColor: Colors.white,
-          unselectedLabelColor: XhareColors.darkTextMuted,
+          labelColor: context.palette.text,
+          unselectedLabelColor: context.palette.textMuted,
           tabs: const [
             Tab(text: 'Overview & Geo'),
             Tab(text: 'Visitors'),

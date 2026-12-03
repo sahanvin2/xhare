@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Badge, Button, Icon, Modal, useToast } from '@xhare/ui';
+import { Badge, Button, Icon, Modal, Select, useToast } from '@xhare/ui';
 import { PageShell } from '@/components/PageShell';
 import { getApiBase } from '@/lib/api-base';
 import {
@@ -44,6 +44,9 @@ export default function MusicPage() {
   const [loading, setLoading] = useState(true);
   const [editingCoverTrackId, setEditingCoverTrackId] = useState<string | null>(null);
   const coverInputRef = useRef<HTMLInputElement | null>(null);
+  const uploadAudioInputRef = useRef<HTMLInputElement | null>(null);
+  const uploadCoverInputRef = useRef<HTMLInputElement | null>(null);
+  const [audioDragActive, setAudioDragActive] = useState(false);
 
   // Upload Song Modal
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -591,70 +594,210 @@ export default function MusicPage() {
 
       {/* Upload Song Modal */}
       <Modal open={uploadOpen} onClose={() => setUploadOpen(false)} title="Upload Song to XHARE Music (Free)" size="md">
-        <div className="space-y-3 py-1">
-          <input
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="Song title *"
-            className="w-full rounded-xl border border-line bg-surface-2 px-3.5 py-2.5 text-sm text-fg"
-          />
-          <div className="grid grid-cols-2 gap-2">
+        <div className="space-y-2.5 py-0.5">
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-muted">Song Title *</label>
             <input
-              value={artistName}
-              onChange={(e) => setArtistName(e.target.value)}
-              placeholder="Artist name"
-              className="rounded-xl border border-line bg-surface-2 px-3.5 py-2.5 text-sm text-fg"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="e.g. Midnight Rain"
+              className="w-full rounded-xl border border-line bg-surface-2 px-3.5 py-2.5 text-sm text-fg transition-colors focus:border-primary/60 focus:outline-none"
             />
-            <select
-              value={trackGenre}
-              onChange={(e) => setTrackGenre(e.target.value)}
-              className="rounded-xl border border-line bg-surface-2 px-3.5 py-2.5 text-sm text-fg"
-            >
-              {GENRES.filter((g) => g !== 'All').map((g) => (
-                <option key={g} value={g}>
-                  {g}
-                </option>
-              ))}
-            </select>
           </div>
-          <input
-            value={albumName}
-            onChange={(e) => setAlbumName(e.target.value)}
-            placeholder="Album or EP name (optional)"
-            className="w-full rounded-xl border border-line bg-surface-2 px-3.5 py-2.5 text-sm text-fg"
-          />
-          <div className="rounded-xl border border-dashed border-line bg-surface-2/60 p-3">
-            <label className="block text-xs font-bold text-fg">Audio File (.mp3, .m4a, .wav, .ogg — up to 25 MB)</label>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1.5 block text-xs font-semibold text-muted">Artist Name</label>
+              <input
+                value={artistName}
+                onChange={(e) => setArtistName(e.target.value)}
+                placeholder="Artist name"
+                className="w-full rounded-xl border border-line bg-surface-2 px-3.5 py-2.5 text-sm text-fg transition-colors focus:border-primary/60 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="mb-1.5 block text-xs font-semibold text-muted">Genre</label>
+              <Select
+                aria-label="Song genre"
+                value={trackGenre}
+                onChange={setTrackGenre}
+                options={GENRES.filter((g) => g !== 'All').map((g) => ({
+                  value: g,
+                  label: g,
+                  icon: 'music',
+                }))}
+                triggerClassName="rounded-xl border-line bg-surface-2 px-3.5 py-2.5 text-sm"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-muted">Album / Release</label>
             <input
+              value={albumName}
+              onChange={(e) => setAlbumName(e.target.value)}
+              placeholder="Album or EP name (optional)"
+              className="w-full rounded-xl border border-line bg-surface-2 px-3.5 py-2.5 text-sm text-fg transition-colors focus:border-primary/60 focus:outline-none"
+            />
+          </div>
+
+          {/* Custom Xhare Audio Dropzone Card */}
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              setAudioDragActive(true);
+            }}
+            onDragLeave={() => setAudioDragActive(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setAudioDragActive(false);
+              const f = e.dataTransfer.files?.[0];
+              if (f && (f.type.startsWith('audio/') || /\.(mp3|m4a|wav|ogg|aac|flac)$/i.test(f.name))) {
+                handleAudioFileChange(f);
+              } else if (f) {
+                toast.error('Please drop an audio file (.mp3, .m4a, .wav, .ogg).');
+              }
+            }}
+            className={cn(
+              'rounded-2xl border border-dashed p-3.5 transition-colors',
+              audioDragActive ? 'border-primary bg-primary/10' : 'border-line bg-surface-2/60',
+            )}
+          >
+            <input
+              ref={uploadAudioInputRef}
               type="file"
               accept="audio/*"
-              onChange={(e) => handleAudioFileChange(e.target.files?.[0] ?? null)}
-              className="mt-1.5 block w-full text-xs text-muted"
+              onChange={(e) => {
+                handleAudioFileChange(e.target.files?.[0] ?? null);
+                e.target.value = '';
+              }}
+              className="hidden"
             />
-            <p className="my-2 text-center text-[11px] text-muted">— or paste direct MP3/WAV URL —</p>
-            <input
-              value={audioUrlInput}
-              onChange={(e) => setAudioUrlInput(e.target.value)}
-              placeholder="https://.../song.mp3"
-              className="w-full rounded-lg border border-line bg-bg px-3 py-2 text-xs text-fg"
-            />
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex min-w-0 flex-1 items-center gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary">
+                  <Icon name={audioFile ? 'waveform' : 'headphones'} size="md" />
+                </div>
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-bold text-fg">
+                    {audioFile ? audioFile.name : 'Audio File (.mp3, .m4a, .wav, .ogg)'}
+                  </p>
+                  <p className="text-[11px] text-muted">
+                    {audioFile
+                      ? `${(audioFile.size / (1024 * 1024)).toFixed(2)} MB${detectedDuration > 0 ? ` · ${fmtSec(detectedDuration)}` : ''}`
+                      : 'Drag & drop or choose an audio file up to 25 MB'}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5">
+                {audioFile && (
+                  <button
+                    type="button"
+                    aria-label="Remove audio file"
+                    onClick={() => {
+                      setAudioFile(null);
+                      setDetectedDuration(0);
+                    }}
+                    className="flex h-8 w-8 items-center justify-center rounded-full border border-line bg-surface-2 text-muted transition-colors hover:border-primary/50 hover:text-fg"
+                  >
+                    <Icon name="close" size="sm" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => uploadAudioInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface-1 px-3.5 py-1.5 text-xs font-bold text-fg transition-colors hover:border-primary/60 hover:bg-surface-2"
+                >
+                  <Icon name={audioFile ? 'edit' : 'plus'} size="sm" />
+                  {audioFile ? 'Change' : 'Choose Audio'}
+                </button>
+              </div>
+            </div>
+
+            <div className="my-3 flex items-center gap-2 text-[11px] text-muted">
+              <span className="h-px flex-1 bg-line/70" />
+              <span>or paste direct MP3 / WAV URL</span>
+              <span className="h-px flex-1 bg-line/70" />
+            </div>
+            <div className="relative">
+              <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted">
+                <Icon name="link" size="sm" />
+              </span>
+              <input
+                value={audioUrlInput}
+                onChange={(e) => setAudioUrlInput(e.target.value)}
+                placeholder="https://.../song.mp3"
+                className="w-full rounded-xl border border-line bg-bg py-2 pl-9 pr-3 text-xs text-fg transition-colors focus:border-primary/60 focus:outline-none"
+              />
+            </div>
           </div>
-          <div className="rounded-xl border border-line bg-surface-2/60 p-3">
-            <label className="block text-xs font-bold text-fg">Cover Artwork (optional)</label>
+
+          {/* Custom Xhare Cover Artwork Picker Card */}
+          <div className="rounded-2xl border border-line bg-surface-2/60 p-3.5">
             <input
+              ref={uploadCoverInputRef}
               type="file"
               accept="image/*"
-              onChange={(e) => handleCoverFileChange(e.target.files?.[0] ?? null)}
-              className="mt-1.5 block w-full text-xs text-muted"
+              onChange={(e) => {
+                handleCoverFileChange(e.target.files?.[0] ?? null);
+                e.target.value = '';
+              }}
+              className="hidden"
+            />
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex min-w-0 flex-1 items-center gap-3">
+                {coverDataUri ? (
+                  <img
+                    src={coverDataUri}
+                    alt="Cover preview"
+                    className="h-11 w-11 shrink-0 rounded-xl border border-line object-cover"
+                  />
+                ) : (
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-dashed border-line bg-surface-1 text-muted">
+                    <Icon name="image" size="md" />
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-fg">Cover Artwork (optional)</p>
+                  <p className="truncate text-[11px] text-muted">
+                    {coverDataUri ? 'Custom square cover ready' : 'Square JPG, PNG or WebP recommended'}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5">
+                {coverDataUri && (
+                  <button
+                    type="button"
+                    aria-label="Remove cover art"
+                    onClick={() => setCoverDataUri('')}
+                    className="flex h-8 w-8 items-center justify-center rounded-full border border-line bg-surface-2 text-muted transition-colors hover:border-primary/50 hover:text-fg"
+                  >
+                    <Icon name="close" size="sm" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => uploadCoverInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface-1 px-3.5 py-1.5 text-xs font-bold text-fg transition-colors hover:border-primary/60 hover:bg-surface-2"
+                >
+                  <Icon name="image" size="sm" />
+                  {coverDataUri ? 'Replace' : 'Choose Cover'}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-muted">Lyrics or Track Notes (optional)</label>
+            <textarea
+              rows={3}
+              value={lyrics}
+              onChange={(e) => setLyrics(e.target.value)}
+              placeholder="Write lyrics, credits, or mood notes..."
+              className="w-full rounded-xl border border-line bg-surface-2 px-3.5 py-2.5 text-sm text-fg transition-colors focus:border-primary/60 focus:outline-none"
             />
           </div>
-          <textarea
-            rows={3}
-            value={lyrics}
-            onChange={(e) => setLyrics(e.target.value)}
-            placeholder="Lyrics or track notes (optional)"
-            className="w-full rounded-xl border border-line bg-surface-2 px-3.5 py-2.5 text-sm text-fg"
-          />
+
           <div className="flex justify-end gap-2 pt-2">
             <Button size="sm" variant="ghost" onClick={() => setUploadOpen(false)}>
               Cancel

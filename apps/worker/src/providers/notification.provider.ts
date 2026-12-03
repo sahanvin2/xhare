@@ -1,9 +1,11 @@
-import { createSign } from "node:crypto";
+import { createHmac, createSign } from "node:crypto";
+import { readFileSync } from "node:fs";
 import * as nodemailer from "nodemailer";
 import type { Transporter } from "nodemailer";
 import * as webpush from "web-push";
 import { env } from "../env";
 import { logger } from "../logger";
+import { escapeEmailHtml } from "../notification-policy";
 
 export interface PushSubscriptionRecord {
   endpoint: string;
@@ -40,7 +42,7 @@ export class VapidWebPushProvider implements WebPushProvider {
 
   async send(subscription: PushSubscriptionRecord, payload: WebPushPayload): Promise<void> {
     if (!this.configured) {
-      logger.info({ endpoint: subscription.endpoint, title: payload.title }, "web-push: skipped (no VAPID keys)");
+      logger.debug("web-push: skipped (no VAPID keys)");
       return;
     }
 
@@ -75,7 +77,8 @@ export class SmtpEmailDigestProvider implements EmailDigestProvider {
   private fromAddress: string;
 
   constructor() {
-    const host = process.env.SMTP_HOST || "smtp.zoho.com";
+    const host = (process.env.SMTP_HOST || "email-smtp.ap-southeast-2.api.aws")
+      .replace(/^(email-smtp\.[a-z0-9-]+)\.amazonaws\.com$/, "$1.api.aws");
     const port = Number(process.env.SMTP_PORT || "465");
     const secure = process.env.SMTP_SECURE !== "false";
     const user = process.env.SMTP_USER || "";
@@ -88,26 +91,52 @@ export class SmtpEmailDigestProvider implements EmailDigestProvider {
         port,
         secure,
         auth: { user, pass },
+        connectionTimeout: 15000, greetingTimeout: 15000, socketTimeout: 30000,
       });
     }
   }
 
-  async sendDigest(to: string, subject: string, html: string): Promise<void> {
-    if (!this.transporter) {
-      logger.info({ to, subject }, "email-digest: log mode (SMTP_PASS not configured)");
-      return;
-    }
+  get isConfigured(): boolean { return Boolean(this.transporter); }
 
+  async verifyConnection(): Promise<boolean> {
+    return this.transporter ? await this.transporter.verify() : false;
+  }
+
+  async sendDigest(to: string, subject: string, text: string, userId?: string): Promise<void> {
+    if (!this.transporter) {
+      throw new Error("SMTP is not configured for activity email.");
+    }
+    const site = (process.env.NEXT_PUBLIC_SITE_URL || "https://xhare.cc").replace(/\/+$/, "");
+    const secret = process.env.JWT_SECRET || "";
+    const signature = userId && secret ? createHmac("sha256", secret).update(`email-unsubscribe:${userId}`).digest("hex") : "";
+    const unsubscribe = signature ? `${site}/api/v1/notifications/email/unsubscribe?uid=${encodeURIComponent(userId!)}&token=${signature}` : "";
     await this.transporter.sendMail({
       from: this.fromAddress,
       to,
       subject: `[Xhare] ${subject}`,
+      text: `${text}\n\nOpen XHARE: ${site}\nNotification preferences: ${site}/settings/notifications${unsubscribe ? `\nUnsubscribe: ${unsubscribe}` : ""}`,
+      ...(unsubscribe ? { headers: {
+        "List-Unsubscribe": `<${unsubscribe}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+      } } : {}),
       html: `<div style="font-family:sans-serif;max-width:560px;margin:0 auto;padding:24px;background:#0a0a0c;color:#ffffff;border-radius:12px;">
-        <h2 style="margin-top:0;">${subject}</h2>
-        <p style="color:#d1d5db;line-height:1.6;">${html}</p>
+        <h2 style="margin-top:0;">${escapeEmailHtml(subject)}</h2>
+        <p style="color:#d1d5db;line-height:1.6;white-space:pre-line;">${escapeEmailHtml(text)}</p>
+        <p><a href="${escapeEmailHtml(site)}" style="color:#fe2c55">Open XHARE</a></p>
         <hr style="border:none;border-top:1px solid #262626;margin:24px 0;" />
-        <p style="font-size:12px;color:#9ca3af;">Xhare · xhare.cc</p>
+        <p style="font-size:12px;color:#9ca3af;">XHARE · <a href="${escapeEmailHtml(site)}/settings/notifications">Notification preferences</a>${unsubscribe ? ` · <a href="${escapeEmailHtml(unsubscribe)}">Unsubscribe from activity emails</a>` : ""}</p>
       </div>`,
+    });
+  }
+
+  async sendWelcome(to: string, name: string, verifyUrl?: string): Promise<void> {
+    if (!this.transporter) throw new Error("SMTP is not configured for welcome email.");
+    const site = (process.env.NEXT_PUBLIC_SITE_URL || "https://xhare.cc").replace(/\/+$/, "");
+    const action = verifyUrl || site;
+    const subject = `Welcome to XHARE, ${name}!`;
+    const text = `Hi ${name},\n\nWelcome to XHARE! Discover videos, articles and communities, follow your favourite creators, and share your own ideas.\n\n${verifyUrl ? "Verify your email to get started" : "Explore your feed"}: ${action}\n\nYou can manage activity emails and phone notifications in Settings → Notifications.\n\nThe XHARE team`;
+    await this.transporter.sendMail({
+      from: this.fromAddress, to, subject, text,
+      html: `<div style="font-family:sans-serif;max-width:560px;margin:auto;padding:24px;line-height:1.7"><h1>Welcome to XHARE</h1><p>Hi ${escapeEmailHtml(name)},</p><p>Discover videos, articles and communities. Follow your favourite creators and share your own ideas.</p><p><a style="background:#fe2c55;color:white;padding:12px 22px;display:inline-block;text-decoration:none;border-radius:8px" href="${escapeEmailHtml(action)}">${verifyUrl ? "Verify email & get started" : "Explore XHARE"}</a></p><p>Manage activity emails and phone notifications in Settings → Notifications.</p><p>The XHARE team</p></div>`,
     });
   }
 }
@@ -128,10 +157,20 @@ export interface MobileDeviceRecord {
  * becomes a no-op when unconfigured in local development.
  */
 export class FcmPushProvider {
-  private readonly projectId = (process.env.FCM_PROJECT_ID || "").trim();
-  private readonly clientEmail = (process.env.FCM_CLIENT_EMAIL || "").trim();
-  private readonly privateKey = (process.env.FCM_PRIVATE_KEY || "").replace(/\\n/g, "\n").trim();
+  private readonly projectId: string;
+  private readonly clientEmail: string;
+  private readonly privateKey: string;
   private cachedToken: { token: string; expiresAt: number } | null = null;
+
+  constructor() {
+    let account: Record<string, string> = {};
+    if (process.env.FCM_SERVICE_ACCOUNT_FILE) {
+      account = JSON.parse(readFileSync(process.env.FCM_SERVICE_ACCOUNT_FILE, "utf8"));
+    }
+    this.projectId = (account.project_id || process.env.FCM_PROJECT_ID || "").trim();
+    this.clientEmail = (account.client_email || process.env.FCM_CLIENT_EMAIL || "").trim();
+    this.privateKey = (account.private_key || process.env.FCM_PRIVATE_KEY || "").replace(/\\n/g, "\n").trim();
+  }
 
   get isConfigured(): boolean {
     return Boolean(this.projectId && this.clientEmail && this.privateKey);
@@ -161,6 +200,7 @@ export class FcmPushProvider {
     const assertion = `${header}.${claim}.${signature}`;
 
     const res = await fetch("https://oauth2.googleapis.com/token", {
+      signal: AbortSignal.timeout(15000),
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
@@ -209,6 +249,7 @@ export class FcmPushProvider {
       `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(this.projectId)}/messages:send`,
       {
         method: "POST",
+        signal: AbortSignal.timeout(15000),
         headers: {
           Authorization: `Bearer ${accessToken}`,
           "Content-Type": "application/json",
@@ -217,6 +258,7 @@ export class FcmPushProvider {
           message: {
             token: device.token,
             notification: { title: payload.title, body: payload.body },
+            android: { notification: { channel_id: "xhare_activity", icon: "ic_notification" } },
             data: dataStrings,
           },
         }),
@@ -225,10 +267,9 @@ export class FcmPushProvider {
 
     if (!res.ok) {
       const bodyText = await res.text().catch(() => "");
-      const invalidToken =
-        res.status === 404 ||
-        bodyText.includes("UNREGISTERED") ||
-        bodyText.includes("INVALID_ARGUMENT");
+      // INVALID_ARGUMENT may describe a malformed payload, so it must not
+      // remove a perfectly valid device token.
+      const invalidToken = bodyText.includes('"UNREGISTERED"');
       logger.warn({ status: res.status, invalidToken }, "fcm-push: delivery error");
       return { ok: false, invalidToken };
     }

@@ -5,8 +5,12 @@ import '../../core/theme/xhare_theme.dart';
 import '../../models/xhare_models.dart';
 import '../../services/xhare_repository.dart';
 import '../../state/app_state.dart';
+import '../../widgets/video_platform_view_stub.dart'
+    if (dart.library.js_interop) '../../widgets/video_platform_view_web.dart';
+import '../../widgets/xhare_rich_article.dart';
 import '../../widgets/xhare_widgets.dart';
 import '../comments/comments_sheet.dart';
+import '../communities/communities_screen.dart';
 import '../posts/post_detail_screen.dart';
 import '../posts/post_editor_sheet.dart';
 import '../profile/public_profile_screen.dart';
@@ -19,7 +23,8 @@ enum HomeSection { following, all, videos, posts, community }
 /// inline Follow, direct download pills, and community workspaces.
 class HomeHubScreen extends StatefulWidget {
   final ValueNotifier<HomeSection>? sectionController;
-  const HomeHubScreen({super.key, this.sectionController});
+  final bool isActiveTab;
+  const HomeHubScreen({super.key, this.sectionController, this.isActiveTab = true});
 
   @override
   State<HomeHubScreen> createState() => _HomeHubScreenState();
@@ -38,12 +43,12 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
   List<XhareAuthor> _followedCreators = [];
   String _selectedFollowingCreatorId = '';
   int _activeVideoPage = 0;
-
+  final PageController _reelsPageCtrl = PageController();
   // Reels player controls & clean mode
   final Map<String, XharePlayerHandle> _reelHandles = {};
   final Set<String> _followedIds = {};
   final Set<String> _expandedCaptions = {};
-  bool _reelsMuted = true;
+  bool _reelsMuted = false;
   bool _reelsCleanMode = false;
   bool _guestPromptShown = false;
 
@@ -53,22 +58,29 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
   bool _postSearchOpen = false;
   final _postSearchCtrl = TextEditingController();
 
-  // Community tab
-  bool _loadingComm = false;
-  List<XhareCommunity> _communities = [];
-  XhareCommunity? _activeCommunity;
-  List<XharePost> _commPosts = [];
-  List<Map<String, dynamic>> _commChat = [];
-  int _commSubTab = 0;
-  bool _sendingCommChat = false;
-  final _commChatCtrl = TextEditingController();
-
   bool _didInit = false;
 
   @override
   void initState() {
     super.initState();
     widget.sectionController?.addListener(_onExternalSection);
+    _repo.feedRefresh.addListener(_onFeedRefresh);
+  }
+
+  void _onFeedRefresh() {
+    if (!mounted) return;
+    final fresh = _repo.recentUpload;
+    if (fresh != null && fresh.videoUrl.isNotEmpty) {
+      setState(() {
+        _videoReels = _withRecentUpload(_videoReels);
+        _activeVideoPage = 0;
+      });
+      if (_reelsPageCtrl.hasClients) {
+        _reelsPageCtrl.jumpToPage(0);
+      }
+    }
+    _loadVideoReels(showNewUpload: true);
+    _loadForYou();
   }
 
   void _onExternalSection() {
@@ -95,8 +107,9 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
   @override
   void dispose() {
     widget.sectionController?.removeListener(_onExternalSection);
+    _repo.feedRefresh.removeListener(_onFeedRefresh);
+    _reelsPageCtrl.dispose();
     _postSearchCtrl.dispose();
-    _commChatCtrl.dispose();
     super.dispose();
   }
 
@@ -119,21 +132,36 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
     }
   }
 
-  Future<void> _loadVideoReels() async {
+  /// Puts the creator's freshly uploaded video first until the ranked feed returns it.
+  List<XhareVideo> _withRecentUpload(List<XhareVideo> vids) {
+    final fresh = _repo.recentUpload;
+    if (fresh == null || fresh.videoUrl.isEmpty) return vids;
+    if (vids.any((v) => v.id == fresh.id)) return vids;
+    return [fresh, ...vids];
+  }
+
+  Future<void> _loadVideoReels({bool showNewUpload = false}) async {
     setState(() => _loadingReels = true);
     try {
       final list = await _repo.fetchForYouFeed(format: 'video', limit: 30);
-      final vids = list
-          .where((e) => e.video != null && e.video!.videoUrl.isNotEmpty)
-          .map((e) => e.video!)
-          .toList();
+      final vids = _withRecentUpload(
+        list
+            .where((e) => e.video != null && e.video!.videoUrl.isNotEmpty)
+            .map((e) => e.video!)
+            .toList(),
+      );
       if (mounted) {
         setState(() {
           _videoReels = vids;
           _loadingReels = false;
+          if (showNewUpload) _activeVideoPage = 0;
         });
+        if (showNewUpload && _reelsPageCtrl.hasClients) {
+          _reelsPageCtrl.jumpToPage(0);
+        }
         if (vids.isNotEmpty) {
           _repo.recordVideoView(vids.first.id);
+          if (vids.length > 1) prefetchWebVideo(vids[1].videoUrl);
         }
       }
     } catch (_) {
@@ -174,67 +202,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
       }
     } catch (_) {
       if (mounted) setState(() => _loadingPosts = false);
-    }
-  }
-
-  Future<void> _loadCommunities() async {
-    setState(() => _loadingComm = true);
-    try {
-      final list = await _repo.fetchCommunities();
-      if (mounted) {
-        final selected = _activeCommunity != null
-            ? list.firstWhere(
-                (c) => c.id == _activeCommunity!.id,
-                orElse: () => list.isNotEmpty
-                    ? list.first
-                    : const XhareCommunity(id: '', slug: '', name: ''),
-              )
-            : (list.isNotEmpty ? list.first : null);
-        setState(() {
-          _communities = list;
-          _activeCommunity = (selected != null && selected.id.isNotEmpty) ? selected : null;
-          _loadingComm = false;
-        });
-        if (_activeCommunity != null) {
-          _loadCommunityWorkspace(_activeCommunity!.id);
-        }
-      }
-    } catch (_) {
-      if (mounted) setState(() => _loadingComm = false);
-    }
-  }
-
-  Future<void> _loadCommunityWorkspace(String communityId) async {
-    try {
-      final results = await Future.wait([
-        _repo.fetchCommunityPosts(communityId),
-        _repo.fetchCommunityChat(communityId),
-      ]);
-      if (mounted) {
-        setState(() {
-          _commPosts = results[0] as List<XharePost>;
-          _commChat = results[1] as List<Map<String, dynamic>>;
-        });
-      }
-    } catch (_) {}
-  }
-
-  Future<void> _sendCommunityChat() async {
-    if (_activeCommunity == null || _sendingCommChat) return;
-    if (!await requireSignedIn(context)) return;
-    final txt = _commChatCtrl.text.trim();
-    if (txt.isEmpty) return;
-    setState(() => _sendingCommChat = true);
-    try {
-      await _repo.sendCommunityChat(_activeCommunity!.id, txt);
-      if (mounted) {
-        _commChatCtrl.clear();
-        await _loadCommunityWorkspace(_activeCommunity!.id);
-      }
-    } catch (e) {
-      if (mounted) showXhareToast(context, e.toString(), isError: true);
-    } finally {
-      if (mounted) setState(() => _sendingCommChat = false);
     }
   }
 
@@ -304,7 +271,18 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
     });
   }
 
+  @override
+  void didUpdateWidget(covariant HomeHubScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.isActiveTab && !widget.isActiveTab) {
+      XhareVideoPlayerBox.pauseAllPlayers();
+    }
+  }
+
   void _selectSection(HomeSection next) {
+    if (next != HomeSection.videos) {
+      XhareVideoPlayerBox.pauseAllPlayers();
+    }
     setState(() => _section = next);
     if (next == HomeSection.following && _followingItems.isEmpty) {
       _loadFollowing();
@@ -312,8 +290,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
       _loadVideoReels();
     } else if (next == HomeSection.posts && _posts.isEmpty) {
       _loadPosts();
-    } else if (next == HomeSection.community && _communities.isEmpty) {
-      _loadCommunities();
     }
   }
 
@@ -397,7 +373,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(XhareIcons.users, size: 44, color: XhareColors.primary),
+              Icon(XhareIcons.users, size: 44, color: context.palette.textMuted),
               const SizedBox(height: 12),
               const Text(
                 'Follow your favorite creators',
@@ -417,6 +393,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
                 },
                 style: FilledButton.styleFrom(
                   backgroundColor: XhareColors.primary,
+                  foregroundColor: Colors.white,
                   shape: const StadiumBorder(),
                   padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
                 ),
@@ -528,6 +505,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
       return RefreshIndicator(
         onRefresh: onRefresh,
         child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
           children: const [
             SizedBox(height: 120),
             Center(
@@ -550,6 +528,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
           return false;
         },
         child: ListView.separated(
+          physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
           itemCount: items.length,
           separatorBuilder: (_, _) => const Divider(height: 28),
@@ -640,12 +619,26 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
 
     return ColoredBox(
       color: Colors.black,
-      child: PageView.builder(
-        scrollDirection: Axis.vertical,
+      child: RefreshIndicator(
+        notificationPredicate: (n) =>
+            _activeVideoPage == 0 && n.metrics.axis == Axis.vertical && n.depth == 0,
+        onRefresh: () => _loadVideoReels(showNewUpload: true),
+        child: PageView.builder(
+          controller: _reelsPageCtrl,
+          scrollDirection: Axis.vertical,
         itemCount: videos.length,
         onPageChanged: (i) {
           setState(() => _activeVideoPage = i);
           _repo.recordVideoView(videos[i].id);
+          // Warm the next posters and HLS manifests so swiping starts immediately.
+          for (final j in [i + 1, i + 2]) {
+            if (j >= videos.length) continue;
+            final thumb = videos[j].thumbUrl;
+            if (thumb.isNotEmpty) {
+              precacheImage(NetworkImage(thumb), context).catchError((_) {});
+            }
+            if (j == i + 1) prefetchWebVideo(videos[j].videoUrl);
+          }
           if (i >= 3 && !XhareStateScope.of(context).isLoggedIn && !_guestPromptShown) {
             _maybePromptGuestLogin();
           }
@@ -664,6 +657,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
             fit: StackFit.expand,
             children: [
               XhareVideoPlayerBox(
+                key: ValueKey('reel-${v.id}'),
                 videoId: v.id,
                 creatorId: v.authorId,
                 videoUrl: v.videoUrl,
@@ -671,29 +665,33 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
                 thumbUrl: v.thumbUrl,
                 title: v.title,
                 durationMs: v.durationMs,
-                autoPlay: i == _activeVideoPage,
-                fit: isLong ? BoxFit.contain : BoxFit.cover,
+                viewCount: v.viewCount,
+                autoPlay: widget.isActiveTab && _section == HomeSection.videos && i == _activeVideoPage,
+                fit: BoxFit.contain,
                 reelsMode: true,
                 cleanMode: _reelsCleanMode,
+                initialMuted: _reelsMuted,
                 onCleanModeChanged: (val) => setState(() => _reelsCleanMode = val),
                 onMuteChanged: (m) => setState(() => _reelsMuted = m),
                 handle: handle,
               ),
 
-              // Subtle bottom readability gradient (kept ABOVE the timeline scrubber so time & bar stay 100% bright!)
+              // Soft readability gradient that fades all the way to the bottom edge
+              // (no hard-edged dark band above the dock).
               if (!_reelsCleanMode)
                 Positioned(
                   left: 0,
                   right: 0,
-                  bottom: 60,
+                  bottom: 0,
                   child: IgnorePointer(
                     child: Container(
-                      height: 200,
+                      height: 240,
                       decoration: const BoxDecoration(
                         gradient: LinearGradient(
                           begin: Alignment.bottomCenter,
                           end: Alignment.topCenter,
-                          colors: [Colors.black87, Colors.black38, Colors.transparent],
+                          stops: [0.0, 0.5, 1.0],
+                          colors: [Color(0x73000000), Color(0x33000000), Color(0x00000000)],
                         ),
                       ),
                     ),
@@ -963,18 +961,20 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
                           }
                         },
                       ),
-                      const SizedBox(height: 6),
-                      _RailAction(
-                        icon: XhareIcons.gift,
-                        color: Colors.white,
-                        label: 'Gift',
-                        onTap: () => showXhareGiftSheet(
-                          context,
-                          recipient: v.author,
-                          videoId: v.id,
+                      if (AppConfig.enableVirtualGifting) ...[
+                        const SizedBox(height: 6),
+                        _RailAction(
+                          icon: XhareIcons.gift,
+                          color: Colors.white,
+                          label: 'Gift',
+                          onTap: () => showXhareGiftSheet(
+                            context,
+                            recipient: v.author,
+                            videoId: v.id,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 6),
+                      ],
+                      const SizedBox(height: 8),
                       _RailAction(
                         icon: XhareIcons.share,
                         color: Colors.white,
@@ -1001,6 +1001,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
             ],
           );
         },
+      ),
       ),
     );
   }
@@ -1062,6 +1063,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
                 label: const Text('Create Post', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5)),
                 style: FilledButton.styleFrom(
                   backgroundColor: XhareColors.primary,
+                  foregroundColor: Colors.white,
                   shape: const StadiumBorder(),
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                 ),
@@ -1074,8 +1076,22 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
               ? const Center(child: CircularProgressIndicator())
               : RefreshIndicator(
                   onRefresh: _loadPosts,
-                  child: ListView.separated(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+                  child: _posts.isEmpty
+                      ? ListView(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: const EdgeInsets.fromLTRB(16, 80, 16, 96),
+                          children: const [
+                            Center(
+                              child: Text(
+                                'No posts published yet. Pull to refresh.',
+                                style: TextStyle(color: XhareColors.darkTextMuted),
+                              ),
+                            ),
+                          ],
+                        )
+                      : ListView.separated(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
                     itemCount: _posts.length,
                     separatorBuilder: (_, _) => const Divider(height: 28),
                     itemBuilder: (ctx, i) => _PostFeedCard(
@@ -1096,282 +1112,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
   }
 
   Widget _buildCommunityTab() {
-    if (_loadingComm) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    return RefreshIndicator(
-      onRefresh: _loadCommunities,
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
-        children: [
-          if (_communities.isNotEmpty)
-            SizedBox(
-              height: 88,
-              child: ListView.builder(
-                scrollDirection: Axis.horizontal,
-                itemCount: _communities.length,
-                itemBuilder: (_, i) {
-                  final c = _communities[i];
-                  final selected = _activeCommunity?.id == c.id;
-                  return GestureDetector(
-                    onTap: () {
-                      setState(() => _activeCommunity = c);
-                      _loadCommunityWorkspace(c.id);
-                    },
-                    child: Padding(
-                      padding: const EdgeInsets.only(right: 14),
-                      child: SizedBox(
-                        width: 68,
-                        child: Column(
-                          children: [
-                            XhareAvatar(
-                              imageUrl: c.displayAvatarUrl,
-                              name: c.name,
-                              radius: 26,
-                              ring: selected,
-                            ),
-                            const SizedBox(height: 5),
-                            Text(
-                              c.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
-                                color: selected ? XhareColors.primary : null,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-          if (_activeCommunity != null) ...[
-            Card(
-              clipBehavior: Clip.antiAlias,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SizedBox(
-                    height: 110,
-                    width: double.infinity,
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        if (_activeCommunity!.bannerUrl.isNotEmpty)
-                          XhareNetworkImage(imageUrl: _activeCommunity!.bannerUrl, fit: BoxFit.cover)
-                        else
-                          Container(color: XhareColors.darkSurface2),
-                        Container(color: Colors.black.withValues(alpha: 0.42)),
-                        Positioned(
-                          left: 14,
-                          bottom: 12,
-                          right: 14,
-                          child: Row(
-                            children: [
-                              XhareAvatar(
-                                imageUrl: _activeCommunity!.displayAvatarUrl,
-                                name: _activeCommunity!.name,
-                                radius: 22,
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      _activeCommunity!.name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.w800,
-                                      ),
-                                    ),
-                                    Text(
-                                      'r/${_activeCommunity!.slug} \u00b7 ${_activeCommunity!.memberCount} members',
-                                      style: const TextStyle(color: Colors.white70, fontSize: 11.5),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              FilledButton(
-                                onPressed: () async {
-                                  if (!await requireSignedIn(context)) return;
-                                  try {
-                                    final joined = await _repo.toggleJoinCommunity(_activeCommunity!.id);
-                                    if (!mounted) return;
-                                    showXhareToast(
-                                      context,
-                                      joined
-                                          ? 'Joined ${_activeCommunity!.name}'
-                                          : 'Left ${_activeCommunity!.name}',
-                                    );
-                                    _loadCommunities();
-                                  } catch (e) {
-                                    if (mounted) showXhareToast(context, e.toString(), isError: true);
-                                  }
-                                },
-                                style: FilledButton.styleFrom(
-                                  backgroundColor: _activeCommunity!.joined
-                                      ? XhareColors.darkSurface2
-                                      : XhareColors.primary,
-                                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                                  shape: const StadiumBorder(),
-                                ),
-                                child: Text(
-                                  _activeCommunity!.joined ? 'Joined' : 'Join',
-                                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                    child: Row(
-                      children: [
-                        _MiniChipTab(
-                          label: 'Feed (${_commPosts.length})',
-                          active: _commSubTab == 0,
-                          onTap: () => setState(() => _commSubTab = 0),
-                        ),
-                        const SizedBox(width: 8),
-                        _MiniChipTab(
-                          label: 'Guidance',
-                          active: _commSubTab == 1,
-                          onTap: () => setState(() => _commSubTab = 1),
-                        ),
-                        const SizedBox(width: 8),
-                        _MiniChipTab(
-                          label: 'Live Chat (${_commChat.length})',
-                          active: _commSubTab == 2,
-                          onTap: () => setState(() => _commSubTab = 2),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 14),
-            if (_commSubTab == 0)
-              ..._commPosts.map(
-                (p) => Padding(
-                  padding: const EdgeInsets.only(bottom: 18),
-                  child: _PostFeedCard(
-                    post: p,
-                    contentKey: 'post:${p.id}',
-                    isFollowed: _followedIds.contains(p.authorId) || p.author.following,
-                    onToggleFollow: () => _toggleFollowCreator(p.authorId, p.author.username),
-                    onUpdated: (_) => _loadCommunityWorkspace(_activeCommunity!.id),
-                    onDeleted: () => _loadCommunityWorkspace(_activeCommunity!.id),
-                    onHideAuthor: () => _removeAuthorItems(p.authorId),
-                  ),
-                ),
-              )
-            else if (_commSubTab == 1)
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'COMMUNITY GUIDELINES',
-                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: XhareColors.darkTextMuted),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(_activeCommunity!.description, style: const TextStyle(fontSize: 14)),
-                      const Divider(height: 22),
-                      ..._activeCommunity!.rules.asMap().entries.map(
-                            (e) => Padding(
-                              padding: const EdgeInsets.only(bottom: 8),
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text('${e.key + 1}  ',
-                                      style: const TextStyle(
-                                          color: XhareColors.primary, fontWeight: FontWeight.w800)),
-                                  Expanded(child: Text(e.value)),
-                                ],
-                              ),
-                            ),
-                          ),
-                    ],
-                  ),
-                ),
-              )
-            else ...[
-              if (_commChat.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 20),
-                  child: Center(
-                    child: Text('No live chat messages yet. Say hello!',
-                        style: TextStyle(color: XhareColors.darkTextMuted, fontSize: 13)),
-                  ),
-                ),
-              ..._commChat.map((m) {
-                final sender = m['sender'] is Map
-                    ? Map<String, dynamic>.from(m['sender'] as Map)
-                    : null;
-                final displayName = (sender?['displayName'] ??
-                        m['authorDisplayName'] ??
-                        sender?['username'] ??
-                        'Member')
-                    .toString();
-                final rawAvatar = (sender?['avatarUrl'] ?? m['authorAvatarUrl'] ?? '').toString();
-                final avatarUrl = AppConfig.resolveMediaUrl(rawAvatar);
-                final verified = sender?['verified'] == true;
-                return ListTile(
-                  dense: true,
-                  leading: XhareAvatar(
-                    imageUrl: avatarUrl,
-                    name: displayName,
-                    verified: verified,
-                    radius: 16,
-                  ),
-                  title: Text(displayName, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-                  subtitle: Text((m['body'] ?? '').toString()),
-                );
-              }),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _commChatCtrl,
-                      textInputAction: TextInputAction.send,
-                      onSubmitted: (_) => _sendCommunityChat(),
-                      decoration: const InputDecoration(hintText: 'Message community...', isDense: true),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  IconButton.filled(
-                    onPressed: _sendingCommChat ? null : _sendCommunityChat,
-                    style: IconButton.styleFrom(backgroundColor: XhareColors.primary),
-                    icon: _sendingCommChat
-                        ? const SizedBox(
-                            width: 15,
-                            height: 15,
-                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                          )
-                        : const Icon(XhareIcons.paperPlane, size: 17, color: Colors.white),
-                  ),
-                ],
-              ),
-            ],
-          ],
-        ],
-      ),
-    );
+    return const CommunitiesHubWorkspace();
   }
 }
 
@@ -1428,38 +1169,7 @@ class _SectionTab extends StatelessWidget {
           style: TextStyle(
             fontSize: 13.5,
             fontWeight: FontWeight.w800,
-            color: active ? Colors.white : XhareColors.darkTextMuted,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _MiniChipTab extends StatelessWidget {
-  final String label;
-  final bool active;
-  final VoidCallback onTap;
-
-  const _MiniChipTab({required this.label, required this.active, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(18),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: BoxDecoration(
-          color: active ? XhareColors.primary : XhareColors.darkSurface2,
-          borderRadius: BorderRadius.circular(18),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w700,
-            color: active ? Colors.white : XhareColors.darkTextMuted,
+            color: active ? XhareColors.primary : context.palette.textMuted,
           ),
         ),
       ),
@@ -1494,8 +1204,7 @@ class _PostFeedCard extends StatelessWidget {
     final isSelf = appState.me != null && appState.me!.id == post.authorId;
     final isOwner = appState.me != null &&
         (isSelf || appState.me!.role == 'SUPER_ADMIN' || appState.me!.role == 'ADMIN');
-    final preview = post.body.replaceAll(RegExp(r'<[^>]*>'), '').trim();
-    final excerpt = preview.length > 180 ? '${preview.substring(0, 180)}...' : preview;
+    final excerpt = stripFormattingForExcerpt(post.body, maxLen: 180);
     final shareLink = xhareWebLink('/posts/${post.id}');
 
     return InkWell(
@@ -1614,18 +1323,29 @@ class _PostFeedCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 8),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-            decoration: BoxDecoration(
-              color: XhareColors.accent.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Text(
-              post.communitySlug != null ? 'r/${post.communitySlug}' : post.category,
-              style: const TextStyle(
-                color: XhareColors.accent,
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
+          GestureDetector(
+            onTap: post.communityId != null && post.communityId!.isNotEmpty
+                ? () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => CommunitiesScreen(
+                          initialCommunityId: post.communityId!,
+                        ),
+                      ),
+                    )
+                : null,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+              decoration: BoxDecoration(
+                color: XhareColors.accent.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(
+                post.communitySlug != null ? 'r/${post.communitySlug}' : post.category,
+                style: const TextStyle(
+                  color: XhareColors.accent,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
           ),
@@ -1634,6 +1354,24 @@ class _PostFeedCard extends StatelessWidget {
             post.title,
             style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, height: 1.25),
           ),
+          if (post.requiresAuth) ...[
+            const SizedBox(height: 6),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: const [
+                Icon(XhareIcons.lock, size: 12, color: XhareColors.accent),
+                SizedBox(width: 4),
+                Text(
+                  'Sign in to read',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: XhareColors.accent,
+                  ),
+                ),
+              ],
+            ),
+          ],
           if (excerpt.isNotEmpty) ...[
             const SizedBox(height: 6),
             Text.rich(
@@ -1898,16 +1636,22 @@ class _VideoFeedCard extends StatelessWidget {
         const SizedBox(height: 10),
         ClipRRect(
           borderRadius: BorderRadius.circular(16),
-          child: AspectRatio(
-            aspectRatio: video.kind.toUpperCase() == 'LONG' ? 16 / 9 : 4 / 5,
-            child: XhareVideoPlayerBox(
-              videoId: video.id,
-              videoUrl: video.videoUrl,
-              qualityStreams: video.qualityStreams,
-              thumbUrl: video.thumbUrl,
-              title: video.title,
-              durationMs: video.durationMs,
-              autoPlay: false,
+          child: ColoredBox(
+            color: Colors.black,
+            child: AspectRatio(
+              aspectRatio: video.kind.toUpperCase() == 'LONG' ? 16 / 9 : 4 / 5,
+              child: XhareVideoPlayerBox(
+                videoId: video.id,
+                creatorId: video.authorId,
+                videoUrl: video.videoUrl,
+                qualityStreams: video.qualityStreams,
+                thumbUrl: video.thumbUrl,
+                title: video.title,
+                durationMs: video.durationMs,
+                viewCount: video.viewCount,
+                fit: BoxFit.contain,
+                autoPlay: false,
+              ),
             ),
           ),
         ),
@@ -1970,17 +1714,19 @@ class _VideoFeedCard extends StatelessWidget {
                 }
               },
             ),
-            const SizedBox(width: 16),
-            _InlineMetric(
-              icon: XhareIcons.gift,
-              color: XhareColors.warning,
-              label: 'Gift',
-              onTap: () => showXhareGiftSheet(
-                context,
-                recipient: video.author,
-                videoId: video.id,
+            if (AppConfig.enableVirtualGifting) ...[
+              const SizedBox(width: 16),
+              _InlineMetric(
+                icon: XhareIcons.gift,
+                color: XhareColors.warning,
+                label: 'Gift',
+                onTap: () => showXhareGiftSheet(
+                  context,
+                  recipient: video.author,
+                  videoId: video.id,
+                ),
               ),
-            ),
+            ],
             const Spacer(),
             _InlineMetric(
               icon: XhareIcons.share,

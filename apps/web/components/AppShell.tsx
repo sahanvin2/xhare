@@ -10,13 +10,13 @@ import { CommentsPanel } from './CommentsPanel';
 import { CompleteProfileModal } from './CompleteProfileModal';
 import { LeftSidebar } from './LeftSidebar';
 import { MobileBottomBar } from './MobileBottomBar';
-import { SiteFooter } from './SiteFooter';
 import { MusicPlayerBar } from './MusicPlayerBar';
 import { TelemetryTracker } from './TelemetryTracker';
 import { TopBar } from './TopBar';
+import { XhareSplash } from './XhareSplash';
 import { getApiBase } from '@/lib/api-base';
 import { useVideo } from '@/lib/hooks';
-import { users } from '@/lib/mock/data';
+import { registerGlobalXhareP2p } from '@/lib/swarmcloud';
 import { useAuth, useMessagesStore, useUI } from '@/lib/store';
 import { cn } from '@/lib/utils';
 
@@ -24,16 +24,31 @@ function AuthSessionHealer() {
   useEffect(() => {
     const state = useAuth.getState();
     if (!state.isLoggedIn) return;
-    if (state.accessToken) return;
 
     void (async () => {
-      const token = await state.ensureAccessToken();
-      if (token) return;
       try {
-        const res = await fetch(`${getApiBase()}/users/me`, { credentials: 'include' });
-        if (res.status === 401) {
-          // Stale tokenless browser state with zero active API session: reset cleanly so UI reflects true auth state
-          state.logout();
+        const currentToken = state.accessToken || (await state.ensureAccessToken());
+        const headers = currentToken ? { Authorization: `Bearer ${currentToken}` } : undefined;
+        const res = await fetch(`${getApiBase()}/users/me`, {
+          credentials: 'include',
+          cache: 'no-store',
+          headers,
+        });
+        if (res.ok) return;
+        if (res.status !== 401) return;
+
+        // Cached token was revoked or expired server-side — purge it and try rotating via refresh cookie
+        useAuth.getState().invalidateAccessToken();
+        const refreshed = await useAuth.getState().ensureAccessToken(true);
+        if (refreshed) return;
+
+        // Final check with httpOnly cookie only (no stale Bearer header)
+        const cookieRes = await fetch(`${getApiBase()}/users/me`, {
+          credentials: 'include',
+          cache: 'no-store',
+        });
+        if (cookieRes.status === 401) {
+          useAuth.getState().logout();
         }
       } catch {}
     })();
@@ -49,6 +64,8 @@ function GlobalShareSheet() {
   const setReportTarget = useUI((state) => state.setReportTarget);
   const me = useAuth((state) => state.me);
   const accessToken = useAuth((state) => state.accessToken);
+  const contacts = useMessagesStore((state) => state.contacts);
+  const loadContacts = useMessagesStore((state) => state.loadContacts);
   const sendMessage = useMessagesStore((state) => state.sendMessage);
   const { data: video } = useVideo(shareSheetVideoId ?? '');
   const toast = useToast();
@@ -57,8 +74,14 @@ function GlobalShareSheet() {
   const isOpen = Boolean(shareSheetVideoId || shareSheetPayload);
   const isVideoShare = Boolean(shareSheetVideoId && (!shareSheetPayload || shareSheetPayload.kind === 'video'));
 
-  const recipients = users
+  useEffect(() => {
+    if (!isOpen || !accessToken || contacts.length > 0) return;
+    void loadContacts({ accessToken });
+  }, [isOpen, accessToken, contacts.length, loadContacts]);
+
+  const recipients = contacts
     .filter((u) => !me || u.id !== me.id)
+    .slice(0, 12)
     .map((u) => ({
       id: u.id,
       username: u.username,
@@ -198,6 +221,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const collapsed = useUI((state) => state.isSidebarCollapsed);
   const pathname = usePathname();
 
+  useEffect(() => {
+    registerGlobalXhareP2p();
+  }, []);
+
   // Guarantee route transitions never inherit a stuck scroll-lock from any modal or drawer
   useEffect(() => {
     resetAllBodyScrollLocks();
@@ -216,6 +243,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <>
+      <XhareSplash />
       <AuthSessionHealer />
       <Suspense fallback={null}>
         <TelemetryTracker />
@@ -224,7 +252,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <LeftSidebar />
       <main className={cn('min-h-[100dvh] pt-[68px] md:pt-0', collapsed ? 'md:pl-[76px]' : 'md:pl-[240px]')}>
         {children}
-        <SiteFooter />
       </main>
       <MobileBottomBar />
       <MusicPlayerBar />

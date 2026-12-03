@@ -20,6 +20,9 @@ external void _webAudioStop();
 @JS('XhareWebAudio.pickAudio')
 external void _webPickAudio(JSFunction onDone);
 
+@JS('XhareWebAudio.pickSubtitle')
+external void _webPickSubtitle(JSFunction onDone);
+
 class XhareAudioBridgeImpl {
   static Future<void> play(
     String url,
@@ -89,6 +92,34 @@ class XhareAudioBridgeImpl {
 
     try {
       _webPickAudio(onDone.toJS);
+    } catch (_) {
+      if (!comp.isCompleted) comp.complete(null);
+    }
+    return comp.future.timeout(const Duration(minutes: 2), onTimeout: () => null);
+  }
+
+  static Future<Map<String, String>?> pickSubtitleFile() async {
+    final comp = Completer<Map<String, String>?>();
+    void onDone(JSString raw) {
+      if (comp.isCompleted) return;
+      final str = raw.toDart;
+      if (str.isEmpty) {
+        comp.complete(null);
+        return;
+      }
+      try {
+        final m = Map<String, dynamic>.from(jsonDecode(str) as Map);
+        comp.complete({
+          'filename': (m['filename'] ?? 'subtitles.srt').toString(),
+          'content': (m['content'] ?? '').toString(),
+        });
+      } catch (_) {
+        comp.complete(null);
+      }
+    }
+
+    try {
+      _webPickSubtitle(onDone.toJS);
     } catch (_) {
       if (!comp.isCompleted) comp.complete(null);
     }

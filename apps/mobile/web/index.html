@@ -24,8 +24,31 @@
       font-weight: 700;
       text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
     }
+    html, body { background: #0A0A0C; }
+    #xhare-boot-splash {
+      position: fixed;
+      inset: 0;
+      z-index: 99999;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #FFFFFF;
+      pointer-events: none;
+      transition: opacity 200ms ease-out;
+    }
+    #xhare-boot-splash img {
+      width: 168px;
+      height: 168px;
+      object-fit: contain;
+      animation: xhareBootPop 320ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    @keyframes xhareBootPop {
+      from { transform: scale(0.93); opacity: 0.85; }
+      to { transform: scale(1); opacity: 1; }
+    }
   </style>
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>
+  <script async src="https://cdn.jsdelivr.net/npm/@swarmcloud/hls@2.18.0/p2p-engine.min.js"></script>
   <script>
     (function () {
       var registry = {};
@@ -59,16 +82,55 @@
           });
       }
 
+      var prefetchedManifests = {};
+      var audioUnlocked = false;
+
+      function unlockAudio() {
+        if (audioUnlocked) return;
+        audioUnlocked = true;
+        window.removeEventListener('pointerdown', unlockAudio, true);
+        window.removeEventListener('touchend', unlockAudio, true);
+        window.removeEventListener('keydown', unlockAudio, true);
+        window.removeEventListener('click', unlockAudio, true);
+        Object.keys(registry).forEach(function (k) {
+          var e = registry[k];
+          if (e && e.desiredUnmuted && e.video && e.video.muted) {
+            e.video.muted = false;
+            notify(k);
+          }
+        });
+      }
+      window.addEventListener('pointerdown', unlockAudio, { capture: true, passive: true });
+      window.addEventListener('touchend', unlockAudio, { capture: true, passive: true });
+      window.addEventListener('keydown', unlockAudio, { capture: true, passive: true });
+      window.addEventListener('click', unlockAudio, { capture: true, passive: true });
+
+      function safePlay(viewId, entry) {
+        if (!entry || !entry.video) return;
+        var v = entry.video;
+        v.muted = !entry.desiredUnmuted;
+        var p = v.play();
+        if (p && typeof p.catch === 'function') {
+          p.catch(function (err) {
+            var blocked = err && (err.name === 'NotAllowedError' || String(err).indexOf('NotAllowed') !== -1);
+            if (!v.muted && blocked) {
+              v.muted = true;
+              v.play().catch(function () {});
+              notify(viewId);
+            }
+          });
+        }
+      }
+
       function notify(viewId, overrides) {
         var entry = registry[viewId];
         if (!entry || typeof entry.onState !== 'function') return;
         var v = entry.video;
         var currentLevel = -1;
-        var levels = [];
         if (entry.hls) {
           currentLevel = entry.manualLevel !== undefined ? entry.manualLevel : entry.hls.currentLevel;
-          levels = computeLevels(entry.hls);
         }
+        entry.lastNotifyTs = Date.now();
         entry.onState(JSON.stringify(Object.assign({
           initialized: !!entry.initialized,
           playing: !v.paused && !v.ended,
@@ -78,21 +140,29 @@
           durationMs: Math.round((isFinite(v.duration) ? v.duration : 0) * 1000),
           rate: v.playbackRate || 1.0,
           currentLevel: currentLevel,
-          levels: levels,
+          levels: entry.cachedLevels || [],
           error: entry.error || ''
         }, overrides || {})));
       }
 
       window.XhareWebVideo = {
-        mount: function (viewId, src, poster, fitMode, muted, autoPlay, loop, onState) {
+        prefetch: function (src) {
+          if (!src || src.indexOf('.m3u8') === -1 || prefetchedManifests[src]) return;
+          prefetchedManifests[src] = true;
+          try {
+            fetch(src, { mode: 'cors', credentials: 'omit' }).catch(function () {});
+          } catch (e) {}
+        },
+        mount: function (viewId, src, poster, fitMode, muted, autoPlay, loop, p2pEnabled, isLong, isLive, channelId, onState) {
           window.XhareWebVideo.destroy(viewId);
           var wrap = document.createElement('div');
-          wrap.style.cssText = 'width:100%;height:100%;background:#000;position:relative;overflow:hidden;';
+          wrap.style.cssText = 'width:100%;height:100%;background:#000;position:relative;overflow:hidden;pointer-events:none;';
 
           var v = document.createElement('video');
           v.className = 'xhare-web-video';
           v.crossOrigin = 'anonymous';
-          v.style.cssText = 'width:100%;height:100%;display:block;object-fit:' + (fitMode || 'cover') + ';background:#000;';
+          v.preload = autoPlay ? 'auto' : 'metadata';
+          v.style.cssText = 'width:100%;height:100%;display:block;object-fit:' + (fitMode || 'cover') + ';background:#000;pointer-events:none;';
           v.playsInline = true;
           v.setAttribute('playsinline', '');
           v.setAttribute('webkit-playsinline', '');
@@ -105,36 +175,51 @@
             video: v,
             wrapper: wrap,
             hls: null,
+            p2pEngine: null,
             manualLevel: -1,
+            cachedLevels: [],
             trackEl: null,
+            desiredUnmuted: !muted,
             initialized: false,
             buffering: true,
             error: '',
+            lastNotifyTs: 0,
+            netRetries: 0,
+            retryTimer: null,
             onState: onState
           };
           registry[viewId] = entry;
 
-          v.addEventListener('loadedmetadata', function () {
-            entry.initialized = true;
-            entry.buffering = false;
-            notify(viewId);
-          });
-          v.addEventListener('canplay', function () {
-            entry.initialized = true;
-            entry.buffering = false;
-            notify(viewId);
-          });
-          v.addEventListener('playing', function () {
+          v.addEventListener('loadeddata', function () {
             entry.initialized = true;
             entry.buffering = false;
             entry.error = '';
             notify(viewId);
           });
+          v.addEventListener('canplay', function () {
+            if (v.readyState >= 2) {
+              entry.initialized = true;
+              entry.buffering = false;
+              notify(viewId);
+            }
+          });
+          v.addEventListener('playing', function () {
+            entry.initialized = true;
+            entry.buffering = false;
+            entry.error = '';
+            entry.netRetries = 0;
+            notify(viewId);
+          });
           v.addEventListener('pause', function () { notify(viewId); });
           v.addEventListener('waiting', function () { entry.buffering = true; notify(viewId); });
-          v.addEventListener('timeupdate', function () { notify(viewId); });
+          v.addEventListener('timeupdate', function () {
+            if (Date.now() - entry.lastNotifyTs >= 240) {
+              notify(viewId);
+            }
+          });
           v.addEventListener('volumechange', function () { notify(viewId); });
           v.addEventListener('error', function () {
+            if (entry.hls) return; // handled by hls.js retry handler
             entry.buffering = false;
             entry.error = 'Playback failed. Tap retry.';
             notify(viewId);
@@ -142,37 +227,71 @@
 
           if (src && src.indexOf('.m3u8') !== -1 && window.Hls && window.Hls.isSupported()) {
             var hls = new window.Hls({
-              startLevel: -1,
-              capLevelToPlayerSize: false,
-              maxBufferLength: 30
+              startLevel: isLong ? -1 : 0,
+              capLevelToPlayerSize: !isLong,
+              abrEwmaDefaultEstimate: isLong ? 2400000 : 1200000,
+              maxBufferLength: isLong ? 16 : 10,
+              maxMaxBufferLength: isLong ? 32 : 20,
+              backBufferLength: isLong ? 15 : 10,
+              enableWorker: true
             });
             entry.hls = hls;
+            if (p2pEnabled && window.P2pEngineHls) {
+              try {
+                entry.p2pEngine = new window.P2pEngineHls({
+                  hlsjsInstance: hls,
+                  token: 's4M7sW3Dg',
+                  trackerZone: 'hk',
+                  live: !!isLive,
+                  useDiskCache: true,
+                  diskCacheLimit: { pc: 512 * 1024 * 1024, mobile: 128 * 1024 * 1024 },
+                  memoryCacheLimit: { pc: 128 * 1024 * 1024, mobile: 64 * 1024 * 1024 },
+                  startFromSegmentOffset: isLong ? 1 : 2,
+                  useHttpRange: true,
+                  channelId: function () { return channelId || src; },
+                  logLevel: 'none'
+                });
+              } catch (e) {
+                entry.p2pEngine = null;
+              }
+            }
             hls.loadSource(src);
             hls.attachMedia(v);
             hls.on(window.Hls.Events.MANIFEST_PARSED, function () {
-              entry.initialized = true;
-              entry.buffering = false;
+              entry.cachedLevels = computeLevels(hls);
+              // Keep poster + spinner visible until loadeddata/playing decodes frame 1.
               notify(viewId);
-              if (autoPlay) v.play().catch(function () {});
+              if (autoPlay) safePlay(viewId, entry);
             });
             hls.on(window.Hls.Events.LEVEL_SWITCHED, function () { notify(viewId); });
             hls.on(window.Hls.Events.ERROR, function (_ev, data) {
-              if (data && data.fatal) {
-                if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR) {
-                  hls.startLoad();
-                } else if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR) {
-                  hls.recoverMediaError();
-                } else {
-                  entry.error = 'Stream unavailable (' + (data.details || 'HLS error') + ')';
-                  entry.buffering = false;
-                  notify(viewId);
-                }
+              if (!data || !data.fatal) return;
+              if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR && entry.netRetries < 6) {
+                entry.netRetries += 1;
+                entry.buffering = true;
+                notify(viewId);
+                clearTimeout(entry.retryTimer);
+                entry.retryTimer = setTimeout(function () {
+                  if (!registry[viewId] || !entry.hls) return;
+                  if (data.details === window.Hls.ErrorDetails.MANIFEST_LOAD_ERROR ||
+                      data.details === window.Hls.ErrorDetails.MANIFEST_LOAD_TIMEOUT) {
+                    hls.loadSource(src);
+                  } else {
+                    hls.startLoad();
+                  }
+                }, Math.min(4000, 1200 * entry.netRetries));
+              } else if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR) {
+                hls.recoverMediaError();
+              } else {
+                entry.error = 'Stream still encoding or unavailable. Tap retry.';
+                entry.buffering = false;
+                notify(viewId);
               }
             });
           } else {
             v.src = src || '';
             if (autoPlay) {
-              v.play().catch(function () {});
+              safePlay(viewId, entry);
             }
           }
           return wrap;
@@ -182,10 +301,12 @@
           if (!entry) return;
           var v = entry.video;
           if (cmd === 'play') {
-            v.play().catch(function () {});
+            safePlay(viewId, entry);
           } else if (cmd === 'pause') {
             v.pause();
           } else if (cmd === 'mute') {
+            entry.desiredUnmuted = !arg;
+            if (!arg) audioUnlocked = true;
             v.muted = !!arg;
             notify(viewId);
           } else if (cmd === 'seek') {
@@ -234,6 +355,8 @@
         destroy: function (viewId) {
           var entry = registry[viewId];
           if (!entry) return;
+          try { if (entry.retryTimer) clearTimeout(entry.retryTimer); } catch (e) {}
+          try { if (entry.p2pEngine) entry.p2pEngine.destroy(); } catch (e) {}
           try { if (entry.hls) entry.hls.destroy(); } catch (e) {}
           try { entry.video.pause(); entry.video.removeAttribute('src'); entry.video.load(); } catch (e) {}
           delete registry[viewId];
@@ -333,6 +456,25 @@
               reader.readAsDataURL(file);
             };
             inp.click();
+          },
+          pickSubtitle: function (onDone) {
+            var inp = document.createElement('input');
+            inp.type = 'file';
+            inp.accept = '.srt,.vtt,.txt,text/vtt,text/plain';
+            inp.onchange = function () {
+              var file = inp.files && inp.files[0];
+              if (!file) { onDone(''); return; }
+              var reader = new FileReader();
+              reader.onload = function () {
+                onDone(JSON.stringify({
+                  filename: file.name,
+                  content: String(reader.result || '')
+                }));
+              };
+              reader.onerror = function () { onDone(''); };
+              reader.readAsText(file, 'UTF-8');
+            };
+            inp.click();
           }
         };
       })();
@@ -340,6 +482,24 @@
   </script>
 </head>
 <body>
+  <div id="xhare-boot-splash" aria-hidden="true">
+    <img src="assets/assets/images/logo.png" width="168" height="168" alt="" />
+  </div>
+  <script>
+    (function () {
+      var done = false;
+      function dismissBootSplash() {
+        if (done) return;
+        done = true;
+        var el = document.getElementById('xhare-boot-splash');
+        if (!el) return;
+        el.style.opacity = '0';
+        setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 220);
+      }
+      window.addEventListener('flutter-first-frame', dismissBootSplash, { once: true });
+      setTimeout(dismissBootSplash, 2200);
+    })();
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

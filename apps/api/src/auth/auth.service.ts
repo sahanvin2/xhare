@@ -38,7 +38,7 @@ import {
   TEEN_MAX_AGE_YEARS,
 } from "./auth.constants";
 import type { EmailProvider } from "./providers/email-provider";
-import { AppleOAuthProvider, GoogleOAuthProvider, OAUTH_MOCK_PROVIDERS } from "./providers/oauth-provider";
+import { AppleOAuthProvider, GoogleOAuthProvider, OAUTH_MOCK_PROVIDERS, type OAuthProfile } from "./providers/oauth-provider";
 import type { PasskeyProvider, PasskeyResult } from "./providers/passkey-provider";
 import type { SmsProvider } from "./providers/sms-provider";
 import { generateTotpSecret, totpVerify } from "./totp";
@@ -77,12 +77,23 @@ export class AuthService {
   ) {}
 
   async signup(raw: unknown): Promise<{ userId: string; requiresEmailVerification: true }> {
-    const input = signupSchema.parse(raw);
+    const rawObj =
+      raw && typeof raw === "object" ? (raw as Record<string, unknown>) : null;
+    const normalizedRaw = rawObj
+      ? {
+          ...rawObj,
+          email: typeof rawObj.email === "string" ? rawObj.email.trim().toLowerCase() : rawObj.email,
+          username: typeof rawObj.username === "string" ? rawObj.username.trim().toLowerCase() : rawObj.username,
+        }
+      : raw;
+    const input = signupSchema.parse(normalizedRaw);
+    const cleanEmail = input.email.trim().toLowerCase();
+    const cleanUsername = input.username.trim().toLowerCase();
 
-    if (RESERVED_USERNAMES.includes(input.username)) {
+    if (RESERVED_USERNAMES.includes(cleanUsername)) {
       throw new ConflictException("Username is reserved.");
     }
-    if (!USERNAME_REGEX.test(input.username)) {
+    if (!USERNAME_REGEX.test(cleanUsername)) {
       throw new BadRequestException(
         "Username must be 3-24 lowercase letters, digits, dots, or underscores.",
       );
@@ -93,11 +104,19 @@ export class AuthService {
       throw new BadRequestException("You must be at least 13 years old.");
     }
 
-    const existing = await this.prisma.client.user.findFirst({
-      where: { OR: [{ email: input.email }, { username: input.username }] },
+    const existingEmail = await this.prisma.client.user.findFirst({
+      where: { email: { equals: cleanEmail, mode: "insensitive" } },
+      select: { id: true },
     });
-    if (existing) {
-      throw new ConflictException("Email or username already in use.");
+    if (existingEmail) {
+      throw new ConflictException("This email is already registered. Please log in instead.");
+    }
+    const existingUsername = await this.prisma.client.user.findFirst({
+      where: { username: { equals: cleanUsername, mode: "insensitive" } },
+      select: { id: true },
+    });
+    if (existingUsername) {
+      throw new ConflictException("This username is already taken. Try another username.");
     }
 
     const isTeen = age <= TEEN_MAX_AGE_YEARS;
@@ -118,9 +137,9 @@ export class AuthService {
 
     const user = await this.prisma.client.user.create({
       data: {
-        email: input.email,
-        username: input.username,
-        displayName: input.username,
+        email: cleanEmail,
+        username: cleanUsername,
+        displayName: cleanUsername,
         passwordHash,
         dateOfBirth: dobDate,
         ageGroup: isTeen ? AgeGroup.TEEN : AgeGroup.ADULT,
@@ -139,22 +158,28 @@ export class AuthService {
     const verificationToken = await this.signVerificationToken(user.id);
     const siteUrl = this.config.get<string>("NEXT_PUBLIC_SITE_URL", "https://xhare.cc");
     const verifyUrl = `${siteUrl}/verify-email?token=${verificationToken}`;
-    await this.mail
-      .sendWelcomeEmail({
-        to: user.email,
-        displayName: user.displayName,
-        username: user.username,
-        verifyUrl,
-        provider: "email",
+    try {
+      await this.queue.enqueueWelcomeEmail(user.id, "email", verifyUrl);
+    } catch {
+      void this.mail
+        .sendWelcomeEmail({
+          to: user.email,
+          displayName: user.displayName,
+          username: user.username,
+          verifyUrl,
+          provider: "email",
+        })
+        .catch(() => {});
+    }
+
+    await this.queue
+      .enqueueNotification({
+        userId: user.id,
+        type: "SYSTEM",
+        title: "Welcome to Xhare",
+        body: `Hi ${user.displayName}, welcome to Xhare! Customize your notification alerts in Settings.`,
       })
       .catch(() => {});
-
-    await this.queue.enqueueNotification({
-      userId: user.id,
-      type: "SYSTEM",
-      title: "Welcome to Xhare",
-      body: `Hi ${user.displayName}, welcome to Xhare! Customize your notification alerts in Settings.`,
-    });
 
     return { userId: user.id, requiresEmailVerification: true };
   }
@@ -203,10 +228,50 @@ export class AuthService {
 
     const roles = user.roles.map((ur) => ur.role.key) as ConfigRoleKey[];
     const tokens = await this.issueTokens(user.id, user.username, roles, meta);
+    void this.notifyIfNewDeviceSignIn(user, tokens.sessionId, meta, "Email & Password");
     return {
       ...tokens,
       user: toAuthenticatedProfile(user, roles[0] ?? "USER"),
     };
+  }
+
+  private async notifyIfNewDeviceSignIn(
+    user: { id: string; email: string; username: string; displayName: string },
+    currentSessionId: string,
+    meta?: { userAgent?: string; ip?: string },
+    provider = "Email & Password",
+  ): Promise<void> {
+    try {
+      const ua = (meta?.userAgent || "").trim();
+      const deviceLabel = describeUserAgent(ua);
+      const deviceKey = createHash("sha256").update(deviceLabel.toLowerCase()).digest("hex").slice(0, 16);
+
+      const priorSessions = await this.prisma.client.session.findMany({
+        where: { userId: user.id, id: { not: currentSessionId } },
+        select: { userAgent: true },
+        orderBy: { createdAt: "desc" },
+        take: 40,
+      });
+
+      // Notify when signing in from a device not seen in prior sessions
+      const seenBefore = priorSessions.some((s) => describeUserAgent((s.userAgent || "").trim()) === deviceLabel);
+      if (priorSessions.length === 0 || seenBefore) return;
+
+      const throttleKey = `auth:new-device-mail:${user.id}:${deviceKey}`;
+      const locked = await this.redis.set(throttleKey, "1", "EX", 12 * 3600, "NX").catch(() => "OK");
+      if (!locked) return;
+
+      await this.mail.sendNewDeviceSignInEmail({
+        to: user.email,
+        displayName: user.displayName,
+        username: user.username,
+        deviceLabel,
+        ip: meta?.ip,
+        provider,
+      });
+    } catch {
+      // Never block sign-in if email alerting fails
+    }
   }
 
   private async issueTokens(
@@ -241,6 +306,7 @@ export class AuthService {
       username,
       roles,
       typ: "access",
+      jti: sessionId,
     } satisfies JwtPayload);
 
     return { accessToken, refreshToken, sessionId, refreshExpiresAt: expiresAt };
@@ -279,10 +345,11 @@ export class AuthService {
       throw new UnauthorizedException("Account unavailable.");
     }
 
-    await this.prisma.client.session.update({
-      where: { id: session.id },
+    const claimed = await this.prisma.client.session.updateMany({
+      where: { id: session.id, revokedAt: null },
       data: { revokedAt: new Date() },
     });
+    if (claimed.count !== 1) throw new UnauthorizedException("Refresh token already used.");
 
     const roles = user.roles.map((ur) => ur.role.key) as ConfigRoleKey[];
     const issued = await this.issueTokens(user.id, user.username, roles, meta);
@@ -615,14 +682,22 @@ export class AuthService {
   }
 
   private async completeOAuthProfileLogin(
-    profile: {
-      provider: "google" | "apple" | "facebook";
-      providerAccountId: string;
-      email: string;
-      emailVerified: boolean;
-      displayName?: string;
-      avatarUrl?: string;
-    },
+    profile: OAuthProfile,
+    meta?: { userAgent?: string; ip?: string },
+  ): Promise<IssuedTokens> {
+    // Nested user/identity creation is atomic. Resolve unique-key races by
+    // looking up the winning identity again instead of making duplicate users.
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await this.resolveOAuthProfileLogin(profile, meta);
+      } catch (error) {
+        if (attempt >= 2 || (error as { code?: string })?.code !== "P2002") throw error;
+      }
+    }
+  }
+
+  private async resolveOAuthProfileLogin(
+    profile: OAuthProfile,
     meta?: { userAgent?: string; ip?: string },
   ): Promise<IssuedTokens> {
 
@@ -649,19 +724,27 @@ export class AuthService {
       }
       const roles = existingAccount.user.roles.map((ur) => ur.role.key) as ConfigRoleKey[];
       const tokens = await this.issueTokens(existingAccount.user.id, existingAccount.user.username, roles, meta);
+      void this.notifyIfNewDeviceSignIn(existingAccount.user, tokens.sessionId, meta, `${profile.provider.toUpperCase()} Sign-In`);
       return {
         ...tokens,
         user: toAuthenticatedProfile(existingAccount.user, roles[0] ?? "USER", profile.avatarUrl),
       };
     }
 
-    // Link existing email user if already registered (e.g. snawarathne60@gmail.com -> Sahan Admin)
+    // Only link by email when Google currently controls that email address.
     const emailUser = await this.prisma.client.user.findUnique({
       where: { email: profile.email.toLowerCase() },
       include: { roles: { where: { deletedAt: null }, include: { role: true } } },
     });
 
-    if (emailUser && !emailUser.deletedAt) {
+    if (emailUser) {
+      if (emailUser.deletedAt || emailUser.isSuspended) {
+        throw new ForbiddenException("Account unavailable.");
+      }
+      if (!profile.emailVerified ||
+          (profile.provider === "google" && !profile.emailAuthoritative)) {
+        throw new ConflictException("Sign in with your existing account to link this Google account.");
+      }
       await this.prisma.client.oAuthAccount.create({
         data: {
           userId: emailUser.id,
@@ -679,6 +762,7 @@ export class AuthService {
       }
       const roles = emailUser.roles.map((ur) => ur.role.key) as ConfigRoleKey[];
       const tokens = await this.issueTokens(emailUser.id, emailUser.username, roles, meta);
+      void this.notifyIfNewDeviceSignIn(emailUser, tokens.sessionId, meta, `${profile.provider.toUpperCase()} Sign-In`);
       return {
         ...tokens,
         user: toAuthenticatedProfile(emailUser, roles[0] ?? "USER", profile.avatarUrl),
@@ -712,14 +796,7 @@ export class AuthService {
       include: { roles: { where: { deletedAt: null }, include: { role: true } } },
     });
 
-    await this.mail
-      .sendWelcomeEmail({
-        to: user.email,
-        displayName: user.displayName,
-        username: user.username,
-        provider: profile.provider,
-      })
-      .catch(() => {});
+    await this.queue.enqueueWelcomeEmail(user.id, profile.provider);
 
     await this.queue.enqueueNotification({
       userId: user.id,
@@ -753,6 +830,33 @@ export class AuthService {
   static refreshCookieName(): string {
     return REFRESH_TOKEN_COOKIE;
   }
+}
+
+function describeUserAgent(ua: string): string {
+  if (!ua || ua === "node") return "Web Browser";
+  const lower = ua.toLowerCase();
+  if (lower.includes("dart/") || lower.includes("xhare-mobile")) return "XHARE Android App";
+  const os = lower.includes("android")
+    ? "Android"
+    : lower.includes("iphone") || lower.includes("ipad")
+      ? "iOS"
+      : lower.includes("windows")
+        ? "Windows"
+        : lower.includes("mac os") || lower.includes("macintosh")
+          ? "macOS"
+          : lower.includes("linux")
+            ? "Linux"
+            : "Device";
+  const browser = lower.includes("edg/")
+    ? "Edge"
+    : lower.includes("chrome/")
+      ? "Chrome"
+      : lower.includes("firefox/")
+        ? "Firefox"
+        : lower.includes("safari/")
+          ? "Safari"
+          : "Browser";
+  return `${browser} on ${os}`;
 }
 
 function toAuthenticatedProfile(

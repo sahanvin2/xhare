@@ -7,8 +7,10 @@ export function middleware(request: NextRequest) {
   const error = searchParams.get('error');
 
   if (pathname === '/' && state?.startsWith('xhareg_') && (code || error)) {
-    const target = request.nextUrl.clone();
-    target.pathname = '/api/auth/callback/google';
+    const proto = request.headers.get('x-forwarded-proto') || 'https';
+    const host = request.headers.get('x-forwarded-host') || request.headers.get('host');
+    const target = new URL('/api/auth/callback/google', `${proto}://${host}`);
+    target.search = request.nextUrl.search;
     return NextResponse.redirect(target);
   }
 

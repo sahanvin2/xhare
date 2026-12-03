@@ -65,10 +65,10 @@ class XhareTheme {
             onPrimary: Colors.white,
             onSecondary: Colors.black,
             onSurface: XhareColors.darkText,
-            secondaryContainer: Color(0x2EFE2C55),
-            onSecondaryContainer: XhareColors.primary,
-            tertiary: XhareColors.primary,
-            onTertiary: Colors.white,
+            secondaryContainer: Color(0xFF27272F),
+            onSecondaryContainer: Colors.white,
+            tertiary: Color(0xFFD4D4D8),
+            onTertiary: Color(0xFF09090B),
           )
         : const ColorScheme.light(
             primary: XhareColors.primary,
@@ -78,9 +78,9 @@ class XhareTheme {
             onPrimary: Colors.white,
             onSecondary: Colors.black,
             onSurface: XhareColors.lightText,
-            secondaryContainer: Color(0x2EFE2C55),
-            onSecondaryContainer: XhareColors.primary,
-            tertiary: XhareColors.primary,
+            secondaryContainer: Color(0xFFE4E4E7),
+            onSecondaryContainer: Color(0xFF111111),
+            tertiary: Color(0xFF3F3F46),
             onTertiary: Colors.white,
           );
     final typography = Typography.material2021();
@@ -90,6 +90,7 @@ class XhareTheme {
       borderRadius: BorderRadius.circular(16),
       side: BorderSide(color: p.menuBorder),
     );
+    final focusLineColor = isDark ? Colors.white54 : Colors.black54;
 
     return ThemeData(
       useMaterial3: true,
@@ -100,8 +101,8 @@ class XhareTheme {
       canvasColor: p.bg,
       dividerColor: p.border,
       shadowColor: p.shadow,
-      splashColor: p.primary.withValues(alpha: 0.12),
-      highlightColor: p.primary.withValues(alpha: 0.08),
+      splashColor: p.text.withValues(alpha: 0.08),
+      highlightColor: p.text.withValues(alpha: 0.05),
       textTheme: baseText,
       primaryTextTheme: baseText,
       iconTheme: IconThemeData(color: p.text),
@@ -124,12 +125,32 @@ class XhareTheme {
           side: BorderSide(color: p.border),
         ),
       ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: XhareColors.primary,
+          foregroundColor: Colors.white,
+          shape: const StadiumBorder(),
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: p.text,
+          backgroundColor: p.surface2,
+          side: BorderSide(color: p.border),
+          shape: const StadiumBorder(),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          foregroundColor: p.text,
+        ),
+      ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: p.surface2,
         hintStyle: TextStyle(color: p.textMuted, fontSize: 14),
         labelStyle: TextStyle(color: p.textMuted),
-        floatingLabelStyle: TextStyle(color: p.primary),
+        floatingLabelStyle: TextStyle(color: p.textMuted, fontWeight: FontWeight.w700),
         prefixIconColor: p.textMuted,
         suffixIconColor: p.textMuted,
         border: OutlineInputBorder(
@@ -142,7 +163,7 @@ class XhareTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(24),
-          borderSide: const BorderSide(color: XhareColors.primary, width: 1.5),
+          borderSide: BorderSide(color: focusLineColor, width: 1.5),
         ),
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
       ),
@@ -185,17 +206,17 @@ class XhareTheme {
       segmentedButtonTheme: SegmentedButtonThemeData(
         style: ButtonStyle(
           backgroundColor: WidgetStateProperty.resolveWith(
-            (states) => states.contains(WidgetState.selected)
-                ? XhareColors.primary.withValues(alpha: 0.18)
-                : p.surface2,
+            (states) => states.contains(WidgetState.selected) ? p.surface3 : p.surface1,
           ),
           foregroundColor: WidgetStateProperty.resolveWith(
-            (states) => states.contains(WidgetState.selected) ? XhareColors.primary : p.textMuted,
+            (states) => states.contains(WidgetState.selected) ? p.text : p.textMuted,
           ),
           iconColor: WidgetStateProperty.resolveWith(
-            (states) => states.contains(WidgetState.selected) ? XhareColors.primary : p.textMuted,
+            (states) => states.contains(WidgetState.selected) ? p.text : p.textMuted,
           ),
-          side: WidgetStatePropertyAll<BorderSide>(BorderSide(color: p.border)),
+          side: WidgetStateProperty.resolveWith(
+            (states) => BorderSide(color: states.contains(WidgetState.selected) ? focusLineColor : p.border),
+          ),
           shape: WidgetStatePropertyAll<OutlinedBorder>(
             RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           ),
@@ -211,7 +232,7 @@ class XhareTheme {
       tabBarTheme: TabBarThemeData(
         labelColor: p.text,
         unselectedLabelColor: p.textMuted,
-        indicatorColor: p.primary,
+        indicatorColor: XhareColors.primary,
         labelStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5),
         unselectedLabelStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5),
         dividerColor: p.border,
@@ -221,8 +242,8 @@ class XhareTheme {
         textColor: p.text,
         titleTextStyle: TextStyle(color: p.text),
         subtitleTextStyle: TextStyle(color: p.textMuted),
-        selectedColor: p.primary,
-        selectedTileColor: p.primary.withValues(alpha: 0.10),
+        selectedColor: p.text,
+        selectedTileColor: p.surface2,
       ),
       drawerTheme: DrawerThemeData(
         backgroundColor: p.surface1,
@@ -242,15 +263,20 @@ class XhareTheme {
       snackBarTheme: SnackBarThemeData(
         backgroundColor: p.surface2,
         contentTextStyle: TextStyle(color: p.text, fontWeight: FontWeight.w600),
-        actionTextColor: p.primary,
+        actionTextColor: p.text,
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       ),
       chipTheme: ChipThemeData(
-        backgroundColor: p.surface1,
-        selectedColor: p.primary.withValues(alpha: 0.18),
-        labelStyle: TextStyle(color: p.text, fontSize: 12, fontWeight: FontWeight.w600),
-        secondaryLabelStyle: TextStyle(color: p.primary, fontSize: 12, fontWeight: FontWeight.w700),
+        backgroundColor: p.surface2,
+        selectedColor: XhareColors.primary,
+        checkmarkColor: Colors.white,
+        labelStyle: TextStyle(color: p.text, fontSize: 12, fontWeight: FontWeight.w700),
+        secondaryLabelStyle: const TextStyle(
+          color: Colors.white,
+          fontSize: 12,
+          fontWeight: FontWeight.w800,
+        ),
         side: BorderSide(color: p.border),
         shape: const StadiumBorder(),
       ),

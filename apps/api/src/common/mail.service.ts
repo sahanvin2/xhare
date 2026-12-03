@@ -45,7 +45,8 @@ export class MailService {
     private readonly config: ConfigService,
     private readonly prisma: PrismaService,
   ) {
-    const host = this.config.get<string>("SMTP_HOST", "email-smtp.ap-southeast-2.amazonaws.com");
+    const host = this.config.get<string>("SMTP_HOST", "email-smtp.ap-southeast-2.api.aws")
+      .replace(/^(email-smtp\.[a-z0-9-]+)\.amazonaws\.com$/, "$1.api.aws");
     const port = Number(this.config.get<string>("SMTP_PORT", "465"));
     const secure = this.config.get<string>("SMTP_SECURE", "true") !== "false";
     const region = this.config.get<string>("AWS_SES_REGION", "ap-southeast-2");
@@ -64,8 +65,9 @@ export class MailService {
         port,
         secure,
         auth: { user, pass },
+        connectionTimeout: 15000, greetingTimeout: 15000, socketTimeout: 30000,
       });
-      this.logger.log(`Transactional MailService connected (${host}:${port} as ${user})`);
+      this.logger.log(`Transactional MailService configured (${host}:${port})`);
     } else {
       this.logger.log("SMTP credentials unset — MailService recording preview logs in PostgreSQL.");
     }
@@ -322,6 +324,85 @@ export class MailService {
         amountDisplay: opts.amountDisplay,
         creatorUsername: opts.creatorUsername ?? null,
         videoId: opts.videoId ?? null,
+      },
+    });
+  }
+
+  async sendNewDeviceSignInEmail(opts: {
+    to: string;
+    displayName: string;
+    username: string;
+    deviceLabel: string;
+    ip?: string | null;
+    provider?: string;
+  }) {
+    const safeName = escapeHtml(opts.displayName || opts.username);
+    const safeDevice = escapeHtml(opts.deviceLabel || "New Device");
+    const safeIp = escapeHtml((opts.ip || "Unknown").replace(/^::ffff:/, ""));
+    const timeStr = new Date().toUTCString();
+    const subject = `New sign-in to your XHARE account (@${opts.username})`;
+    const text = [
+      `Hi ${opts.displayName || opts.username},`,
+      "",
+      `We noticed a first-time sign-in to your XHARE account (@${opts.username}) from a new device:`,
+      `• Device: ${opts.deviceLabel || "New Device"}`,
+      `• Method: ${opts.provider || "Email & Password"}`,
+      `• IP Address: ${(opts.ip || "Unknown").replace(/^::ffff:/, "")}`,
+      `• Time (UTC): ${timeStr}`,
+      "",
+      "If this was you, you don't need to do anything.",
+      `If you don't recognize this sign-in, review your active sessions and change your password immediately: ${this.siteUrl}/settings/security`,
+      "",
+      "— XHARE Security Team (xhare.cc)",
+    ].join("\n");
+
+    const html = this.wrapLayout({
+      title: "New device sign-in detected",
+      subtitle: `Security notice for @${escapeHtml(opts.username)}`,
+      bodyHtml: `
+        <p style="margin:0 0 16px;color:#334155;font-size:15px;line-height:1.65;">
+          Hi <strong>${safeName}</strong>, your XHARE account was just signed in from a device we haven't seen before.
+        </p>
+        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:14px;padding:16px 18px;margin-bottom:20px;">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:13.5px;">
+            <tr>
+              <td style="padding:7px 0;color:#64748b;">Device</td>
+              <td style="padding:7px 0;color:#0f172a;font-weight:700;text-align:right;">${safeDevice}</td>
+            </tr>
+            <tr>
+              <td style="padding:7px 0;border-top:1px solid #e2e8f0;color:#64748b;">Sign-in method</td>
+              <td style="padding:7px 0;border-top:1px solid #e2e8f0;color:#0f172a;font-weight:600;text-align:right;">${escapeHtml(opts.provider || "Email & Password")}</td>
+            </tr>
+            <tr>
+              <td style="padding:7px 0;border-top:1px solid #e2e8f0;color:#64748b;">IP address</td>
+              <td style="padding:7px 0;border-top:1px solid #e2e8f0;color:#0f172a;font-family:monospace;text-align:right;">${safeIp}</td>
+            </tr>
+            <tr>
+              <td style="padding:7px 0;border-top:1px solid #e2e8f0;color:#64748b;">Time (UTC)</td>
+              <td style="padding:7px 0;border-top:1px solid #e2e8f0;color:#0f172a;text-align:right;">${escapeHtml(timeStr)}</td>
+            </tr>
+          </table>
+        </div>
+        <p style="margin:0 0 18px;color:#64748b;font-size:13.5px;line-height:1.6;">
+          If this was you, no action is needed. If this wasn't you, secure your account right away:
+        </p>
+        <a href="${escapeHtml(this.siteUrl)}/settings/security" style="display:inline-block;background:#fe2c55;color:#ffffff;text-decoration:none;font-weight:700;padding:11px 22px;border-radius:10px;font-size:13.5px;">
+          Review Security &amp; Sessions
+        </a>
+      `,
+    });
+
+    return this.send({
+      to: opts.to,
+      subject,
+      text,
+      html,
+      template: "ALERT",
+      metadata: {
+        event: "NEW_DEVICE_SIGN_IN",
+        deviceLabel: opts.deviceLabel,
+        ip: (opts.ip || "").replace(/^::ffff:/, ""),
+        provider: opts.provider || "password",
       },
     });
   }

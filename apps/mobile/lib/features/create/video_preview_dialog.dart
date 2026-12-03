@@ -314,8 +314,12 @@ class _UploadVideoPreviewDialogState extends State<_UploadVideoPreviewDialog> {
                       _capturing ? 'Capturing...' : 'Use frame as cover',
                     ),
                     style: FilledButton.styleFrom(
-                      backgroundColor: XhareColors.primary,
-                      foregroundColor: Colors.white,
+                      backgroundColor: Theme.of(context).brightness == Brightness.dark
+                          ? Colors.white
+                          : const Color(0xFF18181B),
+                      foregroundColor: Theme.of(context).brightness == Brightness.dark
+                          ? Colors.black
+                          : Colors.white,
                     ),
                   ),
                 ],
@@ -348,7 +352,7 @@ class _FallbackFrame extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(XhareIcons.playCircle, size: 44, color: palette.primary),
+            const XhareMediaPlayButton(size: 56),
             const SizedBox(height: 10),
             Text(
               fileName,

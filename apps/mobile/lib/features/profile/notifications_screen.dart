@@ -476,9 +476,6 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                               style: const TextStyle(fontSize: 12),
                             ),
                             selected: _filter == filter.$1,
-                            selectedColor: XhareColors.primary.withValues(
-                              alpha: 0.26,
-                            ),
                             onSelected: (_) =>
                                 setState(() => _filter = filter.$1),
                           ),

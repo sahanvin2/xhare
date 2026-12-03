@@ -22,7 +22,7 @@ import { getApiBase } from '@/lib/api-base';
 import { useFollow, useLike, useSave, useSharedSubtitles } from '@/lib/hooks';
 import { getSound, getUserById } from '@/lib/mock/db';
 import type { VideoView } from '@/lib/mock/types';
-import { useUI } from '@/lib/store';
+import { useAuth, useUI } from '@/lib/store';
 import { cn, formatCount } from '@/lib/utils';
 
 interface RailActionProps {
@@ -226,6 +226,12 @@ export function FeedItem({ video, isActive = true, className }: FeedItemProps) {
     const apiBase = getApiBase();
     const sid = typeof window !== 'undefined' ? sessionStorage.getItem('xhare-visitor-sid') || undefined : undefined;
     const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
+    const startedAt = Date.now();
+    const token = useAuth.getState().accessToken;
+    const authHeaders: Record<string, string> = {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    };
     const source =
       typeof window !== 'undefined'
         ? window.location.pathname.startsWith('/following')
@@ -236,19 +242,43 @@ export function FeedItem({ video, isActive = true, className }: FeedItemProps) {
               ? 'explore'
               : 'foryou'
         : 'foryou';
+    const surface = source === 'following' ? 'following' : source === 'explore' ? 'explore' : 'for_you';
+    const contentType = (video.durationMs || 0) >= 180000 ? 'LONG_VIDEO' : 'SHORT_VIDEO';
 
     if (recordedImpressionRef.current !== video.id) {
       recordedImpressionRef.current = video.id;
-      fetch(`${apiBase}/videos/${encodeURIComponent(video.id)}/impression`, { method: 'POST' }).catch(() => {});
+      fetch(`${apiBase}/videos/${encodeURIComponent(video.id)}/impression`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      }).catch(() => {});
+      fetch(`${apiBase}/recommendations/events/batch`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: authHeaders,
+        body: JSON.stringify({
+          events: [
+            {
+              eventType: 'VIDEO_IMPRESSION',
+              sessionId: sid,
+              sourceId: video.id,
+              creatorId: video.authorId,
+              contentKey: `video:${video.id}`,
+              contentType,
+              surface,
+            },
+          ],
+        }),
+      }).catch(() => {});
     }
 
-    if (recordedViewRef.current === video.id) return;
-
     const timer = window.setTimeout(() => {
+      if (recordedViewRef.current === video.id) return;
       recordedViewRef.current = video.id;
       fetch(`${apiBase}/videos/${encodeURIComponent(video.id)}/view`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        headers: authHeaders,
         body: JSON.stringify({
           watchDurationMs: Math.min(Math.max(video.durationMs || 6000, 3000), 15000),
           completed: (video.durationMs || 6000) <= 10000,
@@ -258,8 +288,49 @@ export function FeedItem({ video, isActive = true, className }: FeedItemProps) {
         }),
       }).catch(() => {});
     }, 1500);
-    return () => window.clearTimeout(timer);
-  }, [isActive, video.id, video.durationMs]);
+
+    return () => {
+      window.clearTimeout(timer);
+      const watchedMs = Date.now() - startedAt;
+      const dur = video.durationMs || 15000;
+      const progress = Math.min(1, Math.max(0, watchedMs / Math.max(dur, 4000)));
+      const eventType =
+        watchedMs < 2200
+          ? 'VIDEO_SKIPPED'
+          : progress >= 0.85
+            ? 'VIDEO_COMPLETED'
+            : watchedMs >= 3000
+              ? 'MEANINGFUL_VIDEO_WATCH'
+              : null;
+      if (eventType) {
+        const latestToken = useAuth.getState().accessToken;
+        fetch(`${apiBase}/recommendations/events/batch`, {
+          method: 'POST',
+          credentials: 'include',
+          keepalive: true,
+          headers: {
+            'Content-Type': 'application/json',
+            ...(latestToken ? { Authorization: `Bearer ${latestToken}` } : {}),
+          },
+          body: JSON.stringify({
+            events: [
+              {
+                eventType,
+                sessionId: sid,
+                sourceId: video.id,
+                creatorId: video.authorId,
+                contentKey: `video:${video.id}`,
+                contentType,
+                surface,
+                durationMs: watchedMs,
+                progress,
+              },
+            ],
+          }),
+        }).catch(() => {});
+      }
+    };
+  }, [isActive, video.id, video.authorId, video.durationMs]);
 
   return (
     <div
@@ -357,6 +428,8 @@ export function FeedItem({ video, isActive = true, className }: FeedItemProps) {
           poster={video.thumbUrl}
           hls={Hls as any}
           qualities={video.qualities}
+          durationMs={video.durationMs}
+          viewCount={video.viewCount}
           sharedSubtitles={subtitles}
           onUploadSharedSubtitle={uploadSubtitle}
           isActive={isActive}

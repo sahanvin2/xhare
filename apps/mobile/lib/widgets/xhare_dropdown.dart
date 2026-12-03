@@ -82,10 +82,10 @@ class _XhareDropdownState<T> extends State<XhareDropdown<T>> {
   }
 
   double get _estimatedMenuHeight => math.min(
-        320.0,
+        380.0,
         widget.items.length * _rowHeight +
             math.max(0, widget.items.length - 1) * 2 +
-            (_searchable ? 56.0 : 12.0),
+            (_searchable ? 58.0 : 14.0),
       );
 
   @override
@@ -156,7 +156,11 @@ class _XhareDropdownState<T> extends State<XhareDropdown<T>> {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final selected = _selected;
-    final menuWidth = math.max(220.0, _triggerWidth);
+    final screenW = MediaQuery.of(context).size.width;
+    final menuWidth = math.min(screenW - 24.0, math.max(248.0, _triggerWidth));
+    final focusOutline = Theme.of(context).brightness == Brightness.dark
+        ? Colors.white54
+        : Colors.black54;
     final trigger = Semantics(
       button: true,
       enabled: _enabled,
@@ -181,8 +185,8 @@ class _XhareDropdownState<T> extends State<XhareDropdown<T>> {
                 border: Border.all(
                   color: widget.hasError
                       ? palette.danger
-                      : (_hasFocus ? palette.primary : palette.menuBorder),
-                  width: _hasFocus ? 1.5 : 1,
+                      : (_hasFocus || _isOpen ? focusOutline : palette.menuBorder),
+                  width: (_hasFocus || _isOpen) ? 1.4 : 1,
                 ),
               ),
               child: Row(
@@ -342,7 +346,7 @@ class _XhareMenuContentState<T> extends State<_XhareMenuContent<T>> {
           ),
         ),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxHeight: 320),
+          constraints: const BoxConstraints(maxHeight: 380),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -381,7 +385,10 @@ class _XhareMenuContentState<T> extends State<_XhareMenuContent<T>> {
                     ),
                     focusedBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(10),
-                      borderSide: BorderSide(color: palette.primary, width: 1.4),
+                      borderSide: BorderSide(
+                        color: Theme.of(context).brightness == Brightness.dark ? Colors.white54 : Colors.black54,
+                        width: 1.4,
+                      ),
                     ),
                   ),
                 ),
@@ -404,10 +411,13 @@ class _XhareMenuContentState<T> extends State<_XhareMenuContent<T>> {
                         itemBuilder: (context, index) {
                           final item = filtered[index];
                           final selected = item.value == widget.selectedValue;
+                          final activeTint = Theme.of(context).brightness == Brightness.dark
+                              ? Colors.white.withValues(alpha: 0.12)
+                              : Colors.black.withValues(alpha: 0.08);
                           final itemText = TextStyle(
                             fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: selected ? palette.primary : palette.menuText,
+                            fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                            color: palette.menuText,
                           );
                           final subtitle = item.subtitle;
                           return MenuItemButton(
@@ -420,15 +430,14 @@ class _XhareMenuContentState<T> extends State<_XhareMenuContent<T>> {
                                 : Icon(
                                     item.icon,
                                     size: 18,
-                                    color: selected ? palette.primary : palette.textMuted,
+                                    color: selected ? palette.menuText : palette.textMuted,
                                   ),
                             trailingIcon: selected
-                                ? Icon(Icons.check_rounded, size: 18, color: palette.primary)
+                                ? Icon(Icons.check_rounded, size: 18, color: palette.menuText)
                                 : null,
                             style: MenuItemButton.styleFrom(
-                              foregroundColor: selected ? palette.primary : palette.menuText,
-                              backgroundColor:
-                                  selected ? palette.primary.withValues(alpha: 0.14) : Colors.transparent,
+                              foregroundColor: palette.menuText,
+                              backgroundColor: selected ? activeTint : Colors.transparent,
                               overlayColor: palette.menuHover,
                               minimumSize: Size(0, rowHeight),
                               maximumSize: Size(double.infinity, rowHeight),
@@ -455,7 +464,7 @@ class _XhareMenuContentState<T> extends State<_XhareMenuContent<T>> {
                                         fontSize: 11,
                                         fontWeight: FontWeight.w500,
                                         color: selected
-                                            ? palette.primary.withValues(alpha: 0.85)
+                                            ? palette.menuText.withValues(alpha: 0.8)
                                             : palette.textMuted,
                                       ),
                                     ),

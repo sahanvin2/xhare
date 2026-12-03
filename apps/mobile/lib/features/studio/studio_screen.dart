@@ -231,7 +231,6 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen> {
                 }
               },
               style: FilledButton.styleFrom(
-                backgroundColor: XhareColors.primary,
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 visualDensity: VisualDensity.compact,
               ),
@@ -248,9 +247,9 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen> {
         children: [
           _StudioSectionStrip(section: _section, onSelect: _selectSection),
           if (_refreshing)
-            const LinearProgressIndicator(
+            LinearProgressIndicator(
               minHeight: 2,
-              color: XhareColors.primary,
+              color: context.palette.primary,
             ),
           if (me == null)
             const Expanded(
@@ -292,7 +291,6 @@ class _CreatorStudioScreenState extends State<CreatorStudioScreen> {
                                           ),
                                         ),
                                         selected: _days == d,
-                                        selectedColor: XhareColors.primary,
                                         onSelected: (_) {
                                           if (_days == d) return;
                                           setState(() => _days = d);

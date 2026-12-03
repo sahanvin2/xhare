@@ -1,6 +1,7 @@
 import { createPublicKey, createVerify, type JsonWebKey as CryptoJsonWebKey } from "node:crypto";
 import { BadRequestException, Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
+import { OAuth2Client } from "google-auth-library";
 
 /** Normalized identity profile returned by an OAuth provider. */
 export interface OAuthProfile {
@@ -8,6 +9,7 @@ export interface OAuthProfile {
   providerAccountId: string;
   email: string;
   emailVerified: boolean;
+  emailAuthoritative?: boolean;
   displayName?: string;
   avatarUrl?: string;
 }
@@ -25,6 +27,7 @@ export interface OAuthProvider {
 export class GoogleOAuthProvider implements OAuthProvider {
   readonly name = "google" as const;
   private readonly logger = new Logger(GoogleOAuthProvider.name);
+  private readonly tokenVerifier = new OAuth2Client();
 
   constructor(private readonly config: ConfigService) {}
 
@@ -74,8 +77,7 @@ export class GoogleOAuthProvider implements OAuthProvider {
     });
 
     if (!tokenRes.ok) {
-      const detail = await tokenRes.text();
-      this.logger.warn(`Google token exchange failed: ${detail}`);
+      this.logger.warn(`Google token exchange failed (${tokenRes.status}).`);
       throw new BadRequestException("Google authorization code exchange failed.");
     }
 
@@ -98,6 +100,7 @@ export class GoogleOAuthProvider implements OAuthProvider {
       email_verified?: boolean;
       name?: string;
       picture?: string;
+      hd?: string;
     };
 
     if (!info.email || !info.sub) {
@@ -109,6 +112,8 @@ export class GoogleOAuthProvider implements OAuthProvider {
       providerAccountId: info.sub,
       email: info.email.toLowerCase(),
       emailVerified: Boolean(info.email_verified),
+      emailAuthoritative: info.email_verified === true &&
+        (info.email.toLowerCase().endsWith("@gmail.com") || Boolean(info.hd)),
       displayName: info.name,
       avatarUrl: info.picture,
     };
@@ -116,45 +121,39 @@ export class GoogleOAuthProvider implements OAuthProvider {
 
   /**
    * Verify a native mobile Google Sign-In ID token (Flutter `google_sign_in`)
-   * against Google's tokeninfo endpoint and verify the audience (`aud`) matches
+   * using Google's cached signing keys and verify the audience (`aud`) matches
    * this project's `GOOGLE_CLIENT_ID` (or optional comma-separated `GOOGLE_MOBILE_CLIENT_IDS`).
    */
   async verifyIdToken(idToken: string): Promise<OAuthProfile> {
-    const clean = idToken?.trim();
-    if (!clean) {
+    const clean = typeof idToken === "string" ? idToken.trim() : "";
+    if (!clean || clean.length > 16384) {
       throw new BadRequestException("Missing Google ID token.");
     }
-    const res = await fetch(
-      `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(clean)}`,
-    );
-    if (!res.ok) {
-      throw new BadRequestException("Invalid or expired Google ID token.");
-    }
-    const payload = (await res.json()) as {
-      aud?: string;
-      sub?: string;
-      email?: string;
-      email_verified?: string | boolean;
-      name?: string;
-      picture?: string;
-    };
     const allowedAuds = [
       this.config.get<string>("GOOGLE_CLIENT_ID", ""),
       ...this.config.get<string>("GOOGLE_MOBILE_CLIENT_IDS", "").split(","),
     ]
       .map((v) => v.trim())
       .filter(Boolean);
-    if (allowedAuds.length > 0 && (!payload.aud || !allowedAuds.includes(payload.aud))) {
-      throw new BadRequestException("Google ID token audience mismatch.");
+    if (allowedAuds.length === 0) {
+      throw new BadRequestException("Google Sign-In is not configured on this server.");
     }
-    if (!payload.sub || !payload.email) {
-      throw new BadRequestException("Google ID token missing account identity.");
+    let payload;
+    try {
+      const ticket = await this.tokenVerifier.verifyIdToken({ idToken: clean, audience: allowedAuds });
+      payload = ticket.getPayload();
+    } catch {
+      throw new BadRequestException("Invalid or expired Google ID token.");
+    }
+    if (!payload?.sub || !payload.email || payload.email_verified !== true) {
+      throw new BadRequestException("Google account must have a verified email address.");
     }
     return {
       provider: "google",
       providerAccountId: payload.sub,
       email: payload.email.toLowerCase(),
-      emailVerified: payload.email_verified === true || payload.email_verified === "true",
+      emailVerified: true,
+      emailAuthoritative: payload.email.endsWith("@gmail.com") || Boolean(payload.hd),
       displayName: payload.name,
       avatarUrl: payload.picture,
     };

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/theme/xhare_icons.dart';
 import '../../core/theme/xhare_theme.dart';
 import '../../l10n/app_strings.dart';
+import '../../services/xhare_repository.dart';
 import '../../services/xhare_telemetry_service.dart';
 import '../../state/app_state.dart';
 import '../../widgets/xhare_widgets.dart';
@@ -29,7 +30,22 @@ class _XhareShellScreenState extends State<XhareShellScreen> {
   final ValueNotifier<HomeSection> _homeSectionCtrl = ValueNotifier<HomeSection>(HomeSection.all);
 
   @override
+  void initState() {
+    super.initState();
+    XhareRepository.instance.navigateToVideosTick.addListener(_onNavigateToVideos);
+  }
+
+  void _onNavigateToVideos() {
+    if (!mounted) return;
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    _homeSectionCtrl.value = HomeSection.videos;
+    setState(() => _tabIndex = 0);
+    XhareTelemetryService.instance.trackPage('/mobile/home');
+  }
+
+  @override
   void dispose() {
+    XhareRepository.instance.navigateToVideosTick.removeListener(_onNavigateToVideos);
     _homeSectionCtrl.dispose();
     super.dispose();
   }
@@ -131,7 +147,13 @@ class _XhareShellScreenState extends State<XhareShellScreen> {
                 child: IndexedStack(
                   index: _tabIndex,
                   children: [
-                    HomeHubScreen(sectionController: _homeSectionCtrl),
+                    TickerMode(
+                      enabled: _tabIndex == 0,
+                      child: HomeHubScreen(
+                        sectionController: _homeSectionCtrl,
+                        isActiveTab: _tabIndex == 0,
+                      ),
+                    ),
                     DiscoverScreen(
                       onNavigateHomeSection: (sec) {
                         _homeSectionCtrl.value = sec;
@@ -154,12 +176,18 @@ class _XhareShellScreenState extends State<XhareShellScreen> {
             _XhareBottomNav(
               currentIndex: _tabIndex,
               onSelect: (idx) {
+                if (idx != 0) {
+                  XhareVideoPlayerBox.pauseAllPlayers();
+                }
                 setState(() => _tabIndex = idx);
                 if (idx >= 0 && idx < _tabPaths.length) {
                   XhareTelemetryService.instance.trackPage(_tabPaths[idx]);
                 }
               },
-              onCreateTap: () => showCreateActionSheet(context),
+              onCreateTap: () {
+                XhareVideoPlayerBox.pauseAllPlayers();
+                showCreateActionSheet(context);
+              },
             ),
           ],
         ),
@@ -241,18 +269,18 @@ class _XhareBottomNav extends StatelessWidget {
                   width: 56,
                   height: 56,
                   decoration: BoxDecoration(
-                    color: palette.primary,
+                    color: XhareColors.primary,
                     shape: BoxShape.circle,
                     border: Border.all(color: palette.bg, width: 3.5),
                     boxShadow: [
                       BoxShadow(
-                        color: palette.primary.withValues(alpha: 0.50),
+                        color: XhareColors.primary.withValues(alpha: 0.50),
                         blurRadius: 18,
                         offset: const Offset(0, 4),
                       ),
                     ],
                   ),
-                  child: const Icon(XhareIcons.plus, color: XhareColors.onMedia, size: 24),
+                  child: const Icon(XhareIcons.plus, color: Colors.white, size: 24),
                 ),
               ),
             ),
@@ -285,7 +313,7 @@ class _NavItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final color = active ? palette.primary : palette.textMuted;
+    final color = active ? XhareColors.primary : palette.textMuted;
     return Expanded(
       child: Tooltip(
         message: label,

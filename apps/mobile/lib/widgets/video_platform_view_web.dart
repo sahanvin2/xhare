@@ -13,6 +13,10 @@ external JSAny _mountWebVideo(
   JSBoolean muted,
   JSBoolean autoPlay,
   JSBoolean loop,
+  JSBoolean p2pEnabled,
+  JSBoolean isLong,
+  JSBoolean isLive,
+  JSString channelId,
   JSFunction onState,
 );
 
@@ -22,6 +26,13 @@ external void _cmdWebVideo(JSString viewId, JSString cmd, JSAny? arg);
 @JS('XhareWebVideo.destroy')
 external void _destroyWebVideo(JSString viewId);
 
+@JS('XhareWebVideo.prefetch')
+external void _prefetchWebVideoJs(JSString src);
+
+void prefetchWebVideo(String url) {
+  if (url.isNotEmpty) _prefetchWebVideoJs(url.toJS);
+}
+
 class XhareWebVideoPlatformView extends StatefulWidget {
   final String videoUrl;
   final String posterUrl;
@@ -29,6 +40,10 @@ class XhareWebVideoPlatformView extends StatefulWidget {
   final bool muted;
   final bool autoPlay;
   final bool looping;
+  final bool p2pEnabled;
+  final bool isLong;
+  final bool isLive;
+  final String channelId;
   final XhareWebVideoController controller;
   final ValueChanged<WebVideoState> onState;
 
@@ -40,6 +55,10 @@ class XhareWebVideoPlatformView extends StatefulWidget {
     required this.muted,
     required this.autoPlay,
     required this.looping,
+    this.p2pEnabled = false,
+    this.isLong = false,
+    this.isLive = false,
+    this.channelId = '',
     required this.controller,
     required this.onState,
   });
@@ -110,6 +129,10 @@ class _XhareWebVideoPlatformViewState extends State<XhareWebVideoPlatformView> {
         widget.muted.toJS,
         widget.autoPlay.toJS,
         widget.looping.toJS,
+        widget.p2pEnabled.toJS,
+        widget.isLong.toJS,
+        widget.isLive.toJS,
+        widget.channelId.toJS,
         handleState.toJS,
       );
     });
@@ -142,12 +165,21 @@ class _XhareWebVideoPlatformViewState extends State<XhareWebVideoPlatformView> {
         _mountKey += 1;
         _register();
       });
-    } else if (oldWidget.autoPlay != widget.autoPlay) {
-      _cmdWebVideo(
-        _viewType.toJS,
-        (widget.autoPlay ? 'play' : 'pause').toJS,
-        null,
-      );
+    } else {
+      if (oldWidget.autoPlay != widget.autoPlay) {
+        _cmdWebVideo(
+          _viewType.toJS,
+          (widget.autoPlay ? 'play' : 'pause').toJS,
+          null,
+        );
+      }
+      if (oldWidget.muted != widget.muted) {
+        _cmdWebVideo(
+          _viewType.toJS,
+          'mute'.toJS,
+          widget.muted.toJS,
+        );
+      }
     }
   }
 

@@ -52,6 +52,7 @@ class ApiClient {
           if (status == 401 &&
               !alreadyRetried &&
               !path.contains('/auth/login') &&
+              !path.contains('/auth/oauth/') &&
               !path.contains('/auth/refresh')) {
             final newToken = await _refreshSingleFlight();
             if (newToken != null && newToken.isNotEmpty) {

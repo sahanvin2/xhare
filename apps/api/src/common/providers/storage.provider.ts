@@ -1,6 +1,9 @@
 import * as crypto from "node:crypto";
+import * as fsSync from "node:fs";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
+import type { Readable } from "node:stream";
+import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { Injectable, Logger, OnModuleInit } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { optimizeImageBuffer } from "../image-optimizer";
@@ -73,6 +76,19 @@ export interface StorageProvider {
   ): Promise<void>;
   listObjects(prefix?: string): Promise<Array<{ key: string; size: number; lastModified?: Date }>>;
   readLocalBuffer(key: string): Promise<{ buffer: Buffer; contentType: string } | null>;
+  isS3Configured(): boolean;
+  openRangeStream(
+    key: string,
+    rangeHeader?: string,
+  ): Promise<{
+    stream: Readable;
+    contentType: string;
+    status: number;
+    contentLength?: number;
+    contentRange?: string;
+    totalSize?: number;
+  } | null>;
+  getPublicObjectUrl(key: string): string | null;
   getCdnHostname(): string;
   getLibraryId(): string;
   createBunnyVideo(title: string): Promise<{
@@ -113,6 +129,8 @@ function guessContentType(key: string): string {
   if (lower.endsWith(".mp3")) return "audio/mpeg";
   if (lower.endsWith(".wav")) return "audio/wav";
   if (lower.endsWith(".ogg")) return "audio/ogg";
+  if (lower.endsWith(".pdf")) return "application/pdf";
+  if (lower.endsWith(".svg")) return "image/svg+xml";
   if (lower.endsWith(".png")) return "image/png";
   if (lower.endsWith(".webp")) return "image/webp";
   if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
@@ -131,6 +149,9 @@ export class S3StorageProvider implements StorageProvider, OnModuleInit {
   private readonly readOnlyApiKey: string;
   private readonly cdnHostname: string;
   private readonly cacheDir: string;
+  private readonly s3Client: S3Client | null;
+  private readonly s3Bucket: string;
+  private readonly s3PublicUrl: string;
 
   constructor(private readonly config: ConfigService) {
     this.libraryId =
@@ -145,14 +166,45 @@ export class S3StorageProvider implements StorageProvider, OnModuleInit {
 
     this.cacheDir = path.resolve(process.cwd(), "storage", "bunny-cache");
 
+    const s3Endpoint = (this.config.get<string>("S3_ENDPOINT") || "").trim();
+    const s3Region = (this.config.get<string>("S3_REGION") || "us-east-005").trim();
+    const s3AccessKey = (this.config.get<string>("S3_ACCESS_KEY_ID") || "").trim();
+    const s3SecretKey = (this.config.get<string>("S3_SECRET_ACCESS_KEY") || "").trim();
+    this.s3Bucket = (this.config.get<string>("S3_BUCKET") || "").trim();
+    this.s3PublicUrl = (this.config.get<string>("S3_PUBLIC_URL") || "").trim().replace(/\/+$/, "");
+
+    if (s3Endpoint && this.s3Bucket && s3AccessKey && s3SecretKey) {
+      this.s3Client = new S3Client({
+        region: s3Region,
+        endpoint: s3Endpoint,
+        credentials: {
+          accessKeyId: s3AccessKey,
+          secretAccessKey: s3SecretKey,
+        },
+        forcePathStyle: true,
+      });
+    } else {
+      this.s3Client = null;
+    }
+
     if (!this.apiKey) {
       this.logger.warn(
         "BUNNY_STREAM_API_KEY is not set; Bunny Stream uploads and mutations will be disabled until configured in .env.",
       );
     }
     this.logger.log(
-      `Bunny Stream Provider initialized (Library ID: ${this.libraryId}, CDN: https://${this.cdnHostname})`,
+      `Bunny Stream Provider initialized (Library ID: ${this.libraryId}, CDN: https://${this.cdnHostname}${this.s3Client ? `, S3/B2: ${this.s3Bucket}` : ""})`,
     );
+  }
+
+  isS3Configured(): boolean {
+    return Boolean(this.s3Client && this.s3Bucket);
+  }
+
+  getPublicObjectUrl(key: string): string | null {
+    const cleanKey = (key || "").replace(/^\/+/, "");
+    if (!cleanKey || !this.s3Client || !this.s3PublicUrl) return null;
+    return `${this.s3PublicUrl}/${cleanKey}`;
   }
 
   async onModuleInit(): Promise<void> {
@@ -463,19 +515,38 @@ export class S3StorageProvider implements StorageProvider, OnModuleInit {
       finalBody = opt.buffer;
       finalType = opt.contentType;
     }
-    const filePath = this.resolveCacheFilePath(key);
+    const cleanKey = key.replace(/^\/+/, "");
+    const filePath = this.resolveCacheFilePath(cleanKey);
     await fs.mkdir(path.dirname(filePath), { recursive: true });
     await fs.writeFile(filePath, finalBody);
     await fs
       .writeFile(`${filePath}.meta.json`, JSON.stringify({ contentType: finalType, size: finalBody.length }), "utf8")
       .catch(() => {});
+
+    // Mirror object to Backblaze B2 S3 bucket when configured for durable object persistence
+    if (this.s3Client && this.s3Bucket) {
+      try {
+        await this.s3Client.send(
+          new PutObjectCommand({
+            Bucket: this.s3Bucket,
+            Key: cleanKey,
+            Body: Buffer.isBuffer(finalBody) ? finalBody : Buffer.from(finalBody),
+            ContentType: finalType || "application/octet-stream",
+            CacheControl: "public, max-age=31536000, immutable",
+          }),
+        );
+      } catch (err) {
+        this.logger.warn(`Backblaze B2 upload skipped for ${cleanKey}: ${err}`);
+      }
+    }
   }
 
   async readLocalBuffer(key: string): Promise<{ buffer: Buffer; contentType: string } | null> {
+    const cleanKey = (key || "").replace(/^\/+/, "");
     try {
-      const filePath = this.resolveCacheFilePath(key);
+      const filePath = this.resolveCacheFilePath(cleanKey);
       const buffer = await fs.readFile(filePath);
-      let contentType = guessContentType(key);
+      let contentType = guessContentType(cleanKey);
       try {
         const metaRaw = await fs.readFile(`${filePath}.meta.json`, "utf8");
         const parsed = JSON.parse(metaRaw) as { contentType?: string };
@@ -483,8 +554,108 @@ export class S3StorageProvider implements StorageProvider, OnModuleInit {
       } catch {}
       return { buffer, contentType };
     } catch {
+      if (this.s3Client && this.s3Bucket && cleanKey && !cleanKey.endsWith("/")) {
+        try {
+          const obj = await this.s3Client.send(
+            new GetObjectCommand({ Bucket: this.s3Bucket, Key: cleanKey }),
+          );
+          if (obj.Body) {
+            const bytes = await obj.Body.transformToByteArray();
+            const buffer = Buffer.from(bytes);
+            const contentType = obj.ContentType || guessContentType(cleanKey);
+            const filePath = this.resolveCacheFilePath(cleanKey);
+            await fs.mkdir(path.dirname(filePath), { recursive: true }).catch(() => {});
+            await fs.writeFile(filePath, buffer).catch(() => {});
+            await fs
+              .writeFile(`${filePath}.meta.json`, JSON.stringify({ contentType, size: buffer.length }), "utf8")
+              .catch(() => {});
+            return { buffer, contentType };
+          }
+        } catch {}
+      }
       return null;
     }
+  }
+
+  async openRangeStream(
+    key: string,
+    rangeHeader?: string,
+  ): Promise<{
+    stream: Readable;
+    contentType: string;
+    status: number;
+    contentLength?: number;
+    contentRange?: string;
+    totalSize?: number;
+  } | null> {
+    const cleanKey = (key || "").replace(/^\/+/, "");
+    if (!cleanKey || cleanKey.endsWith("/")) return null;
+
+    // 1. Stream directly from local cache disk if available (supports seeking via Range without loading whole file in RAM)
+    try {
+      const filePath = this.resolveCacheFilePath(cleanKey);
+      const stat = await fs.stat(filePath);
+      if (stat.isFile()) {
+        let contentType = guessContentType(cleanKey);
+        try {
+          const metaRaw = await fs.readFile(`${filePath}.meta.json`, "utf8");
+          const parsed = JSON.parse(metaRaw) as { contentType?: string };
+          if (parsed?.contentType) contentType = parsed.contentType;
+        } catch {}
+        const total = stat.size;
+        if (rangeHeader) {
+          const match = rangeHeader.match(/bytes=(\d*)-(\d*)/);
+          if (match) {
+            const start = match[1] ? parseInt(match[1], 10) : 0;
+            const end = match[2] ? Math.min(parseInt(match[2], 10), total - 1) : total - 1;
+            if (start >= 0 && start <= end && end < total) {
+              return {
+                stream: fsSync.createReadStream(filePath, { start, end }),
+                contentType,
+                status: 206,
+                contentLength: end - start + 1,
+                contentRange: `bytes ${start}-${end}/${total}`,
+                totalSize: total,
+              };
+            }
+          }
+        }
+        return {
+          stream: fsSync.createReadStream(filePath),
+          contentType,
+          status: 200,
+          contentLength: total,
+          totalSize: total,
+        };
+      }
+    } catch {}
+
+    // 2. Stream directly from Backblaze B2 S3 bucket with Range pass-through
+    if (this.s3Client && this.s3Bucket) {
+      try {
+        const obj = await this.s3Client.send(
+          new GetObjectCommand({
+            Bucket: this.s3Bucket,
+            Key: cleanKey,
+            ...(rangeHeader ? { Range: rangeHeader } : {}),
+          }),
+        );
+        if (obj.Body) {
+          const bodyStream = obj.Body as unknown as Readable;
+          const contentType = obj.ContentType || guessContentType(cleanKey);
+          const hasRange = Boolean(obj.ContentRange);
+          return {
+            stream: bodyStream,
+            contentType,
+            status: hasRange ? 206 : 200,
+            contentLength: obj.ContentLength,
+            contentRange: obj.ContentRange,
+          };
+        }
+      } catch {}
+    }
+
+    return null;
   }
 
   async ensureUserFolder(

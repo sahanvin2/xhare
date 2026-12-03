@@ -31,40 +31,107 @@ export class MessagesService {
   constructor(private readonly prisma: PrismaService) {}
 
   async listContacts(userId: string, q?: string) {
-    const clean = q?.trim();
-    const users = await this.prisma.client.user.findMany({
+    const clean = q?.trim().replace(/^@+/, "");
+    const userSelect = {
+      id: true,
+      username: true,
+      displayName: true,
+      avatarKey: true,
+      isVerified: true,
+    } as const;
+
+    const [blocks, follows, peerMembers] = await Promise.all([
+      this.prisma.client.block.findMany({
+        where: { OR: [{ blockerId: userId }, { blockedId: userId }] },
+        select: { blockerId: true, blockedId: true },
+      }),
+      this.prisma.client.follow.findMany({
+        where: { followerId: userId },
+        orderBy: { createdAt: "desc" },
+        take: 100,
+        select: { targetUserId: true },
+      }),
+      this.prisma.client.conversationMember.findMany({
+        where: {
+          userId: { not: userId },
+          deletedAt: null,
+          conversation: {
+            members: { some: { userId, deletedAt: null } },
+          },
+        },
+        orderBy: { conversation: { lastMessageAt: "desc" } },
+        take: 40,
+        select: { userId: true },
+      }),
+    ]);
+
+    const blockedIds = new Set<string>();
+    for (const b of blocks) {
+      blockedIds.add(b.blockerId === userId ? b.blockedId : b.blockerId);
+    }
+
+    const followedSet = new Set(follows.map((f) => f.targetUserId));
+    const knownIds = Array.from(
+      new Set([...follows.map((f) => f.targetUserId), ...peerMembers.map((p) => p.userId)]),
+    ).filter((id) => id !== userId && !blockedIds.has(id));
+
+    const mapContact = (u: {
+      id: string;
+      username: string;
+      displayName: string;
+      avatarKey: string | null;
+      isVerified: boolean;
+    }) => ({
+      id: u.id,
+      username: u.username,
+      displayName: u.displayName,
+      avatarUrl: resolveMediaUrl(u.avatarKey),
+      verified: Boolean(u.isVerified),
+    });
+
+    // Without at least 2 search characters, only surface users the viewer follows or has chatted with (privacy-safe, no directory scraping).
+    if (!clean || clean.length < 2) {
+      if (knownIds.length === 0) return { items: [] };
+      const knownUsers = await this.prisma.client.user.findMany({
+        where: {
+          id: { in: knownIds },
+          deletedAt: null,
+          isSuspended: false,
+        },
+        orderBy: [{ isVerified: "desc" }, { displayName: "asc" }],
+        take: 20,
+        select: userSelect,
+      });
+      const lc = clean?.toLowerCase();
+      const filtered = lc
+        ? knownUsers.filter(
+            (u) => u.username.toLowerCase().includes(lc) || u.displayName.toLowerCase().includes(lc),
+          )
+        : knownUsers;
+      return { items: filtered.map(mapContact) };
+    }
+
+    const matches = await this.prisma.client.user.findMany({
       where: {
-        id: { not: userId },
+        id: { notIn: [userId, ...blockedIds] },
         deletedAt: null,
         isSuspended: false,
-        ...(clean
-          ? {
-              OR: [
-                { username: { contains: clean, mode: "insensitive" } },
-                { displayName: { contains: clean, mode: "insensitive" } },
-              ],
-            }
-          : {}),
+        OR: [
+          { username: { contains: clean, mode: "insensitive" } },
+          { displayName: { contains: clean, mode: "insensitive" } },
+        ],
       },
       orderBy: [{ isVerified: "desc" }, { displayName: "asc" }],
-      take: 40,
-      select: {
-        id: true,
-        username: true,
-        displayName: true,
-        avatarKey: true,
-        isVerified: true,
-      },
+      take: 15,
+      select: userSelect,
     });
-    return {
-      items: users.map((u) => ({
-        id: u.id,
-        username: u.username,
-        displayName: u.displayName,
-        avatarUrl: resolveMediaUrl(u.avatarKey),
-        verified: Boolean(u.isVerified),
-      })),
-    };
+
+    // Prioritize followed/known people above wider handle matches and cap results cleanly.
+    const ranked = matches
+      .sort((a, b) => Number(followedSet.has(b.id)) - Number(followedSet.has(a.id)))
+      .slice(0, 10);
+
+    return { items: ranked.map(mapContact) };
   }
 
   async listConversations(userId: string, cursor?: string, limit = 20) {
@@ -120,7 +187,21 @@ export class MessagesService {
   async getOrCreateDirectConversation(userId: string, otherUserId: string) {
     if (userId === otherUserId) throw new ForbiddenException("Cannot message yourself.");
     const other = await this.prisma.client.user.findUnique({ where: { id: otherUserId } });
-    if (!other) throw new NotFoundException("User not found.");
+    if (!other || other.deletedAt || other.isSuspended) {
+      throw new NotFoundException("User not found.");
+    }
+    const blocked = await this.prisma.client.block.findFirst({
+      where: {
+        OR: [
+          { blockerId: userId, blockedId: otherUserId },
+          { blockerId: otherUserId, blockedId: userId },
+        ],
+      },
+      select: { id: true },
+    });
+    if (blocked) {
+      throw new ForbiddenException("Messaging this user is unavailable.");
+    }
 
     const existing = await this.prisma.client.conversation.findFirst({
       where: {

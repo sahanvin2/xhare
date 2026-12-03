@@ -1,4 +1,5 @@
-import { Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { ForbiddenException, Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { ConfigService } from "@nestjs/config";
 import type Redis from "ioredis";
 import { notificationSettingsSchema } from "@xhare/config";
@@ -24,6 +25,8 @@ const PREF_KEY_BY_NOTIFICATION_TYPE: Record<string, string> = {
   PROMOTION: "promotions",
   PROMOTIONS: "promotions",
   ANNOUNCEMENT: "promotions",
+  CREATOR_UPDATE: "promotions",
+  INACTIVITY_REMINDER: "promotions",
 };
 
 export interface PushSubscriptionInput {
@@ -212,6 +215,22 @@ export class NotificationsService {
     const raw = await this.redis.get(PREF_KEY(userId));
     if (raw) return JSON.parse(raw);
     return defaultPreferences();
+  }
+
+  validateEmailUnsubscribe(userId: string, token: string): void {
+    const secret = this.config.get<string>("JWT_SECRET", "");
+    const expected = createHmac("sha256", secret).update(`email-unsubscribe:${userId}`).digest("hex");
+    if (!secret || typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token) ||
+        !timingSafeEqual(Buffer.from(token), Buffer.from(expected))) {
+      throw new ForbiddenException("This unsubscribe link is invalid.");
+    }
+  }
+
+  async unsubscribeEmail(userId: string, token: string) {
+    this.validateEmailUnsubscribe(userId, token);
+    const preferences = await this.readPreferences(userId);
+    await this.redis.set(PREF_KEY(userId), JSON.stringify({ ...preferences, emailDigest: false }));
+    return { unsubscribed: true };
   }
 
   async updatePreferences(userId: string, raw: unknown) {

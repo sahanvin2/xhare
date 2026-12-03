@@ -1,5 +1,5 @@
-import { Body, Controller, Delete, Get, Ip, Param, Patch, Post, Query, Req } from "@nestjs/common";
-import type { Request } from "express";
+import { Body, Controller, Delete, Get, Header, Ip, Param, Patch, Post, Query, Req, Res } from "@nestjs/common";
+import type { Request, Response } from "express";
 import { ApiTags } from "@nestjs/swagger";
 import { CurrentUser } from "../common/decorators/current-user.decorator";
 import { Public } from "../common/decorators/public.decorator";
@@ -16,6 +16,7 @@ export class SocialController {
 
   @Get("posts")
   @Public()
+  @Header("Cache-Control", "private, no-store")
   listPosts(
     @CurrentUser("id") viewerId: string | undefined,
     @Query("filter") filter?: string,
@@ -55,6 +56,7 @@ export class SocialController {
 
   @Get("posts/:id")
   @Public()
+  @Header("Cache-Control", "private, no-store")
   getPost(
     @Param("id") id: string,
     @CurrentUser("id") viewerId: string | undefined,
@@ -205,6 +207,18 @@ export class SocialController {
    * COMMUNITIES (/api/v1/communities)
    * ----------------------------------------------------------------------- */
 
+  @Get("communities/:id/avatar")
+  @Public()
+  communityAvatar(@Param("id") id: string, @Res() res: Response) {
+    return this.social.streamCommunityImage(id, "avatar", res);
+  }
+
+  @Get("communities/:id/banner")
+  @Public()
+  communityBanner(@Param("id") id: string, @Res() res: Response) {
+    return this.social.streamCommunityImage(id, "banner", res);
+  }
+
   @Get("communities")
   @Public()
   listCommunities(
@@ -266,9 +280,11 @@ export class SocialController {
   }
 
   @Get("communities/:id/members")
-  @Public()
-  listMembers(@Param("id") id: string) {
-    return this.social.listCommunityMembers(id);
+  listMembers(
+    @Param("id") id: string,
+    @CurrentUser("id") userId: string | undefined,
+  ) {
+    return this.social.listCommunityMembersForModerator(id, userId);
   }
 
   @Patch("communities/:id/members/:targetUserId")
@@ -287,13 +303,16 @@ export class SocialController {
   }
 
   @Get("communities/:id/analytics")
-  @Public()
-  communityAnalytics(@Param("id") id: string) {
-    return this.social.getCommunityAnalytics(id);
+  communityAnalytics(
+    @Param("id") id: string,
+    @CurrentUser("id") userId: string | undefined,
+  ) {
+    return this.social.getCommunityAnalyticsForModerator(id, userId);
   }
 
   @Get("communities/:id/posts")
   @Public()
+  @Header("Cache-Control", "private, no-store")
   listCommunityPosts(
     @Param("id") id: string,
     @CurrentUser("id") viewerId: string | undefined,
@@ -304,6 +323,7 @@ export class SocialController {
 
   @Get("communities/:id/feed")
   @Public()
+  @Header("Cache-Control", "private, no-store")
   getCommunityFeed(
     @Param("id") id: string,
     @CurrentUser("id") viewerId: string | undefined,

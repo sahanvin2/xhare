@@ -6,32 +6,46 @@ import '../../core/theme/xhare_theme.dart';
 import '../../models/xhare_models.dart';
 import '../../services/xhare_repository.dart';
 import '../../widgets/xhare_dropdown.dart';
+import '../../widgets/xhare_rich_article.dart';
 import '../../widgets/xhare_widgets.dart';
 import 'video_picker_sheet.dart';
 
-/// Full-featured Industrial Post & Article Editor Sheet matching Desktop PostEditorModal:
-/// - Kind (ARTICLE / VIDEO_POST / RESOURCE), live taxonomy categories, comma-separated tags
-/// - Attached XHARE video picker (`/posts/video-picker`) with TOP media position default
-/// - Cover image upload/URL + data-URI fallback, live card preview
-/// - Font family (`[font:sans|serif|modern|mono]`), Rich formatting toolbar (`B`, `I`, `U`,
-///   `H1`, `H2`, `Quote`, `List`, `Code`, `Link`, `Inline Image`), Color accents & Live Preview
+/// Full-featured Industrial Post, Article & Community Composer Sheet matching Desktop PostEditorModal:
+/// - Community Post vs Open Collaboration (`VIDEO_COLLAB` / `CO_ARTICLE`) when `community` is set
+/// - Kind (`ARTICLE` / `VIDEO_POST` / `RESOURCE`), live taxonomy categories, comma-separated tags
+/// - Searchable XHARE Site Video picker (`/posts/video-picker` All / Mine / Saved) + `TOP`/`BOTTOM` placement
+/// - Real Cover & Inline Image upload (`POST /media/upload` -> WebP / B2 CDN) + URL fallback
+/// - Inline Video upload (`POST /media/upload` -> Bunny Stream CDN), Site Video insert, or YouTube/MP4 URL
+/// - Font family (`[font:sans|serif|modern|mono|display]`), Size (`[size:sm|md|lg]`), rich toolbar, & formatted Live Preview
 /// - Typed resource attachments (Preset, Software, 3D Model, Course, Document, Audio, Other)
 Future<XharePost?> showPostEditorSheet(
   BuildContext context, {
   XharePost? existing,
+  XhareCommunity? community,
+  bool initialCollabMode = false,
 }) {
   return showModalBottomSheet<XharePost>(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
-    builder: (ctx) => _PostEditorSheet(existing: existing),
+    builder: (ctx) => _PostEditorSheet(
+      existing: existing,
+      community: community,
+      initialCollabMode: initialCollabMode,
+    ),
   );
 }
 
 class _PostEditorSheet extends StatefulWidget {
   final XharePost? existing;
+  final XhareCommunity? community;
+  final bool initialCollabMode;
 
-  const _PostEditorSheet({this.existing});
+  const _PostEditorSheet({
+    this.existing,
+    this.community,
+    this.initialCollabMode = false,
+  });
 
   @override
   State<_PostEditorSheet> createState() => _PostEditorSheetState();
@@ -46,6 +60,8 @@ class _PostEditorSheetState extends State<_PostEditorSheet> {
   late final TextEditingController _tagsCtrl;
 
   String _kind = 'ARTICLE';
+  bool _isCollab = false;
+  String _collabType = 'VIDEO_COLLAB';
   String _category = 'Technology';
   String _font = 'sans';
   String _fontSize = 'md';
@@ -53,6 +69,7 @@ class _PostEditorSheetState extends State<_PostEditorSheet> {
   bool _commentsDisabled = false;
   bool _uploadingCover = false;
   bool _uploadingInline = false;
+  bool _uploadingVideo = false;
   bool _saving = false;
   bool _loadingTopics = true;
   String _mediaPosition = 'TOP';
@@ -88,17 +105,23 @@ class _PostEditorSheetState extends State<_PostEditorSheet> {
   void initState() {
     super.initState();
     final ex = widget.existing;
+    final comm = widget.community;
+    _isCollab = ex?.isCollab ?? (comm != null && widget.initialCollabMode);
+    _collabType = (ex?.collabType == 'CO_ARTICLE') ? 'CO_ARTICLE' : 'VIDEO_COLLAB';
+    if (comm != null && comm.category.trim().isNotEmpty) {
+      _category = comm.category.trim();
+      if (!_categoryOptions.contains(_category)) {
+        _categoryOptions = [_category, ..._categoryOptions];
+      }
+    }
     _titleCtrl = TextEditingController(text: ex?.title ?? '');
     _subtitleCtrl = TextEditingController(text: ex?.subtitle ?? '');
-    String rawBody = ex?.body ?? '';
-    final fontMatch = RegExp(r'^\[font:(sans|serif|modern|mono)\]\s*\n?').firstMatch(rawBody);
-    if (fontMatch != null) {
-      _font = fontMatch.group(1) ?? 'sans';
-      rawBody = rawBody.substring(fontMatch.end);
-    }
-    _bodyCtrl = TextEditingController(text: rawBody);
+    final parsedDirectives = extractPostFontAndBody(ex?.body ?? '');
+    _font = parsedDirectives.font;
+    _fontSize = parsedDirectives.fontSize;
+    _bodyCtrl = TextEditingController(text: parsedDirectives.cleanBody);
     _coverCtrl = TextEditingController(text: ex?.coverUrl ?? '');
-    _tagsCtrl = TextEditingController();
+    _tagsCtrl = TextEditingController(text: ex != null ? ex.tags.join(', ') : '');
     if (ex != null) {
       _kind = (ex.kind == 'VIDEO_POST' || ex.kind == 'RESOURCE') ? ex.kind : 'ARTICLE';
       if (ex.category.trim().isNotEmpty) {
@@ -228,12 +251,21 @@ class _PostEditorSheetState extends State<_PostEditorSheet> {
     );
   }
 
+  String _composedBody(String cleanBody) {
+    final prefixes = <String>[
+      if (_font != 'sans') '[font:$_font]',
+      if (_fontSize != 'md') '[size:$_fontSize]',
+    ];
+    if (prefixes.isEmpty) return cleanBody;
+    return '${prefixes.join('\n')}\n$cleanBody';
+  }
+
   Future<void> _pickAndUploadImage({required bool isCover}) async {
     final picker = ImagePicker();
     final picked = await picker.pickImage(
       source: ImageSource.gallery,
-      imageQuality: isCover ? 82 : 85,
-      maxWidth: isCover ? 1280 : 1600,
+      imageQuality: isCover ? 84 : 86,
+      maxWidth: isCover ? 1400 : 1600,
     );
     if (picked == null) return;
     setState(() {
@@ -245,34 +277,27 @@ class _PostEditorSheetState extends State<_PostEditorSheet> {
     });
     try {
       final bytes = await picked.readAsBytes();
-      String url = '';
-      try {
-        url = await _repo.uploadMediaImage(bytes, filename: picked.name);
-      } catch (_) {
-        url = '';
-      }
-      final usedFallback = url.isEmpty;
-      if (usedFallback) {
-        url = XhareRepository.encodeImageDataUri(bytes, picked.name);
+      final url = await _repo.uploadMediaImage(bytes, filename: picked.name);
+      if (url.isEmpty) {
+        throw Exception('Upload succeeded without an image URL.');
       }
       if (!mounted) return;
       if (isCover) {
         setState(() => _coverCtrl.text = url);
-        showXhareToast(
-          context,
-          usedFallback
-              ? 'Cover embedded locally (server media upload unavailable).'
-              : 'Cover image uploaded!',
-        );
+        showXhareToast(context, 'Cover image uploaded!');
       } else {
-        _insertLinePrefix('![image]($url)\n');
-        showXhareToast(
-          context,
-          usedFallback ? 'Inline image embedded locally.' : 'Inline image inserted!',
-        );
+        final alt = picked.name.replaceFirst(RegExp(r'\.[^.]+$'), '').trim();
+        _insertLinePrefix('![${alt.isEmpty ? 'image' : alt}]($url)\n');
+        showXhareToast(context, 'Image uploaded & inserted into post!');
       }
     } catch (e) {
-      if (mounted) showXhareToast(context, e.toString(), isError: true);
+      if (mounted) {
+        showXhareToast(
+          context,
+          'Image upload failed: ${e.toString()}',
+          isError: true,
+        );
+      }
     } finally {
       if (mounted) {
         setState(() {
@@ -280,6 +305,188 @@ class _PostEditorSheetState extends State<_PostEditorSheet> {
           _uploadingInline = false;
         });
       }
+    }
+  }
+
+  Future<void> _showInsertImageDialog() async {
+    final capCtrl = TextEditingController();
+    final urlCtrl = TextEditingController();
+    final action = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: context.palette.surface1,
+        title: const Text(
+          'Insert Image',
+          style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            FilledButton.icon(
+              onPressed: () => Navigator.of(ctx).pop('upload'),
+              style: FilledButton.styleFrom(
+                backgroundColor: XhareColors.primary,
+                foregroundColor: Colors.white,
+              ),
+              icon: const Icon(XhareIcons.picture, size: 15),
+              label: const Text(
+                'Upload Image from Device',
+                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: capCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Caption (optional)',
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: urlCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Or paste image https:// URL',
+                hintText: 'https://...',
+                isDense: true,
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop('url'),
+            child: const Text('Insert URL'),
+          ),
+        ],
+      ),
+    );
+    if (action == 'upload' && mounted) {
+      await _pickAndUploadImage(isCover: false);
+    } else if (action == 'url') {
+      final rawUrl = urlCtrl.text.trim();
+      if (RegExp(r'^https?:\/\/', caseSensitive: false).hasMatch(rawUrl)) {
+        final cap = capCtrl.text.trim().isEmpty ? 'Image' : capCtrl.text.trim();
+        _insertLinePrefix('![$cap]($rawUrl)\n');
+      } else if (mounted) {
+        showXhareToast(context, 'Please enter a valid https:// image URL.', isError: true);
+      }
+    }
+    capCtrl.dispose();
+    urlCtrl.dispose();
+  }
+
+  Future<void> _showInsertVideoDialog() async {
+    final capCtrl = TextEditingController();
+    final urlCtrl = TextEditingController();
+    final action = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: context.palette.surface1,
+        title: const Text(
+          'Insert Video in Content',
+          style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            FilledButton.icon(
+              onPressed: () => Navigator.of(ctx).pop('site'),
+              style: FilledButton.styleFrom(
+                backgroundColor: XhareColors.primary,
+                foregroundColor: Colors.white,
+              ),
+              icon: const Icon(XhareIcons.videoCamera, size: 15),
+              label: const Text(
+                'Pick from XHARE Site Videos',
+                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+              ),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: () => Navigator.of(ctx).pop('upload'),
+              icon: const Icon(XhareIcons.cloudUpload, size: 15),
+              label: const Text(
+                'Upload Video File (Bunny CDN)',
+                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: capCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Caption (optional)',
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: urlCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Or paste video URL (MP4, YouTube, Vimeo)',
+                hintText: 'https://...',
+                isDense: true,
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop('url'),
+            child: const Text('Insert URL'),
+          ),
+        ],
+      ),
+    );
+    if (action == 'site' && mounted) {
+      final picked = await showPostVideoPickerSheet(context);
+      if (picked != null && picked.url.isNotEmpty && mounted) {
+        _insertLinePrefix('![video:${picked.title}](${picked.url})\n');
+      }
+    } else if (action == 'upload' && mounted) {
+      await _pickAndUploadInlineVideo();
+    } else if (action == 'url') {
+      final rawUrl = urlCtrl.text.trim();
+      if (RegExp(r'^https?:\/\/', caseSensitive: false).hasMatch(rawUrl)) {
+        final cap = capCtrl.text.trim();
+        _insertLinePrefix(cap.isNotEmpty ? '![video:$cap]($rawUrl)\n' : '[video:$rawUrl]\n');
+      } else if (mounted) {
+        showXhareToast(context, 'Please enter a valid https:// video URL.', isError: true);
+      }
+    }
+    capCtrl.dispose();
+    urlCtrl.dispose();
+  }
+
+  Future<void> _pickAndUploadInlineVideo() async {
+    final picker = ImagePicker();
+    final picked = await picker.pickVideo(source: ImageSource.gallery);
+    if (picked == null) return;
+    setState(() => _uploadingVideo = true);
+    try {
+      final bytes = await picked.readAsBytes();
+      final res = await _repo.uploadMediaVideo(bytes, filename: picked.name);
+      final url = (res['hlsUrl'] ?? res['url'] ?? '').toString().trim();
+      if (url.isEmpty) throw Exception('Server did not return video URL.');
+      final title = picked.name.replaceFirst(RegExp(r'\.[^.]+$'), '').trim();
+      if (mounted) {
+        _insertLinePrefix('![video:${title.isEmpty ? 'Video' : title}]($url)\n');
+        showXhareToast(context, 'Video uploaded to Bunny CDN & inserted!');
+      }
+    } catch (e) {
+      if (mounted) showXhareToast(context, 'Video upload failed: $e', isError: true);
+    } finally {
+      if (mounted) setState(() => _uploadingVideo = false);
     }
   }
 
@@ -358,25 +565,37 @@ class _PostEditorSheetState extends State<_PostEditorSheet> {
   Future<void> _save() async {
     final title = _titleCtrl.text.trim();
     final cleanBody = _bodyCtrl.text.trim();
-    if (title.isEmpty || cleanBody.isEmpty) {
-      showXhareToast(context, 'Headline and content are required.', isError: true);
-      return;
-    }
-    final finalBody = _font == 'sans' ? cleanBody : '[font:$_font]\n$cleanBody';
-    final tags = _tagsCtrl.text
-        .split(',')
-        .map((t) => t.replaceFirst(RegExp(r'^#+'), '').trim())
-        .where((t) => t.isNotEmpty)
-        .toList();
-    final resolvedKind =
-        (_selectedVideo != null && _kind == 'ARTICLE') ? 'VIDEO_POST' : _kind;
+    final video = _selectedVideo;
     final finalAttachments = <Map<String, dynamic>>[..._attachments];
     final pending = _pendingAttachment();
     if (pending != null &&
         !finalAttachments.any((a) => a['url'] == pending['url'])) {
       finalAttachments.add(pending);
     }
-    final video = _selectedVideo;
+    if (title.isEmpty ||
+        (cleanBody.isEmpty && video == null && finalAttachments.isEmpty)) {
+      showXhareToast(
+        context,
+        'Headline and post content (or an attached video/link) are required.',
+        isError: true,
+      );
+      return;
+    }
+    final finalBody = _composedBody(cleanBody);
+    final tags = _tagsCtrl.text
+        .split(',')
+        .map((t) => t.replaceFirst(RegExp(r'^#+'), '').trim())
+        .where((t) => t.isNotEmpty)
+        .toList();
+    final resolvedKind =
+        (widget.community != null && _isCollab)
+            ? 'COLLAB'
+            : (video != null && _kind == 'ARTICLE')
+                ? 'VIDEO_POST'
+                : _kind;
+    final resolvedCover = _coverCtrl.text.trim().isNotEmpty
+        ? _coverCtrl.text.trim()
+        : (video?.posterUrl ?? '');
 
     setState(() => _saving = true);
     try {
@@ -388,7 +607,7 @@ class _PostEditorSheetState extends State<_PostEditorSheet> {
           body: finalBody,
           category: _category,
           kind: resolvedKind,
-          coverUrl: _coverCtrl.text.trim(),
+          coverUrl: resolvedCover,
           tags: tags.isNotEmpty ? tags : null,
           commentsDisabled: _commentsDisabled,
           attachments: finalAttachments,
@@ -399,6 +618,37 @@ class _PostEditorSheetState extends State<_PostEditorSheet> {
           videoPosterUrl: video?.posterUrl,
         );
         if (mounted) Navigator.of(context).pop(updated);
+      } else if (widget.community != null) {
+        final created = await _repo.createCommunityPost(
+          widget.community!.id,
+          title: title,
+          subtitle: _subtitleCtrl.text.trim(),
+          body: finalBody,
+          category: _isCollab ? 'Collab Project' : _category,
+          kind: resolvedKind,
+          tags: tags,
+          commentsDisabled: _commentsDisabled,
+          attachments: finalAttachments,
+          mediaPosition: _mediaPosition,
+          isCollab: _isCollab,
+          collabType: _collabType,
+          videoId: video?.id,
+          videoUrl: video?.url,
+          videoTitle: video?.title,
+          videoPosterUrl: video?.posterUrl,
+          coverUrl: resolvedCover.isEmpty ? null : resolvedCover,
+        );
+        if (mounted) {
+          Navigator.of(context).pop(created);
+          showXhareToast(
+            context,
+            created.moderationStatus == 'PENDING'
+                ? 'Submitted to Community Moderators for approval!'
+                : _isCollab
+                    ? 'Open Collaboration published!'
+                    : 'Post published to r/${widget.community!.slug}!',
+          );
+        }
       } else {
         final created = await _repo.createPost(
           title: title,
@@ -406,7 +656,7 @@ class _PostEditorSheetState extends State<_PostEditorSheet> {
           body: finalBody,
           category: _category,
           kind: resolvedKind,
-          coverUrl: _coverCtrl.text.trim(),
+          coverUrl: resolvedCover.isEmpty ? null : resolvedCover,
           tags: tags,
           commentsDisabled: _commentsDisabled,
           attachments: finalAttachments,
@@ -425,25 +675,13 @@ class _PostEditorSheetState extends State<_PostEditorSheet> {
     }
   }
 
-  String _plainPreview(String raw) {
-    var text = raw
-        .replaceAll(RegExp(r'```[\s\S]*?```'), ' [code] ')
-        .replaceAll(RegExp(r'!\[[^\]]*\]\([^)]*\)'), ' [image] ')
-        .replaceAllMapped(
-          RegExp(r'\[([^\]]*)\]\([^)]*\)'),
-          (m) => m.group(1) ?? '',
-        )
-        .replaceAll(RegExp(r'[#>*_`]+'), '')
-        .replaceAll(RegExp(r'\s+'), ' ')
-        .trim();
-    return text.length > 220 ? '${text.substring(0, 220)}…' : text;
-  }
-
   TextStyle _previewStyle(BuildContext context) {
     final double sz = _fontSize == 'lg' ? 16.5 : (_fontSize == 'sm' ? 13 : 14.5);
     return TextStyle(
       fontSize: sz,
       height: 1.55,
+      letterSpacing: _font == 'modern' ? -0.2 : (_font == 'display' ? 0.35 : null),
+      fontWeight: _font == 'display' ? FontWeight.w500 : null,
       fontFamily: _font == 'mono' ? 'monospace' : (_font == 'serif' ? 'serif' : null),
       color: context.palette.text.withValues(alpha: 0.92),
     );
@@ -474,7 +712,7 @@ class _PostEditorSheetState extends State<_PostEditorSheet> {
     final cover = _coverCtrl.text.trim();
     final title = _titleCtrl.text.trim();
     final subtitle = _subtitleCtrl.text.trim();
-    final bodyText = _plainPreview(_bodyCtrl.text);
+    final bodyText = stripFormattingForExcerpt(_composedBody(_bodyCtrl.text), maxLen: 220);
     final tags = _tagsCtrl.text
         .split(',')
         .map((t) => t.replaceFirst(RegExp(r'^#+'), '').trim())
@@ -673,7 +911,13 @@ class _PostEditorSheetState extends State<_PostEditorSheet> {
               children: [
                 Expanded(
                   child: Text(
-                    isEdit ? 'Edit Post & Article' : 'Create Post & Article',
+                    isEdit
+                        ? 'Edit Post & Article'
+                        : widget.community != null
+                            ? _isCollab
+                                ? 'Start Collaboration in r/${widget.community!.slug}'
+                                : 'Create Post in r/${widget.community!.slug}'
+                            : 'Create Post & Article',
                     style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
                   ),
                 ),
@@ -684,6 +928,62 @@ class _PostEditorSheetState extends State<_PostEditorSheet> {
               ],
             ),
             const SizedBox(height: 8),
+
+            if (widget.community != null && !isEdit) ...[
+              SegmentedButton<bool>(
+                segments: const [
+                  ButtonSegment(
+                    value: false,
+                    label: Text('Community Post', style: TextStyle(fontSize: 12)),
+                  ),
+                  ButtonSegment(
+                    value: true,
+                    label: Text('Open Collaboration', style: TextStyle(fontSize: 12)),
+                  ),
+                ],
+                selected: {_isCollab},
+                onSelectionChanged: _saving
+                    ? null
+                    : (s) => setState(() => _isCollab = s.first),
+              ),
+              if (_isCollab) ...[
+                const SizedBox(height: 10),
+                XhareDropdownFormField<String>(
+                  initialValue: _collabType,
+                  label: 'Collaboration Format',
+                  enabled: !_saving,
+                  items: const [
+                    XhareDropdownItem(
+                      value: 'VIDEO_COLLAB',
+                      label: 'Video Production Collaboration',
+                    ),
+                    XhareDropdownItem(
+                      value: 'CO_ARTICLE',
+                      label: 'Co-Authored Article / Story',
+                    ),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setState(() => _collabType = v);
+                  },
+                ),
+              ],
+              if (widget.community!.requirePostApproval) ...[
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: XhareColors.warning.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: XhareColors.warning.withValues(alpha: 0.35)),
+                  ),
+                  child: const Text(
+                    'This community requires Admin/Moderator approval before posts go public.',
+                    style: TextStyle(fontSize: 11.5),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 10),
+            ],
 
             // Post Kind
             SegmentedButton<String>(
@@ -752,7 +1052,7 @@ class _PostEditorSheetState extends State<_PostEditorSheet> {
                 children: [
                   Row(
                     children: [
-                      Icon(XhareIcons.videoCamera, size: 15, color: palette.primary),
+                      Icon(XhareIcons.videoCamera, size: 15, color: palette.textMuted),
                       const SizedBox(width: 7),
                       const Expanded(
                         child: Text(
@@ -764,7 +1064,7 @@ class _PostEditorSheetState extends State<_PostEditorSheet> {
                         onPressed: _saving ? null : _pickVideoForPost,
                         child: Text(
                           _selectedVideo == null ? 'Attach video' : 'Change',
-                          style: TextStyle(fontSize: 11.5, color: palette.primary),
+                          style: TextStyle(fontSize: 11.5, color: palette.text),
                         ),
                       ),
                     ],
@@ -891,10 +1191,11 @@ class _PostEditorSheetState extends State<_PostEditorSheet> {
                     label: 'Font',
                     dense: true,
                     items: const [
-                      XhareDropdownItem(value: 'sans', label: 'Sans'),
-                      XhareDropdownItem(value: 'serif', label: 'Serif'),
-                      XhareDropdownItem(value: 'modern', label: 'Modern'),
-                      XhareDropdownItem(value: 'mono', label: 'Mono'),
+                      XhareDropdownItem(value: 'sans', label: 'Default Sans'),
+                      XhareDropdownItem(value: 'serif', label: 'Editorial Serif'),
+                      XhareDropdownItem(value: 'modern', label: 'Modern Clean'),
+                      XhareDropdownItem(value: 'mono', label: 'Tech Monospace'),
+                      XhareDropdownItem(value: 'display', label: 'Bold Display'),
                     ],
                     onChanged: (v) {
                       if (v != null) setState(() => _font = v);
@@ -905,7 +1206,7 @@ class _PostEditorSheetState extends State<_PostEditorSheet> {
                 XhareDropdown<String>(
                   value: _fontSize,
                   dense: true,
-                  width: 86,
+                  width: 98,
                   items: const [
                     XhareDropdownItem(value: 'sm', label: 'Size S'),
                     XhareDropdownItem(value: 'md', label: 'Size M'),
@@ -917,8 +1218,17 @@ class _PostEditorSheetState extends State<_PostEditorSheet> {
                 ),
                 const SizedBox(width: 6),
                 ChoiceChip(
-                  label: Text(_previewMode ? 'Edit' : 'Preview', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800)),
+                  label: Text(
+                    _previewMode ? 'Edit' : 'Preview',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800,
+                      color: _previewMode ? Colors.white : palette.text,
+                    ),
+                  ),
                   selected: _previewMode,
+                  selectedColor: XhareColors.primary,
+                  checkmarkColor: Colors.white,
                   onSelected: (v) => setState(() => _previewMode = v),
                 ),
               ],
@@ -930,17 +1240,28 @@ class _PostEditorSheetState extends State<_PostEditorSheet> {
                 children: [
                   _ToolChip(label: 'B', onTap: () => _wrapSelection('**', '**', 'bold')),
                   _ToolChip(label: 'I', onTap: () => _wrapSelection('*', '*', 'italic')),
-                  _ToolChip(label: 'U', onTap: () => _wrapSelection('__', '__', 'underline')),
+                  _ToolChip(label: 'U', onTap: () => _wrapSelection('++', '++', 'underline')),
+                  _ToolChip(label: 'S', onTap: () => _wrapSelection('~~', '~~', 'strike')),
+                  _ToolChip(label: 'Highlight', accent: true, onTap: () => _wrapSelection('==', '==', 'highlighted')),
                   _ToolChip(label: 'H1', onTap: () => _insertLinePrefix('# ')),
                   _ToolChip(label: 'H2', onTap: () => _insertLinePrefix('## ')),
+                  _ToolChip(label: 'H3', onTap: () => _insertLinePrefix('### ')),
+                  _ToolChip(label: 'Callout', onTap: () => _insertLinePrefix('> [!INFO] ')),
                   _ToolChip(label: 'Quote', onTap: () => _insertLinePrefix('> ')),
-                  _ToolChip(label: 'List', onTap: () => _insertLinePrefix('- ')),
+                  _ToolChip(label: '• List', onTap: () => _insertLinePrefix('- ')),
+                  _ToolChip(label: '1. List', onTap: () => _insertLinePrefix('1. ')),
+                  _ToolChip(label: '— Rule', onTap: () => _insertLinePrefix('---\n')),
                   _ToolChip(label: 'Code', onTap: () => _wrapSelection('```\n', '\n```', 'code')),
                   _ToolChip(label: 'Link', onTap: _showInsertLinkDialog),
                   _ToolChip(
-                    label: _uploadingInline ? 'Img...' : 'Image',
+                    label: _uploadingInline ? 'Img...' : '+ Image',
                     accent: true,
-                    onTap: _uploadingInline ? () {} : () => _pickAndUploadImage(isCover: false),
+                    onTap: _uploadingInline ? () {} : _showInsertImageDialog,
+                  ),
+                  _ToolChip(
+                    label: _uploadingVideo ? 'Vid...' : '+ Video',
+                    accent: true,
+                    onTap: _uploadingVideo ? () {} : _showInsertVideoDialog,
                   ),
                 ],
               ),
@@ -956,7 +1277,15 @@ class _PostEditorSheetState extends State<_PostEditorSheet> {
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(color: palette.border),
                 ),
-                child: Text(_bodyCtrl.text.trim().isEmpty ? 'Nothing to preview yet...' : _bodyCtrl.text, style: _previewStyle(context)),
+                child: _bodyCtrl.text.trim().isEmpty
+                    ? Text(
+                        'Nothing to preview yet...',
+                        style: TextStyle(fontSize: 13, color: palette.textMuted),
+                      )
+                    : XhareRichArticleView(
+                        body: _composedBody(_bodyCtrl.text),
+                        surface: 'preview',
+                      ),
               )
             else
               TextField(
@@ -992,7 +1321,7 @@ class _PostEditorSheetState extends State<_PostEditorSheet> {
                 children: [
                   Text(
                     'DOWNLOAD & RESOURCE LINKS',
-                    style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w900, color: palette.primary, letterSpacing: 0.6),
+                    style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w900, color: palette.textMuted, letterSpacing: 0.6),
                   ),
                   const SizedBox(height: 8),
                   if (_attachments.isNotEmpty)
@@ -1056,7 +1385,11 @@ class _PostEditorSheetState extends State<_PostEditorSheet> {
                       const SizedBox(width: 6),
                       FilledButton(
                         onPressed: _addAttachment,
-                        style: FilledButton.styleFrom(backgroundColor: XhareColors.primary, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(horizontal: 12)),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: XhareColors.primary,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                        ),
                         child: const Text('Add', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 12)),
                       ),
                     ],
@@ -1070,7 +1403,7 @@ class _PostEditorSheetState extends State<_PostEditorSheet> {
               contentPadding: EdgeInsets.zero,
               title: const Text('Disable comments on this post', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
               value: _commentsDisabled,
-              activeThumbColor: XhareColors.primary,
+              activeThumbColor: palette.text,
               onChanged: (v) => setState(() => _commentsDisabled = v),
             ),
             const SizedBox(height: 10),
@@ -1079,12 +1412,22 @@ class _PostEditorSheetState extends State<_PostEditorSheet> {
               onPressed: _saving ? null : _save,
               style: FilledButton.styleFrom(
                 backgroundColor: XhareColors.primary,
+                foregroundColor: Colors.white,
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 shape: const StadiumBorder(),
               ),
               child: _saving
                   ? const SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                  : Text(isEdit ? 'Save All Changes' : 'Publish Post', style: const TextStyle(fontWeight: FontWeight.w900)),
+                  : Text(
+                      isEdit
+                          ? 'Save All Changes'
+                          : widget.community != null
+                              ? _isCollab
+                                  ? 'Launch Collaboration'
+                                  : 'Publish to Community'
+                              : 'Publish Post',
+                      style: const TextStyle(fontWeight: FontWeight.w900),
+                    ),
             ),
           ],
         ),

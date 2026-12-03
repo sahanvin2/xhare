@@ -301,9 +301,13 @@ export function LiveDiscoveryClient() {
       <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
         <div>
           <h1 className="flex items-center gap-2.5 text-xl sm:text-2xl font-bold text-fg">
-            <span className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-full bg-danger/15 text-danger">
-              <Icon name="live" size="md" />
-            </span>
+            <img
+              src="/logos/hub_live.webp"
+              alt="Xhare LIVE"
+              width={36}
+              height={36}
+              className="h-9 w-9 shrink-0 rounded-xl object-cover shadow-md"
+            />
             Xhare LIVE
           </h1>
           <p className="mt-1 text-xs sm:text-sm text-muted">

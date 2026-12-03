@@ -1,11 +1,13 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException, OnModuleInit } from "@nestjs/common";
-import { optimizeDataUriToWebp } from "../common/image-optimizer";
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException, OnModuleInit, UnauthorizedException } from "@nestjs/common";
+import type { Response } from "express";
+import { getOrBuildCachedWebp, optimizeDataUriToWebp } from "../common/image-optimizer";
 import { ContentClassificationService } from "../discovery/content-classification.service";
 import { ContentEligibilityService } from "../discovery/content-eligibility.service";
 import { detectLanguage, sanitizeRichText } from "../discovery/discovery.types";
 import { TaxonomyService } from "../discovery/taxonomy.service";
 import { UserInterestService } from "../discovery/user-interest.service";
 import { PrismaService } from "../prisma/prisma.service";
+import { isGatedPost, redactPostForViewer } from "./post-access";
 
 export interface PostAttachment {
   id: string;
@@ -69,6 +71,21 @@ export interface PostRow {
   community_name?: string | null;
   community_slug?: string | null;
   community_privacy?: string | null;
+}
+
+function resolveCommunityMediaUrl(
+  communityId: string,
+  kind: "avatar" | "banner",
+  raw: string | null | undefined,
+  fallback = "",
+): string {
+  const val = (raw || "").trim();
+  if (!val) return fallback;
+  if (val.startsWith("data:")) {
+    const apiOrigin = (process.env.API_PUBLIC_URL || "http://localhost:3001").replace(/\/+$/, "");
+    return `${apiOrigin}/api/v1/communities/${encodeURIComponent(communityId)}/${kind}`;
+  }
+  return val;
 }
 
 function resolvePublicAvatarUrl(raw: string | null | undefined, username?: string | null): string {
@@ -565,7 +582,7 @@ export class SocialService implements OnModuleInit {
   }
 
   /* -------------------------------------------------------------------------
-   * INDEPENDENT POSTS & ARTICLES (community_id IS NULL)
+   * POSTS & ARTICLES FEED (Standalone + Public Community Posts for Reach)
    * ----------------------------------------------------------------------- */
 
   async listIndependentPosts(opts: {
@@ -578,14 +595,24 @@ export class SocialService implements OnModuleInit {
   }) {
     const isMine = opts.filter === "mine" && Boolean(opts.viewerId);
     const rows = await this.prisma.client.$queryRawUnsafe<PostRow[]>(
-      `SELECT p.*, COALESCE(NULLIF(u.avatar_key, ''), p.author_avatar_url) AS author_avatar_url
+      `SELECT p.*,
+              COALESCE(NULLIF(u.avatar_key, ''), p.author_avatar_url) AS author_avatar_url,
+              c.name AS community_name, c.slug AS community_slug, c.privacy AS community_privacy
        FROM xhare_posts p
        LEFT JOIN users u ON u.id = p.author_id
-       WHERE p.community_id IS NULL
+       LEFT JOIN xhare_communities c ON c.id = p.community_id
+       WHERE (
+           p.community_id IS NULL
+           OR (
+             COALESCE(c.privacy, 'PUBLIC') = 'PUBLIC'
+             AND COALESCE(c.approval_status, 'APPROVED') = 'APPROVED'
+             AND COALESCE(p.moderation_status, 'APPROVED') = 'APPROVED'
+           )
+         )
          AND p.deleted_at IS NULL
          ${isMine ? "" : "AND COALESCE(p.is_archived, FALSE) = FALSE"}
        ORDER BY p.created_at DESC
-       LIMIT 300`,
+       LIMIT 1000`,
     );
 
     const likedSet = new Set<string>();
@@ -745,7 +772,10 @@ export class SocialService implements OnModuleInit {
       );
     }
 
-    return { items, followedCreators };
+    return {
+      items: items.map((p) => redactPostForViewer(p, opts.viewerId)),
+      followedCreators,
+    };
   }
 
   /**
@@ -814,13 +844,18 @@ export class SocialService implements OnModuleInit {
     }
 
     const relatedRows = await this.prisma.client.$queryRawUnsafe<PostRow[]>(
-      `SELECT * FROM xhare_posts
-       WHERE id <> $1
-         AND community_id IS NULL
-         AND COALESCE(is_archived, FALSE) = FALSE
-         AND deleted_at IS NULL
-         AND (LOWER(category) = LOWER($2) OR author_id = $3)
-       ORDER BY created_at DESC
+      `SELECT p.*,
+              COALESCE(NULLIF(u.avatar_key, ''), p.author_avatar_url) AS author_avatar_url,
+              c.name AS community_name, c.slug AS community_slug, c.privacy AS community_privacy
+       FROM xhare_posts p
+       LEFT JOIN users u ON u.id = p.author_id
+       LEFT JOIN xhare_communities c ON c.id = p.community_id
+       WHERE p.id <> $1
+         AND (p.community_id IS NULL OR (COALESCE(c.privacy, 'PUBLIC') = 'PUBLIC' AND COALESCE(p.moderation_status, 'APPROVED') = 'APPROVED'))
+         AND COALESCE(p.is_archived, FALSE) = FALSE
+         AND p.deleted_at IS NULL
+         AND (LOWER(p.category) = LOWER($2) OR p.author_id = $3)
+       ORDER BY p.created_at DESC
        LIMIT 4`,
       postId,
       row.category || "General",
@@ -828,13 +863,16 @@ export class SocialService implements OnModuleInit {
     );
 
     return {
-      post: {
-        ...mapped,
-        isFollowingAuthor,
-        canManage: Boolean(viewerId && (viewerId === row.author_id || isOfficer)),
-        videoAvailability,
-      },
-      related: relatedRows.map((r) => this.mapPost(r)),
+      post: redactPostForViewer(
+        {
+          ...mapped,
+          isFollowingAuthor,
+          canManage: Boolean(viewerId && (viewerId === row.author_id || isOfficer)),
+          videoAvailability,
+        },
+        viewerId,
+      ),
+      related: relatedRows.map((r) => redactPostForViewer(this.mapPost(r), viewerId)),
     };
   }
 
@@ -843,8 +881,9 @@ export class SocialService implements OnModuleInit {
     const q = (opts.q || "").trim();
     const actor = opts.userId ? await this.resolveAuthor(opts.userId) : null;
 
+    const apiOrigin = (process.env.API_PUBLIC_URL || "http://localhost:3001").replace(/\/+$/, "");
+
     const resolveThumb = (key?: string | null, hlsKey?: string | null) => {
-      const apiOrigin = (process.env.API_PUBLIC_URL || "http://localhost:3001").replace(/\/+$/, "");
       if (key) {
         if (key.startsWith("http://") || key.startsWith("https://") || key.startsWith("data:")) {
           return key;
@@ -863,6 +902,20 @@ export class SocialService implements OnModuleInit {
       return null;
     };
 
+    const resolvePlayableVideoUrl = (v: any): string | null => {
+      const raw =
+        v.hlsKey ||
+        v.assets?.find((a: any) => a.type === "hls" || a.type === "mp4" || a.type === "raw")?.url ||
+        null;
+      if (!raw) return null;
+      const trimmed = String(raw).trim();
+      if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(trimmed)) {
+        const cdn = (process.env.BUNNY_STREAM_CDN_HOSTNAME || "vz-06af7a96-1ff.b-cdn.net").trim();
+        return `https://${cdn}/${trimmed}/playlist.m3u8`;
+      }
+      return trimmed;
+    };
+
     const mapVideo = (v: any) => ({
       id: v.id,
       title: v.title || v.caption?.slice(0, 60) || "Untitled Video",
@@ -872,10 +925,7 @@ export class SocialService implements OnModuleInit {
       width: Number(v.width ?? 0),
       height: Number(v.height ?? 0),
       thumbUrl: resolveThumb(v.thumbKey, v.hlsKey),
-      videoUrl:
-        v.hlsKey ||
-        v.assets?.find((a: any) => a.type === "hls" || a.type === "mp4" || a.type === "raw")?.url ||
-        null,
+      videoUrl: resolvePlayableVideoUrl(v),
       views: Number(v.stats?.viewCount ?? 0),
       author: {
         id: v.author?.id || v.authorId,
@@ -919,11 +969,18 @@ export class SocialService implements OnModuleInit {
     }
 
     if (scope === "all") {
+      const visibilityFilter = actor
+        ? {
+            OR: [
+              { status: "PUBLISHED" as const, visibility: "PUBLIC" as const },
+              { authorId: actor.id, status: { in: ["PUBLISHED" as const, "PROCESSING" as const] } },
+            ],
+          }
+        : { status: "PUBLISHED" as const, visibility: "PUBLIC" as const };
       const videos = await this.prisma.client.video.findMany({
         where: {
           deletedAt: null,
-          status: "PUBLISHED",
-          visibility: "PUBLIC",
+          ...visibilityFilter,
           ...(q
             ? {
                 OR: [
@@ -936,8 +993,8 @@ export class SocialService implements OnModuleInit {
               }
             : {}),
         },
-        orderBy: { publishedAt: "desc" },
-        take: 40,
+        orderBy: [{ publishedAt: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }],
+        take: 80,
         include: {
           author: { select: { id: true, username: true, displayName: true, avatarKey: true, isVerified: true } },
           stats: { select: { viewCount: true } },
@@ -976,7 +1033,14 @@ export class SocialService implements OnModuleInit {
   async getStudioPostsSummary(userId?: string) {
     const author = await this.resolveAuthor(userId);
     const rows = await this.prisma.client.$queryRawUnsafe<PostRow[]>(
-      `SELECT * FROM xhare_posts WHERE community_id IS NULL ORDER BY created_at DESC`,
+      `SELECT p.*, c.name AS community_name, c.slug AS community_slug
+       FROM xhare_posts p
+       LEFT JOIN xhare_communities c ON c.id = p.community_id
+       WHERE p.deleted_at IS NULL
+         AND (p.author_id = $1 OR LOWER(p.author_username) = LOWER($2))
+       ORDER BY p.created_at DESC`,
+      author.id,
+      author.username,
     );
     const allMapped = rows.map((r) => this.mapPost(r));
     const targetList = allMapped.filter(
@@ -1072,7 +1136,14 @@ export class SocialService implements OnModuleInit {
     const tags = Array.isArray(body.tags)
       ? body.tags.map((t) => t.replace(/^#/, "").trim()).filter(Boolean)
       : [];
-    const mediaPosition = body.mediaPosition === "TOP" ? "TOP" : "BOTTOM";
+    const mediaPosition =
+      body.mediaPosition === "TOP"
+        ? "TOP"
+        : body.mediaPosition === "BOTTOM"
+          ? "BOTTOM"
+          : body.videoId || body.videoUrl
+            ? "TOP"
+            : "BOTTOM";
     const topicSlugsInput = Array.isArray((body as any).topicSlugs)
       ? ((body as any).topicSlugs as string[]).map((s) => s.trim().toLowerCase()).filter(Boolean)
       : [];
@@ -1187,8 +1258,20 @@ export class SocialService implements OnModuleInit {
     if (!cur) throw new NotFoundException("Post not found.");
     if (!actorId) throw new ForbiddenException("Sign in to manage this post.");
     const officer = await this.isPlatformOfficer(actorId);
-    if (cur.author_id !== actorId && !officer) {
-      throw new ForbiddenException("Only the post author or an administrator may perform this action.");
+    let commModerator = false;
+    if (cur.community_id && !officer && cur.author_id !== actorId) {
+      const commRows = await this.prisma.client.$queryRawUnsafe<CommunityRow[]>(
+        `SELECT * FROM xhare_communities WHERE id = $1`,
+        cur.community_id,
+      );
+      const mem = await this.getCommunityMembership(cur.community_id, actorId);
+      commModerator =
+        commRows[0]?.creator_id === actorId ||
+        mem?.role === "ADMIN" ||
+        mem?.role === "MODERATOR";
+    }
+    if (cur.author_id !== actorId && !officer && !commModerator) {
+      throw new ForbiddenException("Only the post author, community moderator, or an administrator may perform this action.");
     }
     return cur;
   }
@@ -1397,6 +1480,9 @@ export class SocialService implements OnModuleInit {
     );
     const cur = rows[0];
     if (!cur) throw new NotFoundException("Post not found.");
+    if (isGatedPost(cur) && !meta?.userId) {
+      throw new UnauthorizedException("Sign in to download attachments.");
+    }
     const list: PostAttachment[] = Array.isArray(cur.attachments)
       ? cur.attachments
       : typeof cur.attachments === "string"
@@ -1827,8 +1913,12 @@ export class SocialService implements OnModuleInit {
   }
 
   async listCommunities(viewerId?: string, opts?: { includeAll?: boolean; q?: string }) {
-    const actor = await this.resolveAuthor(viewerId);
-    const officer = await this.isPlatformOfficer(actor.id);
+    const actor = viewerId
+      ? await this.prisma.client.user
+          .findUnique({ where: { id: viewerId }, select: { id: true, username: true, email: true } })
+          .catch(() => null)
+      : null;
+    const officer = actor ? await this.isPlatformOfficer(actor.id) : false;
     const rows = await this.prisma.client.$queryRawUnsafe<
       Array<CommunityRow & { computed_member_count?: number }>
     >(
@@ -1841,18 +1931,22 @@ export class SocialService implements OnModuleInit {
        FROM xhare_communities c
        ORDER BY computed_member_count DESC, c.created_at DESC`,
     );
-    const memberRows = await this.prisma.client.$queryRawUnsafe<
-      Array<{ community_id: string; role: string; status: string }>
-    >(
-      `SELECT community_id, role, COALESCE(status, 'ACTIVE') AS status FROM xhare_community_members WHERE user_id = $1`,
-      actor.id,
-    );
+    const memberRows = actor
+      ? await this.prisma.client.$queryRawUnsafe<
+          Array<{ community_id: string; role: string; status: string }>
+        >(
+          `SELECT community_id, role, COALESCE(status, 'ACTIVE') AS status FROM xhare_community_members WHERE user_id = $1`,
+          actor.id,
+        )
+      : [];
     const memberMap = new Map(memberRows.map((m) => [m.community_id, m]));
 
     let mapped = rows.map((c) => {
       const mem = memberMap.get(c.id);
-      const isCreator = c.creator_id === actor.id;
+      const isCreator = Boolean(actor && c.creator_id === actor.id);
       const myRole = mem?.status === "ACTIVE" ? mem.role : isCreator ? "ADMIN" : null;
+      const canManage = Boolean(actor && (myRole === "ADMIN" || isCreator || officer));
+      const canModerate = Boolean(actor && (myRole === "ADMIN" || myRole === "MODERATOR" || isCreator || officer));
       const approvalStatus = c.approval_status || "APPROVED";
       return {
         id: c.id,
@@ -1862,8 +1956,8 @@ export class SocialService implements OnModuleInit {
         description: c.description,
         category: c.category,
         privacy: c.privacy === "PRIVATE" || c.privacy === "RESTRICTED" ? "PRIVATE" : "PUBLIC",
-        bannerUrl: c.banner_url || "/images/og-image.jpg",
-        avatarUrl: c.avatar_url || null,
+        bannerUrl: resolveCommunityMediaUrl(c.id, "banner", c.banner_url, "/images/og-image.jpg"),
+        avatarUrl: c.avatar_url ? resolveCommunityMediaUrl(c.id, "avatar", c.avatar_url) : null,
         iconKey: c.icon_key,
         rules: Array.isArray(c.rules)
           ? c.rules
@@ -1879,19 +1973,19 @@ export class SocialService implements OnModuleInit {
         creatorId: c.creator_id,
         creatorUsername: c.creator_username,
         memberCount: Number(c.computed_member_count ?? c.member_count) || 1,
-        pendingMembersCount: Number(c.pending_members_count) || 0,
+        pendingMembersCount: canModerate || officer ? Number(c.pending_members_count) || 0 : 0,
         postCount: Number(c.post_count) || 0,
-        pendingPostsCount: Number(c.pending_posts_count) || 0,
+        pendingPostsCount: canModerate || officer ? Number(c.pending_posts_count) || 0 : 0,
         collabCount: Number(c.collab_count) || 0,
         allowCollab: Boolean(c.allow_collab),
         approvalStatus,
         requireRuleAcceptance: Boolean(c.require_rule_acceptance),
         requirePostApproval: Boolean(c.require_post_approval),
-        joined: mem?.status === "ACTIVE" || isCreator,
+        joined: Boolean(actor && (mem?.status === "ACTIVE" || isCreator)),
         myRole,
-        myMembershipStatus: mem?.status ?? (isCreator ? "ACTIVE" : null),
-        canManage: myRole === 'ADMIN' || isCreator,
-        canModerate: myRole === 'ADMIN' || myRole === 'MODERATOR' || isCreator,
+        myMembershipStatus: actor ? mem?.status ?? (isCreator ? "ACTIVE" : null) : null,
+        canManage,
+        canModerate,
         createdAt: c.created_at instanceof Date ? c.created_at.toISOString() : String(c.created_at),
       };
     });
@@ -1901,7 +1995,7 @@ export class SocialService implements OnModuleInit {
       mapped = mapped.filter(
         (c) =>
           c.approvalStatus === "APPROVED" ||
-          c.creatorId === actor.id ||
+          Boolean(actor && c.creatorId === actor.id) ||
           officer,
       );
     }
@@ -2040,10 +2134,20 @@ export class SocialService implements OnModuleInit {
           ? "PRIVATE"
           : "PUBLIC"
         : cur.privacy;
+    const isServedBanner = Boolean(
+      body.bannerUrl?.includes(`/communities/${communityId}/banner`),
+    );
+    const isServedAvatar = Boolean(
+      body.avatarUrl?.includes(`/communities/${communityId}/avatar`),
+    );
     const nextBanner =
-      body.bannerUrl !== undefined ? body.bannerUrl.trim() || "/images/og-image.jpg" : cur.banner_url;
+      body.bannerUrl !== undefined && !isServedBanner
+        ? body.bannerUrl.trim() || "/images/og-image.jpg"
+        : cur.banner_url;
     const nextAvatar =
-      body.avatarUrl !== undefined ? (body.avatarUrl ? body.avatarUrl.trim() : null) : cur.avatar_url ?? null;
+      body.avatarUrl !== undefined && !isServedAvatar
+        ? (body.avatarUrl ? body.avatarUrl.trim() : null)
+        : cur.avatar_url ?? null;
     const nextRules =
       body.rules !== undefined
         ? JSON.stringify(body.rules.map((r) => String(r).trim()).filter(Boolean).slice(0, 12))
@@ -2160,6 +2264,38 @@ export class SocialService implements OnModuleInit {
       Boolean(opts?.rulesAccepted ?? true),
     );
     return { joined: nextStatus === "ACTIVE", status: nextStatus };
+  }
+
+  private async assertCommunityModerator(communityId: string, viewerId?: string) {
+    if (!viewerId) {
+      throw new ForbiddenException("Only Community Admins or Moderators can access this section.");
+    }
+    const commRows = await this.prisma.client.$queryRawUnsafe<CommunityRow[]>(
+      `SELECT * FROM xhare_communities WHERE id = $1`,
+      communityId,
+    );
+    const comm = commRows[0];
+    if (!comm) throw new NotFoundException("Community not found.");
+    const officer = await this.isPlatformOfficer(viewerId);
+    const mem = await this.getCommunityMembership(communityId, viewerId);
+    const isMod =
+      officer ||
+      comm.creator_id === viewerId ||
+      (mem?.status === "ACTIVE" && (mem.role === "ADMIN" || mem.role === "MODERATOR"));
+    if (!isMod) {
+      throw new ForbiddenException("Only Community Admins or Moderators can access this section.");
+    }
+    return comm;
+  }
+
+  async listCommunityMembersForModerator(communityId: string, viewerId?: string) {
+    await this.assertCommunityModerator(communityId, viewerId);
+    return this.listCommunityMembers(communityId);
+  }
+
+  async getCommunityAnalyticsForModerator(communityId: string, viewerId?: string) {
+    await this.assertCommunityModerator(communityId, viewerId);
+    return this.getCommunityAnalytics(communityId);
   }
 
   async listCommunityMembers(communityId: string) {
@@ -2323,12 +2459,17 @@ export class SocialService implements OnModuleInit {
     const comm = commRows[0];
     if (!comm) throw new NotFoundException("Community not found.");
 
-    // Strict private community isolation on backend feed
+    // Strict private community isolation and moderator-only pending queue
     const isPrivate = comm.privacy === "PRIVATE" || comm.privacy === "RESTRICTED";
+    const officer = actor ? await this.isPlatformOfficer(actor.id) : false;
+    const mem = actor ? await this.getCommunityMembership(communityId, actor.id) : null;
+    const isModOrOfficer = Boolean(
+      officer ||
+        (actor && comm.creator_id === actor.id) ||
+        (mem?.status === "ACTIVE" && (mem.role === "ADMIN" || mem.role === "MODERATOR")),
+    );
     if (isPrivate) {
-      const officer = actor ? await this.isPlatformOfficer(actor.id) : false;
-      const mem = actor ? await this.getCommunityMembership(communityId, actor.id) : null;
-      const isAuthorized = officer || (actor && comm.creator_id === actor.id) || mem?.status === "ACTIVE";
+      const isAuthorized = isModOrOfficer || mem?.status === "ACTIVE";
       if (!isAuthorized) {
         return { items: [], pendingItems: [], privateLocked: true };
       }
@@ -2378,8 +2519,14 @@ export class SocialService implements OnModuleInit {
     }));
 
     return {
-      items: all.filter((p) => p.moderationStatus === "APPROVED"),
-      pendingItems: all.filter((p) => p.moderationStatus === "PENDING"),
+      items: all
+        .filter((p) => p.moderationStatus === "APPROVED")
+        .map((p) => redactPostForViewer(p, viewerId)),
+      pendingItems: isModOrOfficer
+        ? all
+            .filter((p) => p.moderationStatus === "PENDING")
+            .map((p) => redactPostForViewer(p, viewerId))
+        : [],
       privateLocked: false,
     };
   }
@@ -2841,5 +2988,41 @@ export class SocialService implements OnModuleInit {
       videoLinks,
       postLinks,
     };
+  }
+
+  async streamCommunityImage(
+    communityId: string,
+    kind: "avatar" | "banner",
+    res: Response,
+  ) {
+    const col = kind === "avatar" ? "avatar_url" : "banner_url";
+    const rows = await this.prisma.client.$queryRawUnsafe<Array<{ val: string | null }>>(
+      `SELECT ${col} AS val FROM xhare_communities WHERE id = $1 LIMIT 1`,
+      communityId,
+    );
+    const raw = (rows[0]?.val || "").trim();
+    if (!raw) {
+      return res.status(404).json({ message: "Community image not found." });
+    }
+    if (!raw.startsWith("data:")) {
+      return res.redirect(302, raw);
+    }
+    const match = raw.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
+    if (!match) {
+      return res.status(404).json({ message: "Invalid image data." });
+    }
+    const mime = match[1]!;
+    const buf = Buffer.from(match[2]!, "base64");
+    const width = kind === "avatar" ? 256 : 1280;
+    const optimized = await getOrBuildCachedWebp(
+      `comm:${communityId}:${kind}:${buf.length}`,
+      width,
+      async () => ({ buffer: buf, contentType: mime }),
+    );
+    const outBuf = optimized?.buffer ?? buf;
+    const outType = optimized?.contentType ?? mime;
+    res.setHeader("Content-Type", outType);
+    res.setHeader("Cache-Control", "public, max-age=3600");
+    return res.send(outBuf);
   }
 }

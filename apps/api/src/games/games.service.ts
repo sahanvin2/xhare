@@ -122,14 +122,14 @@ const CATALOG_SEED: ReadonlyArray<Omit<GameCatalogItem, "playCount" | "activeRoo
   {
     id: "snake",
     name: "Neon Snake Arena",
-    tagline: "Silky 60fps neon snake solo or live multiplayer score race (no teams)",
+    tagline: "2–8 player shared-arena neon battle, tail-bite elimination, levels & rank skins",
     category: "Arcade",
     supportsSolo: true,
     supportsBots: false,
     supportsMultiplayer: true,
     supportsTeams: false,
     minPlayers: 1,
-    maxPlayers: 4,
+    maxPlayers: 8,
     playTime: "1–5 min",
     accentColor: "#10B981",
     iconKey: "bolt",
@@ -254,8 +254,12 @@ export class GamesService implements OnModuleInit {
           won BOOLEAN NOT NULL DEFAULT FALSE,
           mode TEXT NOT NULL DEFAULT 'solo',
           team TEXT,
+          level INTEGER NOT NULL DEFAULT 1,
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
+      `);
+      await this.prisma.client.$executeRawUnsafe(`
+        ALTER TABLE xhare_game_scores ADD COLUMN IF NOT EXISTS level INTEGER NOT NULL DEFAULT 1;
       `);
       await this.prisma.client.$executeRawUnsafe(`
         CREATE INDEX IF NOT EXISTS idx_xhare_game_scores_game_score
@@ -331,10 +335,12 @@ export class GamesService implements OnModuleInit {
     won?: boolean;
     mode?: string;
     team?: string | null;
+    level?: number;
   }) {
     await this.ensureSchema();
     const gameId = this.isValidGameId(input.gameId) ? input.gameId : "tictactoe";
     const safeScore = Math.max(0, Math.min(Math.round(Number(input.score) || 0), 9_999_999));
+    const safeLevel = Math.max(1, Math.min(Math.round(Number(input.level) || 1), 99));
     const id = `gsc_${Date.now().toString(36)}_${randomBytes(4).toString("hex")}`;
 
     let username = (input.username || (input.userId ? "player" : input.displayName || "guest")).slice(0, 32);
@@ -356,8 +362,8 @@ export class GamesService implements OnModuleInit {
     }
 
     await this.prisma.client.$executeRawUnsafe(
-      `INSERT INTO xhare_game_scores (id, game_id, user_id, username, display_name, avatar_url, score, won, mode, team)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+      `INSERT INTO xhare_game_scores (id, game_id, user_id, username, display_name, avatar_url, score, won, mode, team, level)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
       id,
       gameId,
       input.userId || null,
@@ -368,10 +374,79 @@ export class GamesService implements OnModuleInit {
       Boolean(input.won),
       (input.mode || "solo").slice(0, 24),
       input.team || null,
+      safeLevel,
     );
     await this.incrementPlayCount(gameId);
 
-    return { ok: true, id, gameId, score: safeScore };
+    return { ok: true, id, gameId, score: safeScore, level: safeLevel };
+  }
+
+  async getPlayerProfile(userId?: string | null, displayName?: string) {
+    await this.ensureSchema();
+    const cleanName = (displayName || "").trim();
+    let rows: Array<{ total_score: number; best_score: number; wins: number; matches: number; max_level: number }> = [];
+    if (userId) {
+      rows = await this.prisma.client
+        .$queryRawUnsafe<typeof rows>(
+          `SELECT
+             COALESCE(SUM(score), 0)::int AS total_score,
+             COALESCE(MAX(score), 0)::int AS best_score,
+             COALESCE(SUM(CASE WHEN won THEN 1 ELSE 0 END), 0)::int AS wins,
+             COUNT(*)::int AS matches,
+             COALESCE(MAX(level), 1)::int AS max_level
+           FROM xhare_game_scores
+           WHERE user_id = $1`,
+          userId,
+        )
+        .catch(() => []);
+    } else if (cleanName) {
+      rows = await this.prisma.client
+        .$queryRawUnsafe<typeof rows>(
+          `SELECT
+             COALESCE(SUM(score), 0)::int AS total_score,
+             COALESCE(MAX(score), 0)::int AS best_score,
+             COALESCE(SUM(CASE WHEN won THEN 1 ELSE 0 END), 0)::int AS wins,
+             COUNT(*)::int AS matches,
+             COALESCE(MAX(level), 1)::int AS max_level
+           FROM xhare_game_scores
+           WHERE LOWER(display_name) = LOWER($1)`,
+          cleanName,
+        )
+        .catch(() => []);
+    }
+
+    const r = rows[0] ?? { total_score: 0, best_score: 0, wins: 0, matches: 0, max_level: 1 };
+    const totalScore = Number(r.total_score) || 0;
+    const wins = Number(r.wins) || 0;
+    const tiers = [
+      { id: "bronze", name: "Bronze Rookie", minPts: 0, minWins: 0, skin: "emerald" },
+      { id: "silver", name: "Silver Challenger", minPts: 150, minWins: 1, skin: "crimson" },
+      { id: "gold", name: "Gold Striker", minPts: 500, minWins: 3, skin: "gold" },
+      { id: "platinum", name: "Platinum Viper", minPts: 1200, minWins: 6, skin: "cyan" },
+      { id: "diamond", name: "Diamond Master", minPts: 2500, minWins: 10, skin: "amethyst" },
+      { id: "grandmaster", name: "Grandmaster Legend", minPts: 5000, minWins: 18, skin: "mythic" },
+    ];
+    let rankIndex = 0;
+    for (let i = 0; i < tiers.length; i++) {
+      if (totalScore >= tiers[i]!.minPts || wins >= tiers[i]!.minWins) {
+        rankIndex = i;
+      }
+    }
+    const unlockedSkins = tiers.slice(0, rankIndex + 1).map((t) => t.skin);
+    const nextTier = tiers[rankIndex + 1] ?? null;
+    return {
+      totalScore,
+      bestScore: Number(r.best_score) || 0,
+      wins,
+      matches: Number(r.matches) || 0,
+      maxLevel: Math.max(1, Number(r.max_level) || 1),
+      rankIndex,
+      rankId: tiers[rankIndex]!.id,
+      rankName: tiers[rankIndex]!.name,
+      nextRankName: nextTier?.name ?? null,
+      nextRankPts: nextTier?.minPts ?? null,
+      unlockedSkins,
+    };
   }
 
   async getLeaderboard(gameId?: string, limit = 20) {
@@ -792,7 +867,7 @@ export class GamesService implements OnModuleInit {
 
     if (patch.state !== undefined) room.state = patch.state;
     if (typeof patch.turnSeat === "number") {
-      room.turnSeat = Math.max(0, Math.min(3, Math.floor(patch.turnSeat)));
+      room.turnSeat = Math.max(0, Math.min(7, Math.floor(patch.turnSeat)));
     }
     if (patch.status) room.status = patch.status;
     if (patch.winnerText !== undefined) {

@@ -4,7 +4,8 @@ import type { ReactNode } from 'react';
 import { getApiBase } from '@/lib/api-base';
 import { cn } from '@/lib/utils';
 
-export type PostFontStyle = 'sans' | 'serif' | 'modern' | 'mono';
+export type PostFontStyle = 'sans' | 'serif' | 'modern' | 'mono' | 'display';
+export type PostFontSize = 'sm' | 'md' | 'lg';
 
 interface RichArticleContentProps {
   body: string;
@@ -19,20 +20,43 @@ const FONT_CLASS_MAP: Record<PostFontStyle, string> = {
   sans: 'font-sans',
   serif: 'font-serif tracking-[0.005em]',
   modern: 'font-sans tracking-tight',
-  mono: 'font-mono text-[14.5px]',
+  mono: 'font-mono',
+  display: 'font-sans tracking-wide font-medium',
+};
+
+const FONT_SIZE_CLASS_MAP: Record<PostFontSize, string> = {
+  sm: 'text-[14px] leading-[1.7]',
+  md: 'text-[16px] leading-[1.8]',
+  lg: 'text-[18px] leading-[1.85]',
 };
 
 /**
- * Extracts optional `[font:serif|sans|modern|mono]` directive from the first line of body.
+ * Extracts optional `[font:...]` and `[size:sm|md|lg]` directives from the top of body.
  */
-export function extractPostFontAndBody(raw: string): { font: PostFontStyle; cleanBody: string } {
-  const text = raw || '';
-  const m = text.match(/^\[font:(sans|serif|modern|mono)\]\r?\n?/i);
-  if (m && m[1]) {
-    const font = m[1].toLowerCase() as PostFontStyle;
-    return { font, cleanBody: text.slice(m[0].length) };
+export function extractPostFontAndBody(raw: string): {
+  font: PostFontStyle;
+  fontSize: PostFontSize;
+  cleanBody: string;
+} {
+  let text = raw || '';
+  let font: PostFontStyle = 'sans';
+  let fontSize: PostFontSize = 'md';
+  for (let i = 0; i < 3; i++) {
+    const fm = text.match(/^\[font:(sans|serif|modern|mono|display)\]\s*\r?\n?/i);
+    if (fm && fm[1]) {
+      font = fm[1].toLowerCase() as PostFontStyle;
+      text = text.slice(fm[0].length);
+      continue;
+    }
+    const sm = text.match(/^\[size:(sm|md|lg)\]\s*\r?\n?/i);
+    if (sm && sm[1]) {
+      fontSize = sm[1].toLowerCase() as PostFontSize;
+      text = text.slice(sm[0].length);
+      continue;
+    }
+    break;
   }
-  return { font: 'sans', cleanBody: text };
+  return { font, fontSize, cleanBody: text };
 }
 
 /**
@@ -41,12 +65,15 @@ export function extractPostFontAndBody(raw: string): { font: PostFontStyle; clea
 export function stripFormattingForExcerpt(raw: string, maxLen = 260): string {
   const { cleanBody } = extractPostFontAndBody(raw || '');
   const stripped = cleanBody
+    .replace(/!\[video(?::([^\]]*))?\]\([^)]+\)/gi, ' $1 ')
+    .replace(/\[video(?::([^\]]*))?\]\([^)]+\)/gi, ' $1 ')
+    .replace(/\[video:[^\]]+\]/gi, ' ')
     .replace(/!\[([^\]]*)\]\([^)]+\)/g, '$1 ')
     .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '$1')
     .replace(/^#{1,3}\s+/gm, '')
     .replace(/^>\s*(\[!(?:INFO|NOTE|TIP)\]\s*)?/gim, '')
     .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/(\*\*|\+\+|~~|==|`)/g, '')
+    .replace(/(\*\*|\+\+|__|~~|==|`)/g, '')
     .replace(/(^|\s)\*([^*\n]+)\*(?=\s|$)/g, '$1$2')
     .replace(/^---+$/gm, ' ')
     .replace(/\s+/g, ' ')
@@ -97,7 +124,7 @@ export function RichArticleContent({
     .replace(/<script[\s\S]*?<\/script>/gi, '')
     .replace(/<[^>]+>/g, '');
 
-  const { font, cleanBody } = extractPostFontAndBody(safeRaw);
+  const { font, fontSize, cleanBody } = extractPostFontAndBody(safeRaw);
   const blocks = parseBlocks(cleanBody);
 
   const linkCtx = { targetType, targetId, creatorId, surface };
@@ -105,8 +132,9 @@ export function RichArticleContent({
   return (
     <div
       className={cn(
-        'space-y-4 text-[16px] leading-[1.8] text-fg/95 break-words',
+        'space-y-4 text-fg/95 break-words',
         FONT_CLASS_MAP[font],
+        FONT_SIZE_CLASS_MAP[fontSize],
         className,
       )}
     >
@@ -267,7 +295,11 @@ type Block =
   | { type: 'p'; content: string };
 
 function isSafeMediaUrl(url: string): boolean {
-  return /^https?:\/\//i.test(url) || url.startsWith('/');
+  return (
+    /^https?:\/\//i.test(url) ||
+    url.startsWith('/') ||
+    /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(url)
+  );
 }
 
 function parseBlocks(text: string): Block[] {
@@ -407,9 +439,9 @@ function renderInline(
   text: string,
   linkCtx: { targetType?: 'POST' | 'VIDEO'; targetId?: string; creatorId?: string; surface?: string },
 ): ReactNode[] {
-  // Tokenize named links [label](url), inline code, bold, underline, strikethrough, highlight, italic, and bare URLs
+  // Tokenize named links [label](url), inline code, bold, underline (++ or __), strikethrough, highlight, italic, and bare URLs
   const pattern =
-    /(\[[^\]]+\]\(https?:\/\/[^\s)]+\)|`[^`]+`|\*\*[^*]+\*\*|\+\+[^+]+\+\+|~~[^~]+~~|==[^=]+==|\*[^*\n]+\*|https?:\/\/[^\s)<>"']+)/g;
+    /(\[[^\]]+\]\(https?:\/\/[^\s)]+\)|`[^`]+`|\*\*[^*]+\*\*|\+\+[^+]+\+\+|__[^_]+__|~~[^~]+~~|==[^=]+==|\*[^*\n]+\*|https?:\/\/[^\s)<>"']+)/g;
   const tokens = text.split(pattern);
 
   return tokens.map((tok, i) => {
@@ -455,7 +487,10 @@ function renderInline(
       );
     }
 
-    if (tok.startsWith('++') && tok.endsWith('++') && tok.length > 4) {
+    if (
+      ((tok.startsWith('++') && tok.endsWith('++')) || (tok.startsWith('__') && tok.endsWith('__'))) &&
+      tok.length > 4
+    ) {
       return (
         <u key={i} className="underline decoration-fg/60 underline-offset-4">
           {tok.slice(2, -2)}

@@ -75,11 +75,13 @@ class _SpinningVinylCoverState extends State<_SpinningVinylCover> with SingleTic
         decoration: BoxDecoration(
           shape: BoxShape.circle,
           border: Border.all(
-            color: widget.highlightBorder ? XhareColors.primary : Colors.white24,
-            width: widget.size > 100 ? 3.5 : 2,
+            color: widget.highlightBorder
+                ? XhareColors.primary.withValues(alpha: 0.78)
+                : Colors.white24,
+            width: widget.size > 100 ? 3.0 : 2,
           ),
           boxShadow: widget.highlightBorder
-              ? [BoxShadow(color: XhareColors.primary.withValues(alpha: 0.4), blurRadius: 16)]
+              ? [BoxShadow(color: XhareColors.primary.withValues(alpha: 0.28), blurRadius: 20)]
               : null,
         ),
         child: Stack(
@@ -129,9 +131,9 @@ class XhareMiniMusicPlayer extends StatelessWidget {
           child: Container(
             margin: const EdgeInsets.fromLTRB(10, 0, 10, 6),
             decoration: BoxDecoration(
-              color: const Color(0xFF14141D),
+              color: const Color(0xFF141418),
               borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: XhareColors.primary.withValues(alpha: 0.4)),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
               boxShadow: const [BoxShadow(color: Colors.black87, blurRadius: 14)],
             ),
             clipBehavior: Clip.antiAlias,
@@ -235,7 +237,7 @@ class _NowPlayingSheet extends StatelessWidget {
             gradient: LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              colors: [Color(0xFF1F1020), Color(0xFF0A0A0E)],
+              colors: [Color(0xFF28121B), Color(0xFF0A0A0E)],
             ),
             borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
           ),
@@ -357,7 +359,7 @@ class _NowPlayingSheet extends StatelessWidget {
                   children: [
                     IconButton(
                       onPressed: audio.toggleShuffle,
-                      icon: Icon(XhareIcons.shuffle, size: 19, color: audio.shuffle ? XhareColors.primary : Colors.white60),
+                      icon: Icon(XhareIcons.shuffle, size: 19, color: audio.shuffle ? XhareColors.primary : Colors.white54),
                     ),
                     IconButton(
                       onPressed: audio.prev,
@@ -366,24 +368,9 @@ class _NowPlayingSheet extends StatelessWidget {
                     InkWell(
                       onTap: audio.togglePlay,
                       borderRadius: BorderRadius.circular(36),
-                      child: Container(
-                        width: 62,
-                        height: 62,
-                        decoration: const BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: XhareColors.primary,
-                        ),
-                        alignment: Alignment.center,
-                        child: audio.isPlaying
-                            ? const Icon(XhareIcons.pause, color: Colors.white, size: 25)
-                            : const Padding(
-                                padding: EdgeInsets.only(left: 3),
-                                child: SizedBox(
-                                  width: 22,
-                                  height: 22,
-                                  child: CustomPaint(painter: _CenteredPlayTrianglePainter()),
-                                ),
-                              ),
+                      child: XhareMediaPlayButton(
+                        size: 64,
+                        isPlaying: audio.isPlaying,
                       ),
                     ),
                     IconButton(
@@ -547,7 +534,10 @@ class _MusicHubScreenState extends State<MusicHubScreen> {
         actions: [
           TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancel')),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: XhareColors.primary),
+            style: FilledButton.styleFrom(
+              backgroundColor: XhareColors.primary,
+              foregroundColor: Colors.white,
+            ),
             onPressed: () async {
               if (titleCtrl.text.trim().isEmpty) return;
               await _repo.createMusicPlaylist(title: titleCtrl.text.trim(), description: descCtrl.text.trim());
@@ -597,7 +587,7 @@ class _MusicHubScreenState extends State<MusicHubScreen> {
               children: [
                 Row(
                   children: [
-                    const Icon(XhareIcons.cloudUpload, size: 18, color: XhareColors.primary),
+                    const Icon(XhareIcons.cloudUpload, size: 18, color: Colors.white),
                     const SizedBox(width: 8),
                     const Expanded(
                       child: Text('Upload Free Song', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
@@ -616,16 +606,26 @@ class _MusicHubScreenState extends State<MusicHubScreen> {
                   children: _genres.where((g) => g != 'All').map((g) {
                     final active = selectedGenre == g;
                     return ChoiceChip(
-                      label: Text(g, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
+                      label: Text(
+                        g,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                        ),
+                      ),
                       selected: active,
                       selectedColor: XhareColors.primary,
+                      backgroundColor: const Color(0xFF1A1A20),
+                      checkmarkColor: Colors.white,
                       onSelected: (_) => setSheet(() => selectedGenre = g),
                     );
                   }).toList(),
                 ),
                 const SizedBox(height: 12),
-                OutlinedButton.icon(
-                  onPressed: () async {
+                InkWell(
+                  borderRadius: BorderRadius.circular(14),
+                  onTap: () async {
                     final picked = await XhareAudioBridge.pickAudioFile();
                     if (picked != null && (picked['dataUri'] ?? '').isNotEmpty) {
                       setSheet(() {
@@ -637,8 +637,66 @@ class _MusicHubScreenState extends State<MusicHubScreen> {
                       });
                     }
                   },
-                  icon: const Icon(XhareIcons.headphones, size: 15),
-                  label: Text(audioFileLabel.isNotEmpty ? 'Selected: $audioFileLabel' : 'Pick Audio File (.mp3 / .m4a / .wav)'),
+                  child: Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF17171F),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: audioFileLabel.isNotEmpty ? XhareColors.primary.withValues(alpha: 0.7) : XhareColors.darkBorder,
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 38,
+                          height: 38,
+                          decoration: BoxDecoration(
+                            color: XhareColors.primary.withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: const Icon(XhareIcons.headphones, size: 18, color: XhareColors.primary),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                audioFileLabel.isNotEmpty ? audioFileLabel : 'Choose Audio File',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                audioFileLabel.isNotEmpty ? 'Ready to publish' : 'MP3, M4A, WAV or OGG up to 25 MB',
+                                style: TextStyle(fontSize: 11, color: context.palette.textMuted),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (audioFileLabel.isNotEmpty)
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(XhareIcons.cross, size: 14),
+                            onPressed: () => setSheet(() {
+                              audioDataUri = '';
+                              audioFileLabel = '';
+                            }),
+                          )
+                        else
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.08),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: const Text('Browse', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
+                          ),
+                      ],
+                    ),
+                  ),
                 ),
                 const SizedBox(height: 8),
                 TextField(
@@ -646,16 +704,74 @@ class _MusicHubScreenState extends State<MusicHubScreen> {
                   decoration: const InputDecoration(hintText: 'Or paste direct .mp3 / .wav URL'),
                 ),
                 const SizedBox(height: 8),
-                OutlinedButton.icon(
-                  onPressed: () async {
+                InkWell(
+                  borderRadius: BorderRadius.circular(14),
+                  onTap: () async {
                     final img = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 800, imageQuality: 85);
                     if (img != null) {
                       final bytes = await img.readAsBytes();
                       setSheet(() => coverDataUri = 'data:image/jpeg;base64,${base64Encode(bytes)}');
                     }
                   },
-                  icon: const Icon(XhareIcons.picture, size: 15),
-                  label: Text(coverDataUri.isNotEmpty ? 'Cover Art Selected ✓' : 'Pick Cover Art (Optional)'),
+                  child: Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF17171F),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: coverDataUri.isNotEmpty ? XhareColors.accent.withValues(alpha: 0.7) : XhareColors.darkBorder,
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 38,
+                          height: 38,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.07),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Icon(
+                            coverDataUri.isNotEmpty ? XhareIcons.check : XhareIcons.picture,
+                            size: 18,
+                            color: coverDataUri.isNotEmpty ? XhareColors.accent : Colors.white70,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                coverDataUri.isNotEmpty ? 'Cover Art Selected' : 'Cover Artwork (Optional)',
+                                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                coverDataUri.isNotEmpty ? 'Tap to replace image' : 'Square JPG, PNG or WebP',
+                                style: TextStyle(fontSize: 11, color: context.palette.textMuted),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (coverDataUri.isNotEmpty)
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(XhareIcons.cross, size: 14),
+                            onPressed: () => setSheet(() => coverDataUri = ''),
+                          )
+                        else
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.08),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: const Text('Choose', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
+                          ),
+                      ],
+                    ),
+                  ),
                 ),
                 const SizedBox(height: 8),
                 TextField(controller: lyricsCtrl, maxLines: 2, decoration: const InputDecoration(hintText: 'Lyrics / Notes (optional)')),
@@ -692,6 +808,7 @@ class _MusicHubScreenState extends State<MusicHubScreen> {
                         },
                   style: FilledButton.styleFrom(
                     backgroundColor: XhareColors.primary,
+                    foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(vertical: 14),
                     shape: const StadiumBorder(),
                   ),
@@ -787,7 +904,7 @@ class _MusicHubScreenState extends State<MusicHubScreen> {
           ),
           IconButton(
             tooltip: 'Upload Song',
-            icon: const Icon(XhareIcons.cloudUpload, size: 19, color: XhareColors.primary),
+            icon: const Icon(XhareIcons.cloudUpload, size: 19, color: Colors.white),
             onPressed: _showUploadSongSheet,
           ),
         ],
@@ -798,13 +915,14 @@ class _MusicHubScreenState extends State<MusicHubScreen> {
             child: RefreshIndicator(
               onRefresh: _load,
               child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.fromLTRB(14, 6, 14, 24),
                 children: [
-                  // Clean Modern Spotify-Style Music Hero with Big Neon Logo
+                  // Clean Modern Monochrome Studio Music Hero
                   Container(
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
-                      gradient: const LinearGradient(colors: [Color(0xFF230C1B), Color(0xFF0A1D26)]),
+                      gradient: const LinearGradient(colors: [Color(0xFF1A1A21), Color(0xFF0E0E13)]),
                       borderRadius: BorderRadius.circular(20),
                       border: Border.all(color: XhareColors.darkBorder),
                     ),
@@ -829,11 +947,11 @@ class _MusicHubScreenState extends State<MusicHubScreen> {
                                       Container(
                                         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                                         decoration: BoxDecoration(
-                                          color: XhareColors.accent.withValues(alpha: 0.18),
+                                          color: Colors.white.withValues(alpha: 0.14),
                                           borderRadius: BorderRadius.circular(10),
                                         ),
                                         child: const Text('FREE',
-                                            style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w900, color: XhareColors.accent)),
+                                            style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w900, color: Colors.white)),
                                       ),
                                     ],
                                   ),
@@ -856,6 +974,7 @@ class _MusicHubScreenState extends State<MusicHubScreen> {
                                   onPressed: () => _audio.playTrack(displayTracks.first, queue: displayTracks),
                                   style: FilledButton.styleFrom(
                                     backgroundColor: XhareColors.primary,
+                                    foregroundColor: Colors.white,
                                     padding: const EdgeInsets.symmetric(vertical: 10),
                                   ),
                                   icon: const Icon(XhareIcons.play, size: 12),
@@ -947,7 +1066,7 @@ class _MusicHubScreenState extends State<MusicHubScreen> {
                                 child: Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
                                   decoration: BoxDecoration(
-                                    color: active ? XhareColors.primary : const Color(0xFF1A1A24),
+                                    color: active ? XhareColors.primary : const Color(0xFF1A1A20),
                                     borderRadius: BorderRadius.circular(18),
                                     border: Border.all(color: active ? XhareColors.primary : XhareColors.darkBorder),
                                   ),
@@ -1078,18 +1197,10 @@ class _MusicHubScreenState extends State<MusicHubScreen> {
                                       spinning: isCurrent && _audio.isPlaying,
                                       highlightBorder: isCurrent,
                                     ),
-                                    Container(
-                                      width: 24,
-                                      height: 24,
-                                      decoration: BoxDecoration(
-                                        color: Colors.black.withValues(alpha: 0.6),
-                                        shape: BoxShape.circle,
-                                      ),
-                                      child: Icon(
-                                        isCurrent && _audio.isPlaying ? XhareIcons.pause : XhareIcons.play,
-                                        size: 11,
-                                        color: Colors.white,
-                                      ),
+                                    XhareMediaPlayButton(
+                                      size: 26,
+                                      isPlaying: isCurrent && _audio.isPlaying,
+                                      showShadow: false,
                                     ),
                                   ],
                                 ),
@@ -1100,7 +1211,7 @@ class _MusicHubScreenState extends State<MusicHubScreen> {
                                   style: TextStyle(
                                     fontWeight: FontWeight.w800,
                                     fontSize: 13.5,
-                                    color: isCurrent ? XhareColors.primary : Colors.white,
+                                    color: isCurrent ? Colors.white : Colors.white,
                                   ),
                                 ),
                                 subtitle: Text(
@@ -1158,29 +1269,4 @@ class _MusicHubScreenState extends State<MusicHubScreen> {
       ),
     );
   }
-}
-
-class _CenteredPlayTrianglePainter extends CustomPainter {
-  const _CenteredPlayTrianglePainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width;
-    final h = size.height;
-    final path = Path()
-      ..moveTo(w * 0.16, h * 0.1)
-      ..lineTo(w * 0.92, h * 0.5)
-      ..lineTo(w * 0.16, h * 0.9)
-      ..close();
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = Colors.white
-        ..style = PaintingStyle.fill
-        ..strokeJoin = StrokeJoin.round,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _CenteredPlayTrianglePainter oldDelegate) => false;
 }

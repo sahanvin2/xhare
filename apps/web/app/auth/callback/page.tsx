@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 
 import { useToast } from '@xhare/ui';
 
+import { safeNextPath } from '@/lib/safe-next';
 import { useAuth } from '@/lib/store';
 
 function readCookie(name: string): string | null {
@@ -23,6 +24,12 @@ export default function OAuthCallbackPage() {
     if (processedRef.current) return;
     processedRef.current = true;
 
+    const nextParam =
+      typeof window !== 'undefined'
+        ? new URLSearchParams(window.location.search).get('next')
+        : null;
+    const safeNext = safeNextPath(nextParam);
+
     const raw = readCookie('xhare_oauth_bootstrap');
     if (raw) {
       try {
@@ -31,7 +38,7 @@ export default function OAuthCallbackPage() {
         if (parsed?.user) {
           const user = loginWithOAuth(parsed.user, parsed.accessToken);
           toast.success(`Signed in with Google as ${user.displayName}!`);
-          router.replace('/');
+          router.replace(safeNext);
           return;
         }
       } catch {}

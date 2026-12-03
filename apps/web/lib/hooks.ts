@@ -227,30 +227,60 @@ export function useFeed(kind: FeedKind) {
       if ((kind === 'following' || kind === 'friends') && !isLoggedIn && !accessToken) {
         return { items: [], nextCursor: null, hasMore: false };
       }
-      const endpoint = kind === 'following' ? 'following' : kind === 'friends' ? 'friends' : 'foryou';
-      if (!pageParam) {
-        try {
-          const token = accessToken ?? (isLoggedIn ? await useAuth.getState().ensureAccessToken() : null);
-          if ((kind === 'following' || kind === 'friends') && !token) {
-            return { items: [], nextCursor: null, hasMore: false };
-          }
-          const res = await fetch(`${API_BASE}/feed/${endpoint}?limit=20`, {
+      try {
+        const token = accessToken ?? (isLoggedIn ? await useAuth.getState().ensureAccessToken() : null);
+        if ((kind === 'following' || kind === 'friends') && !token) {
+          return { items: [], nextCursor: null, hasMore: false };
+        }
+
+        const headers = token ? { Authorization: `Bearer ${token}` } : undefined;
+        const cursorQs = pageParam ? `&cursor=${encodeURIComponent(pageParam)}` : '';
+
+        if (kind === 'for-you') {
+          const unifiedRes = await fetch(`${API_BASE}/feed/for-you?format=video&limit=24${cursorQs}`, {
             credentials: 'include',
-            headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+            cache: 'no-store',
+            headers,
           });
-          if (res.ok) {
-            const raw = await res.json();
+          if (unifiedRes.ok) {
+            const raw = await unifiedRes.json();
             const payload = raw.data || raw;
             if (Array.isArray(payload?.items)) {
-              const apiItems = payload.items.map(mapApiVideo);
-              // Never inject unrelated mock videos into Following or Friends feeds!
-              if (kind === 'following' || kind === 'friends' || apiItems.length > 0) {
-                return { items: apiItems, nextCursor: null, hasMore: false };
+              const apiItems = payload.items
+                .map((it: any) => (it?.video ? mapApiVideo(it.video) : it?.id && it?.hlsKey ? mapApiVideo(it) : null))
+                .filter((v: VideoView | null): v is VideoView => Boolean(v && v.videoUrl));
+              if (apiItems.length > 0 || pageParam) {
+                return {
+                  items: apiItems,
+                  nextCursor: typeof payload.nextCursor === 'string' ? payload.nextCursor : null,
+                  hasMore: Boolean(payload.hasMore && payload.nextCursor),
+                };
               }
             }
           }
-        } catch {}
-      }
+        }
+
+        const endpoint = kind === 'following' ? 'following' : kind === 'friends' ? 'friends' : 'foryou';
+        const res = await fetch(`${API_BASE}/feed/${endpoint}?limit=24${cursorQs}`, {
+          credentials: 'include',
+          headers,
+        });
+        if (res.ok) {
+          const raw = await res.json();
+          const payload = raw.data || raw;
+          if (Array.isArray(payload?.items)) {
+            const apiItems = payload.items.map(mapApiVideo);
+            if (kind === 'following' || kind === 'friends' || apiItems.length > 0) {
+              return {
+                items: apiItems,
+                nextCursor: typeof payload.nextCursor === 'string' ? payload.nextCursor : null,
+                hasMore: Boolean(payload.hasMore && payload.nextCursor),
+              };
+            }
+          }
+        }
+      } catch {}
+
       if (kind === 'following' || kind === 'friends') {
         return { items: [], nextCursor: null, hasMore: false };
       }
