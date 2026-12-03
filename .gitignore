@@ -35,8 +35,8 @@ yarn-error.log*
 Thumbs.db
 
 # Local media and uploads (never commit user-generated content)
-media/
-uploads/
+/media/
+/uploads/
 apps/api/storage/
 apps/web/public/public/
 *.tar.gz
