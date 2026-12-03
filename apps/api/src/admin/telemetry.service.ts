@@ -1,3 +1,4 @@
+import { createHash } from "crypto";
 import { Inject, Injectable, OnModuleInit } from "@nestjs/common";
 import type Redis from "ioredis";
 import { z } from "zod";
@@ -107,6 +108,85 @@ export class TelemetryService implements OnModuleInit {
           .catch(() => {});
       }
     } catch {}
+
+    // Ensure lightweight table exists for persistent first-visit onboarding tracking by hashed IP/device
+    try {
+      await this.prisma.client.$executeRawUnsafe(`
+        CREATE TABLE IF NOT EXISTS xhare_onboarding_seen (
+          visitor_key TEXT PRIMARY KEY,
+          seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `);
+    } catch {}
+  }
+
+  private buildOnboardingKeys(
+    meta: { ip?: string; forwardedFor?: string; cfIp?: string; userAgent?: string },
+    deviceFp?: string,
+  ): string[] {
+    const { ipv4, ipv6 } = this.extractIps(meta);
+    const clientIp = ipv4 || ipv6 || (meta.ip || "unknown").trim();
+    const salt = process.env.JWT_SECRET || "xhare-onboarding-salt";
+    const hash = (raw: string) =>
+      createHash("sha256").update(`${salt}:${raw}`).digest("hex").slice(0, 32);
+
+    const keys: string[] = [];
+    if (clientIp && clientIp !== "unknown" && clientIp !== "127.0.0.1" && clientIp !== "::1") {
+      keys.push(`ip:${hash(clientIp)}`);
+    }
+    const cleanFp = (deviceFp || "").trim().slice(0, 128);
+    if (cleanFp) {
+      keys.push(`fp:${hash(`${clientIp}|${cleanFp}`)}`);
+    }
+    if (keys.length === 0) {
+      keys.push(`ua:${hash(`${clientIp}|${meta.userAgent || "anon"}`)}`);
+    }
+    return keys;
+  }
+
+  async getOnboardingStatus(
+    meta: { ip?: string; forwardedFor?: string; cfIp?: string; userAgent?: string },
+    deviceFp?: string,
+  ): Promise<{ seen: boolean }> {
+    const keys = this.buildOnboardingKeys(meta, deviceFp);
+    for (const key of keys) {
+      try {
+        const cached = await this.redis.get(`xhare:tour_seen:${key}`);
+        if (cached === "1") return { seen: true };
+      } catch {}
+    }
+
+    try {
+      const rows = await this.prisma.client.$queryRawUnsafe<Array<{ visitor_key: string }>>(
+        `SELECT visitor_key FROM xhare_onboarding_seen WHERE visitor_key = ANY($1::text[]) LIMIT 1`,
+        keys,
+      );
+      if (rows.length > 0) {
+        for (const key of keys) {
+          await this.redis.setex(`xhare:tour_seen:${key}`, 60 * 60 * 24 * 365, "1").catch(() => {});
+        }
+        return { seen: true };
+      }
+    } catch {}
+
+    return { seen: false };
+  }
+
+  async markOnboardingSeen(
+    meta: { ip?: string; forwardedFor?: string; cfIp?: string; userAgent?: string },
+    deviceFp?: string,
+  ): Promise<{ seen: true }> {
+    const keys = this.buildOnboardingKeys(meta, deviceFp);
+    for (const key of keys) {
+      await this.redis.setex(`xhare:tour_seen:${key}`, 60 * 60 * 24 * 365, "1").catch(() => {});
+      await this.prisma.client
+        .$executeRawUnsafe(
+          `INSERT INTO xhare_onboarding_seen (visitor_key, seen_at) VALUES ($1, NOW()) ON CONFLICT (visitor_key) DO NOTHING`,
+          key,
+        )
+        .catch(() => {});
+    }
+    return { seen: true };
   }
 
   async recordHeartbeat(raw: unknown, meta: { ip?: string; forwardedFor?: string; cfIp?: string; userAgent?: string }) {

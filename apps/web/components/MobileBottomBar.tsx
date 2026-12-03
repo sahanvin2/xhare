@@ -87,6 +87,7 @@ export function MobileBottomBar() {
       <div className="relative flex w-[72px] items-start justify-center">
         <Link
           href="/upload"
+          data-tour="mobile-upload"
           aria-label="Upload"
           className="absolute -top-5 flex h-[54px] w-[54px] items-center justify-center rounded-full bg-primary text-white shadow-glow-primary ring-4 ring-bg/95 transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         >
@@ -105,6 +106,7 @@ function TabButton({ tab, active }: { tab: TabItem; active: boolean }) {
   return (
     <Link
       href={tab.href}
+      data-tour={`mobile-${tab.key}`}
       aria-label={tab.label}
       aria-current={active ? 'page' : undefined}
       className={cn(

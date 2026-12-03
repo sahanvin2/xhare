@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Icon } from '@xhare/ui';
+import { TOUR_CLOSED_EVENT } from './OnboardingTour';
 
 const COOKIE_STORAGE_KEY = 'xhare_cookie_consent_v1';
 
@@ -24,16 +25,29 @@ export function CookieConsentBanner() {
   const [analytics, setAnalytics] = useState(true);
 
   useEffect(() => {
+    let saved: string | null = null;
     try {
-      const saved = window.localStorage.getItem(COOKIE_STORAGE_KEY);
-      if (!saved) {
-        const timer = window.setTimeout(() => setVisible(true), 1200);
-        return () => window.clearTimeout(timer);
-      }
+      saved = window.localStorage.getItem(COOKIE_STORAGE_KEY);
     } catch {
-      // Ignore storage access errors in restricted private browsing modes.
+      return undefined;
     }
-    return undefined;
+    if (saved) return undefined;
+
+    let timer: number | undefined;
+    const reveal = () => {
+      if (timer) window.clearTimeout(timer);
+      timer = window.setTimeout(() => setVisible(true), 450);
+    };
+
+    if ((window as Window & { __xhareTourClosed?: boolean }).__xhareTourClosed) {
+      reveal();
+    } else {
+      window.addEventListener(TOUR_CLOSED_EVENT, reveal, { once: true });
+    }
+    return () => {
+      window.removeEventListener(TOUR_CLOSED_EVENT, reveal);
+      if (timer) window.clearTimeout(timer);
+    };
   }, []);
 
   const saveConsent = (prefs: boolean, stats: boolean) => {

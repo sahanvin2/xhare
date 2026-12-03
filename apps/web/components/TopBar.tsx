@@ -241,6 +241,7 @@ export function TopBar() {
     <>
       {/* Desktop: clean floating top-right utility capsule across all routes (no empty full-width navbar border strip) */}
       <div
+        data-tour="top-actions"
         style={{ backgroundColor: 'var(--menu-bg)', borderColor: 'var(--menu-border)' }}
         className="fixed right-4 top-3.5 z-[110] hidden items-center gap-1.5 rounded-full border px-2.5 py-1.5 shadow-2xl md:flex"
       >
@@ -262,6 +263,7 @@ export function TopBar() {
           </Link>
           <button
             type="button"
+            data-tour="mobile-search"
             onClick={() => setMobileSearchOpen(true)}
             aria-label="Search Xhare"
             className="flex h-10 w-10 items-center justify-center rounded-full bg-surface-2 text-fg hover:bg-surface-3 transition-colors active:scale-95"

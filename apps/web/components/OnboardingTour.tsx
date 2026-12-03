@@ -1,341 +1,565 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { usePathname, useRouter } from 'next/navigation';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { usePathname } from 'next/navigation';
 import { Icon, type IconName } from '@xhare/ui';
+import { getApiBase } from '@/lib/api-base';
 
-const TOUR_STORAGE_KEY = 'xhare_onboarding_tour_v1';
+const TOUR_STORAGE_KEY = 'xhare_tour_seen_v2';
+const TOUR_COOKIE_NAME = 'xhare_tour_seen';
 export const OPEN_TOUR_EVENT = 'xhare:open-tour';
+export const TOUR_CLOSED_EVENT = 'xhare:tour-closed';
 
-interface TourStep {
-  number: number;
-  icon: IconName;
-  badge: string;
-  title: string;
-  subtitle: string;
-  description: string;
-  tips: readonly string[];
-  href: string;
-  ctaLabel: string;
+function signalTourClosed() {
+  (window as Window & { __xhareTourClosed?: boolean }).__xhareTourClosed = true;
+  window.dispatchEvent(new CustomEvent(TOUR_CLOSED_EVENT));
 }
 
-const TOUR_STEPS: readonly TourStep[] = [
+type Placement = 'right' | 'bottom' | 'top';
+
+interface SpotStep {
+  id: string;
+  selector: string;
+  icon: IconName;
+  area: string;
+  message: string;
+  placement: Placement;
+}
+
+const DESKTOP_STEPS: readonly SpotStep[] = [
   {
-    number: 1,
+    id: 'for-you',
+    selector: '[data-tour="nav-for-you"]',
     icon: 'home',
-    badge: 'Feed & Player',
-    title: 'For You & Video Playback',
-    subtitle: 'Watch short reels and full-length videos in crisp original framing.',
-    description:
-      'Scroll vertically to discover videos. Tap the player controls to adjust speed (0.5x–2x), switch video quality, enable multi-language community subtitles (.srt / .vtt), or toggle Clean Mode.',
-    tips: [
-      'Like, comment, bookmark, or share any video from the right action rail',
-      'Upload or select community subtitle tracks directly on the watch screen',
-      'Switch between Following, All, Videos, Posts, and Communities tabs',
-    ],
-    href: '/',
-    ctaLabel: 'Open For You',
+    area: 'For You Feed',
+    message:
+      'Hey! Welcome to XHARE 👋 Start right here — scroll short reels and full-length videos with speed, quality, and multi-language subtitles.',
+    placement: 'right',
   },
   {
-    number: 2,
+    id: 'search',
+    selector: '[data-tour="search"]',
+    icon: 'search',
+    area: 'Instant Search',
+    message:
+      'Looking for someone or a topic? Click here (or press Ctrl+K) to search creators, videos, communities, and music.',
+    placement: 'right',
+  },
+  {
+    id: 'discover',
+    selector: '[data-tour="nav-discover"]',
     icon: 'explore',
-    badge: 'Discover & Search',
-    title: 'Discover Hub & Instant Search',
-    subtitle: 'Find trending videos, creators, topics, music, and games in one place.',
-    description:
-      'Use Discover to browse curated categories and trending tags, or press Search in the sidebar to find creators, communities, posts, and tracks instantly.',
-    tips: [
-      'Filter by topic tags like Science, Technology, Music, or Gaming',
-      'Jump straight into trending creators and active discussions',
-    ],
-    href: '/explore',
-    ctaLabel: 'Explore Discover',
+    area: 'Discover Hub',
+    message:
+      'Open Discover to explore trending categories, popular hashtags, and featured creators across XHARE.',
+    placement: 'right',
   },
   {
-    number: 3,
-    icon: 'upload',
-    badge: 'Create & Upload',
-    title: 'Upload Videos, Posts & Music',
-    subtitle: 'Share your own content with the XHARE community in seconds.',
-    description:
-      'Use the Upload / Create button anytime to publish short reels, long-form videos with optional subtitle files (.srt / .vtt), rich Posts & Articles, or original audio tracks.',
-    tips: [
-      'Videos keep their true aspect ratio with automatic adaptive streaming',
-      'Posts support rich formatting, cover images, and community tags',
-      'Track views and audience reach later in Creator Studio',
-    ],
-    href: '/upload',
-    ctaLabel: 'Go to Upload',
-  },
-  {
-    number: 4,
-    icon: 'live',
-    badge: 'Real-Time LIVE',
-    title: 'Go LIVE & Interactive Rooms',
-    subtitle: 'Broadcast from your camera or screen with real-time chat and polls.',
-    description:
-      'Join live broadcasts to chat, send cheers, and vote in live polls — or schedule and launch your own LIVE room with automatic replay saving.',
-    tips: [
-      'Browse Live Now, Upcoming Schedules, and Past Broadcast replays',
-      'Engage viewers with real-time Socket.IO chat and polls',
-    ],
-    href: '/live',
-    ctaLabel: 'Open XHARE Live',
-  },
-  {
-    number: 5,
-    icon: 'communities',
-    badge: 'Communities & Posts',
-    title: 'Communities, Articles & Collabs',
-    subtitle: 'Join topic-based spaces and collaborate with fellow creators.',
-    description:
-      'Follow Communities around your interests, read long-form articles, start collaborative threads, and discuss ideas with creators worldwide.',
-    tips: [
-      'Create your own public community or join existing ones',
-      'Save favorite posts and articles to read again anytime',
-    ],
-    href: '/communities',
-    ctaLabel: 'Browse Communities',
-  },
-  {
-    number: 6,
+    id: 'games',
+    selector: '[data-tour="nav-games"]',
     icon: 'gamepad',
-    badge: 'Music & Arcade',
-    title: 'Music Hub & 9 Arcade Mini-Games',
-    subtitle: 'Stream community tracks and challenge friends in 1v1 live games.',
-    description:
-      'Listen to community music playlists with the persistent bottom player, or play 9 built-in games solo or in 1v1 live rooms with in-game chat.',
-    tips: [
-      'Includes Tic-Tac-Toe Blitz, Mini Car Racing, Ping Pong Duel, Neon Snake & more',
-      'Create a 1v1 game room code and invite any friend to play live',
-    ],
-    href: '/games',
-    ctaLabel: 'Play Mini-Games',
+    area: '9 Arcade Mini-Games',
+    message:
+      'Play 9 built-in arcade mini-games solo or challenge friends in live 1v1 rooms right from here!',
+    placement: 'right',
   },
   {
-    number: 7,
-    icon: 'settings',
-    badge: 'Messages, Studio & Safety',
-    title: 'Chat, Creator Studio & Controls',
-    subtitle: 'Customize your experience and stay in full control.',
-    description:
-      'Message creators 1-on-1, review analytics in Studio, switch between Light/Dark themes and English, Sinhala, or Tamil, and manage privacy, 2FA, Report, or Block settings anytime.',
-    tips: [
-      'Re-open this interactive guide anytime from the sidebar "Site Tour" button',
-      'Manage your account, privacy, and notifications in Settings',
-    ],
-    href: '/settings',
-    ctaLabel: 'Open Settings',
+    id: 'music',
+    selector: '[data-tour="nav-music"]',
+    icon: 'headphones',
+    area: 'XHARE Music',
+    message:
+      'Stream community music tracks, build your own playlists, or upload original audio tracks here.',
+    placement: 'right',
+  },
+  {
+    id: 'live',
+    selector: '[data-tour="nav-live"]',
+    icon: 'live',
+    area: 'Go LIVE',
+    message:
+      'Watch real-time broadcasts with live chat & polls — or go LIVE yourself from your camera or screen.',
+    placement: 'right',
+  },
+  {
+    id: 'posts',
+    selector: '[data-tour="nav-posts"]',
+    icon: 'posts',
+    area: 'Posts & Articles',
+    message:
+      'Read long-form articles, share rich posts, and join topic discussions in Posts and Communities right below.',
+    placement: 'right',
+  },
+  {
+    id: 'top-actions',
+    selector: '[data-tour="top-actions"]',
+    icon: 'upload',
+    area: 'Upload, Inbox & Account',
+    message:
+      'Up here is where you Upload videos/posts, check Messages & Notifications, or switch Light/Dark theme & language.',
+    placement: 'bottom',
+  },
+  {
+    id: 'studio',
+    selector: '[data-tour="studio"]',
+    icon: 'analytics',
+    area: 'Creator Studio',
+    message:
+      'Track your views, audience reach, and uploads anytime inside Creator Studio. You are all set — enjoy XHARE!',
+    placement: 'right',
+  },
+];
+
+const MOBILE_STEPS: readonly SpotStep[] = [
+  {
+    id: 'mobile-home',
+    selector: '[data-tour="mobile-home"]',
+    icon: 'home',
+    area: 'Home Feed',
+    message:
+      'Hey! Welcome to XHARE 👋 Watch short reels and full videos right here with subtitles and clean controls.',
+    placement: 'top',
+  },
+  {
+    id: 'mobile-discover',
+    selector: '[data-tour="mobile-discover"]',
+    icon: 'explore',
+    area: 'Discover Everything',
+    message:
+      'Tap Discover to explore 9 Arcade Mini-Games, Music, LIVE rooms, Communities, and Posts in one place.',
+    placement: 'top',
+  },
+  {
+    id: 'mobile-upload',
+    selector: '[data-tour="mobile-upload"]',
+    icon: 'upload',
+    area: 'Create & Upload',
+    message:
+      'Tap this pink + button anytime to upload videos, publish posts/articles, or share music tracks!',
+    placement: 'top',
+  },
+  {
+    id: 'mobile-messages',
+    selector: '[data-tour="mobile-messages"]',
+    icon: 'messages',
+    area: 'Direct Messages',
+    message: 'Chat 1-on-1 in real time with creators and friends right inside Messages.',
+    placement: 'top',
+  },
+  {
+    id: 'mobile-search',
+    selector: '[data-tour="mobile-search"]',
+    icon: 'search',
+    area: 'Quick Search',
+    message: 'Use this button anytime to search creators, videos, communities, and songs.',
+    placement: 'bottom',
+  },
+  {
+    id: 'mobile-profile',
+    selector: '[data-tour="mobile-profile"]',
+    icon: 'profile',
+    area: 'Profile & Settings',
+    message:
+      'Sign in, open Creator Studio, switch themes/languages, or manage privacy from your Profile. Enjoy XHARE!',
+    placement: 'top',
   },
 ];
 
 const SUPPRESSED_PREFIXES = ['/login', '/signup', '/auth', '/legal', '/embed'];
 
+function getDeviceFingerprint(): string {
+  try {
+    const raw = [
+      navigator.platform || '',
+      navigator.language || '',
+      Intl.DateTimeFormat().resolvedOptions().timeZone || '',
+      `${window.screen.width}x${window.screen.height}x${window.screen.colorDepth}`,
+      String(navigator.hardwareConcurrency || ''),
+    ].join('|');
+    let hash = 0;
+    for (let i = 0; i < raw.length; i++) {
+      hash = (hash * 31 + raw.charCodeAt(i)) >>> 0;
+    }
+    return hash.toString(16).padStart(8, '0');
+  } catch {
+    return '';
+  }
+}
+
+function hasLocalSeenFlag(): boolean {
+  try {
+    if (window.localStorage.getItem(TOUR_STORAGE_KEY) === '1') return true;
+    if (document.cookie.includes(`${TOUR_COOKIE_NAME}=1`)) return true;
+  } catch {
+    // Ignore restricted storage.
+  }
+  return false;
+}
+
+function setLocalSeenFlag() {
+  try {
+    window.localStorage.setItem(TOUR_STORAGE_KEY, '1');
+    document.cookie = `${TOUR_COOKIE_NAME}=1; path=/; max-age=${60 * 60 * 24 * 365}; SameSite=Lax`;
+  } catch {
+    // Non-fatal.
+  }
+}
+
+function findVisibleRect(selector: string): DOMRect | null {
+  const el = document.querySelector(selector);
+  if (!(el instanceof HTMLElement)) return null;
+  const rect = el.getBoundingClientRect();
+  if (rect.width < 4 || rect.height < 4) return null;
+  return rect;
+}
+
 /**
- * Interactive 7-step welcome tour for first-time web visitors.
- * Auto-launches once per browser and can be reopened anytime via `xhare:open-tour`.
+ * First-visit spotlight + chat-bubble guide that highlights real UI areas one by one.
+ * Persists seen state via localStorage, 1-year cookie, AND server-side hashed IP/device check
+ * so returning visitors are never annoyed.
  */
 export function OnboardingTour() {
-  const pathname = usePathname();
-  const router = useRouter();
+  const pathname = usePathname() || '/';
   const [open, setOpen] = useState(false);
+  const [steps, setSteps] = useState<readonly SpotStep[]>([]);
   const [stepIndex, setStepIndex] = useState(0);
+  const [rect, setRect] = useState<DOMRect | null>(null);
+  const [viewport, setViewport] = useState({ w: 1280, h: 720 });
 
+  const resolveActiveSteps = useCallback((): readonly SpotStep[] => {
+    const isDesktop = window.innerWidth >= 768;
+    const candidates = isDesktop ? DESKTOP_STEPS : MOBILE_STEPS;
+    return candidates.filter((s) => findVisibleRect(s.selector) !== null);
+  }, []);
+
+  const dismissTour = useCallback(() => {
+    setLocalSeenFlag();
+    setOpen(false);
+    signalTourClosed();
+    const fp = getDeviceFingerprint();
+    fetch(`${getApiBase()}/telemetry/onboarding-seen`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fp }),
+      keepalive: true,
+    }).catch(() => {});
+  }, []);
+
+  // Manual trigger support if ever invoked programmatically
   useEffect(() => {
     const onOpenTour = () => {
-      setStepIndex(0);
-      setOpen(true);
+      const available = resolveActiveSteps();
+      if (available.length > 0) {
+        setSteps(available);
+        setStepIndex(0);
+        setOpen(true);
+      }
     };
     window.addEventListener(OPEN_TOUR_EVENT, onOpenTour);
     return () => window.removeEventListener(OPEN_TOUR_EVENT, onOpenTour);
-  }, []);
+  }, [resolveActiveSteps]);
 
+  // First-visit check (localStorage + cookie + server IP/device check)
   useEffect(() => {
-    if (SUPPRESSED_PREFIXES.some((prefix) => pathname.startsWith(prefix))) {
+    if (SUPPRESSED_PREFIXES.some((p) => pathname.startsWith(p))) {
+      signalTourClosed();
       return undefined;
     }
-    try {
-      const done = window.localStorage.getItem(TOUR_STORAGE_KEY);
-      if (!done) {
-        const timer = window.setTimeout(() => setOpen(true), 1600);
-        return () => window.clearTimeout(timer);
+
+    if (hasLocalSeenFlag()) {
+      signalTourClosed();
+      return undefined;
+    }
+
+    let cancelled = false;
+    const fp = getDeviceFingerprint();
+
+    const checkAndLaunch = async () => {
+      try {
+        const res = await fetch(
+          `${getApiBase()}/telemetry/onboarding-status?fp=${encodeURIComponent(fp)}`,
+          { cache: 'no-store' },
+        );
+        if (res.ok) {
+          const raw = await res.json();
+          const seen = Boolean(raw?.seen ?? raw?.data?.seen);
+          if (seen) {
+            setLocalSeenFlag();
+            if (!cancelled) signalTourClosed();
+            return;
+          }
+        }
+      } catch {
+        // Fallback cleanly to local flag if API check fails.
       }
-    } catch {
-      // Ignore storage access errors.
-    }
-    return undefined;
-  }, [pathname]);
 
-  const finishTour = () => {
-    try {
-      window.localStorage.setItem(TOUR_STORAGE_KEY, '1');
-    } catch {
-      // Non-fatal if storage is blocked.
-    }
-    setOpen(false);
-  };
+      if (cancelled) return;
+      const available = resolveActiveSteps();
+      if (available.length > 0) {
+        setSteps(available);
+        setStepIndex(0);
+        setOpen(true);
+      } else {
+        signalTourClosed();
+      }
+    };
 
+    const timer = window.setTimeout(() => {
+      void checkAndLaunch();
+    }, 1500);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [pathname, resolveActiveSteps]);
+
+  // Keep spotlight rect & viewport synced for the active step
+  useEffect(() => {
+    if (!open || steps.length === 0) return undefined;
+    const current = steps[stepIndex];
+    if (!current) return undefined;
+
+    const updateRect = () => {
+      setViewport({ w: window.innerWidth, h: window.innerHeight });
+      const el = document.querySelector(current.selector);
+      if (el instanceof HTMLElement) {
+        el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+        const r = el.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) {
+          setRect(r);
+          return;
+        }
+      }
+      setRect(null);
+    };
+
+    updateRect();
+    const t = window.setTimeout(updateRect, 220);
+    window.addEventListener('resize', updateRect);
+    window.addEventListener('scroll', updateRect, true);
+
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener('resize', updateRect);
+      window.removeEventListener('scroll', updateRect, true);
+    };
+  }, [open, steps, stepIndex]);
+
+  // Keyboard navigation
   useEffect(() => {
     if (!open) return undefined;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        finishTour();
-      } else if (event.key === 'ArrowRight') {
-        setStepIndex((prev) => Math.min(TOUR_STEPS.length - 1, prev + 1));
-      } else if (event.key === 'ArrowLeft') {
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') {
+        dismissTour();
+      } else if (ev.key === 'ArrowRight') {
+        if (stepIndex >= steps.length - 1) dismissTour();
+        else setStepIndex((prev) => prev + 1);
+      } else if (ev.key === 'ArrowLeft') {
         setStepIndex((prev) => Math.max(0, prev - 1));
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open]);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, stepIndex, steps.length, dismissTour]);
 
-  if (!open) return null;
+  const currentStep = steps[stepIndex];
 
-  const step = TOUR_STEPS[stepIndex]!;
+  // Compute chat-bubble card coordinates clamped safely inside viewport
+  const bubbleLayout = useMemo(() => {
+    const bubbleW = Math.min(330, viewport.w - 24);
+    const bubbleH = 195;
+    const pad = 12;
+
+    if (!rect || !currentStep) {
+      return {
+        left: Math.max(pad, (viewport.w - bubbleW) / 2),
+        top: Math.max(pad, (viewport.h - bubbleH) / 2),
+        arrowSide: 'none' as const,
+        arrowOffset: 24,
+        width: bubbleW,
+      };
+    }
+
+    if (currentStep.placement === 'right' && rect.right + 18 + bubbleW < viewport.w - pad) {
+      const top = Math.min(
+        Math.max(pad, rect.top + rect.height / 2 - 58),
+        viewport.h - bubbleH - pad,
+      );
+      const arrowOffset = Math.min(
+        Math.max(22, rect.top + rect.height / 2 - top - 7),
+        bubbleH - 36,
+      );
+      return {
+        left: rect.right + 18,
+        top,
+        arrowSide: 'left' as const,
+        arrowOffset,
+        width: bubbleW,
+      };
+    }
+
+    if (currentStep.placement === 'bottom') {
+      const left = Math.min(
+        Math.max(pad, rect.left + rect.width / 2 - bubbleW / 2),
+        viewport.w - bubbleW - pad,
+      );
+      const top = Math.min(rect.bottom + 16, viewport.h - bubbleH - pad);
+      const arrowOffset = Math.min(
+        Math.max(22, rect.left + rect.width / 2 - left - 7),
+        bubbleW - 36,
+      );
+      return {
+        left,
+        top,
+        arrowSide: 'top' as const,
+        arrowOffset,
+        width: bubbleW,
+      };
+    }
+
+    // Default: 'top' (above mobile bottom bar)
+    const left = Math.min(
+      Math.max(pad, rect.left + rect.width / 2 - bubbleW / 2),
+      viewport.w - bubbleW - pad,
+    );
+    const top = Math.max(pad, rect.top - bubbleH - 18);
+    const arrowOffset = Math.min(
+      Math.max(22, rect.left + rect.width / 2 - left - 7),
+      bubbleW - 36,
+    );
+    return {
+      left,
+      top,
+      arrowSide: 'bottom' as const,
+      arrowOffset,
+      width: bubbleW,
+    };
+  }, [rect, currentStep, viewport]);
+
+  if (!open || !currentStep) return null;
+
   const isFirst = stepIndex === 0;
-  const isLast = stepIndex === TOUR_STEPS.length - 1;
-
-  const handleVisitPage = () => {
-    finishTour();
-    router.push(step.href);
-  };
+  const isLast = stepIndex === steps.length - 1;
 
   return (
     <div
       role="dialog"
-      aria-modal="true"
-      aria-label="XHARE Interactive Guide"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+      aria-modal="false"
+      aria-label="XHARE Quick Guide"
+      className="fixed inset-0 z-[140]"
     >
-      <div className="relative w-full max-w-xl overflow-hidden rounded-3xl border border-line bg-surface shadow-2xl">
-        {/* Top Progress Bar */}
-        <div className="h-1.5 w-full bg-surface-2">
+      {/* Clickable transparent scrim to let users click outside to dismiss */}
+      <div
+        onClick={dismissTour}
+        className="fixed inset-0 cursor-pointer"
+        aria-hidden="true"
+      />
+
+      {/* Glowing Spotlight Cutout Ring on the actual target area */}
+      {rect && (
+        <div
+          aria-hidden="true"
+          style={{
+            left: rect.left - 6,
+            top: rect.top - 6,
+            width: rect.width + 12,
+            height: rect.height + 12,
+            boxShadow: '0 0 0 9999px rgba(0, 0, 0, 0.62), 0 0 0 2px #ff2e55, 0 0 22px rgba(255, 46, 85, 0.45)',
+          }}
+          className="pointer-events-none fixed z-[145] rounded-2xl transition-all duration-300 ease-out"
+        />
+      )}
+
+      {/* Sleek Chat-Bubble Guide Card anchored next to the highlighted area */}
+      <div
+        style={{
+          left: bubbleLayout.left,
+          top: bubbleLayout.top,
+          width: bubbleLayout.width,
+        }}
+        className="fixed z-[150] rounded-2xl border border-line bg-surface/95 p-3.5 shadow-2xl backdrop-blur-xl transition-all duration-300 ease-out"
+      >
+        {/* Speech-bubble directional arrow */}
+        {bubbleLayout.arrowSide === 'left' && (
           <div
-            className="h-full bg-primary transition-all duration-300"
-            style={{ width: `${((stepIndex + 1) / TOUR_STEPS.length) * 100}%` }}
+            style={{ top: bubbleLayout.arrowOffset }}
+            className="absolute -left-2 h-3.5 w-3.5 rotate-45 border-b border-l border-line bg-surface"
           />
+        )}
+        {bubbleLayout.arrowSide === 'top' && (
+          <div
+            style={{ left: bubbleLayout.arrowOffset }}
+            className="absolute -top-2 h-3.5 w-3.5 rotate-45 border-l border-t border-line bg-surface"
+          />
+        )}
+        {bubbleLayout.arrowSide === 'bottom' && (
+          <div
+            style={{ left: bubbleLayout.arrowOffset }}
+            className="absolute -bottom-2 h-3.5 w-3.5 rotate-45 border-b border-r border-line bg-surface"
+          />
+        )}
+
+        {/* Chat Header */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <div className="relative flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary ring-1 ring-primary/30">
+              <Icon name={currentStep.icon} size="sm" />
+              <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-surface bg-emerald-400" />
+            </div>
+            <div className="leading-tight">
+              <p className="text-xs font-extrabold text-fg">{currentStep.area}</p>
+              <p className="text-[10px] font-medium text-muted">
+                XHARE Guide · {stepIndex + 1} / {steps.length}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={dismissTour}
+            aria-label="Close guide"
+            className="rounded-lg p-1 text-muted transition-colors hover:bg-surface-2 hover:text-fg"
+          >
+            <Icon name="close" size="sm" />
+          </button>
         </div>
 
-        <div className="p-5 sm:p-6">
-          {/* Header */}
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-primary/15 text-primary">
-                <Icon name={step.icon} size="lg" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="rounded-full bg-primary/15 px-2.5 py-0.5 text-[11px] font-bold text-primary">
-                    Step {step.number} of {TOUR_STEPS.length}
-                  </span>
-                  <span className="text-xs font-semibold text-muted">{step.badge}</span>
-                </div>
-                <h2 className="mt-1 text-lg font-extrabold tracking-tight text-fg sm:text-xl">
-                  {step.title}
-                </h2>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={finishTour}
-              aria-label="Close guide"
-              className="rounded-xl p-1.5 text-muted transition-colors hover:bg-surface-2 hover:text-fg"
-            >
-              <Icon name="close" size="md" />
-            </button>
-          </div>
+        {/* Conversational Chat Bubble Message */}
+        <div className="mt-2.5 rounded-2xl rounded-tl-sm bg-surface-2/90 px-3 py-2.5 text-[13px] leading-relaxed text-fg/95">
+          {currentStep.message}
+        </div>
 
-          {/* Interactive Step Pills (1..7) */}
-          <div className="mt-4 flex flex-wrap items-center gap-1.5">
-            {TOUR_STEPS.map((item, idx) => {
-              const active = idx === stepIndex;
-              const completed = idx < stepIndex;
-              return (
-                <button
-                  key={item.number}
-                  type="button"
-                  onClick={() => setStepIndex(idx)}
-                  aria-label={`Go to step ${item.number}: ${item.title}`}
-                  className={
-                    active
-                      ? 'inline-flex h-8 items-center gap-1.5 rounded-full bg-primary px-3 text-xs font-bold text-white transition-all'
-                      : completed
-                        ? 'inline-flex h-8 w-8 items-center justify-center rounded-full bg-primary/20 text-xs font-bold text-primary transition-colors hover:bg-primary/30'
-                        : 'inline-flex h-8 w-8 items-center justify-center rounded-full border border-line bg-surface-2 text-xs font-semibold text-muted transition-colors hover:bg-surface-3 hover:text-fg'
-                  }
-                >
-                  <span>{item.number}</span>
-                  {active && <span className="hidden sm:inline">{item.badge}</span>}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Body */}
-          <div className="mt-4 rounded-2xl border border-line bg-surface-2/70 p-4">
-            <p className="text-sm font-semibold text-fg">{step.subtitle}</p>
-            <p className="mt-1.5 text-sm leading-relaxed text-muted">{step.description}</p>
-            <ul className="mt-3 space-y-1.5">
-              {step.tips.map((tip) => (
-                <li key={tip} className="flex items-start gap-2 text-xs text-fg/90">
-                  <Icon name="check" size="sm" className="mt-0.5 shrink-0 text-primary" />
-                  <span>{tip}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-
-          {/* Footer Controls */}
-          <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
+        {/* Footer Controls */}
+        <div className="mt-3 flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={dismissTour}
+            className="text-xs font-semibold text-muted transition-colors hover:text-fg"
+          >
+            Skip
+          </button>
+          <div className="flex items-center gap-1.5">
+            {!isFirst && (
               <button
                 type="button"
-                onClick={handleVisitPage}
-                className="inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/10 px-3.5 py-2 text-xs font-bold text-primary transition-colors hover:bg-primary/20"
-              >
-                <Icon name={step.icon} size="sm" />
-                <span>{step.ctaLabel}</span>
-              </button>
-              <button
-                type="button"
-                onClick={finishTour}
-                className="rounded-full px-3 py-2 text-xs font-semibold text-muted transition-colors hover:text-fg"
-              >
-                Skip Tour
-              </button>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                disabled={isFirst}
                 onClick={() => setStepIndex((prev) => Math.max(0, prev - 1))}
-                className="inline-flex items-center gap-1 rounded-full border border-line bg-surface-2 px-3.5 py-2 text-xs font-semibold text-fg transition-colors hover:bg-surface-3 disabled:cursor-not-allowed disabled:opacity-40"
+                className="inline-flex items-center gap-1 rounded-full border border-line bg-surface-2 px-3 py-1.5 text-xs font-semibold text-fg transition-colors hover:bg-surface-3"
               >
                 <Icon name="chevronLeft" size="sm" />
                 <span>Back</span>
               </button>
-              {isLast ? (
-                <button
-                  type="button"
-                  onClick={finishTour}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-primary px-4 py-2 text-xs font-bold text-white transition-opacity hover:opacity-90"
-                >
-                  <Icon name="check" size="sm" />
-                  <span>Finish Tour</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setStepIndex((prev) => Math.min(TOUR_STEPS.length - 1, prev + 1))}
-                  className="inline-flex items-center gap-1 rounded-full bg-primary px-4 py-2 text-xs font-bold text-white transition-opacity hover:opacity-90"
-                >
-                  <span>Next</span>
-                  <Icon name="chevronRight" size="sm" />
-                </button>
-              )}
-            </div>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                if (isLast) dismissTour();
+                else setStepIndex((prev) => prev + 1);
+              }}
+              className="inline-flex items-center gap-1 rounded-full bg-primary px-3.5 py-1.5 text-xs font-bold text-white transition-opacity hover:opacity-90"
+            >
+              <span>{isLast ? 'Got it!' : 'Next'}</span>
+              <Icon name={isLast ? 'check' : 'chevronRight'} size="sm" />
+            </button>
           </div>
         </div>
       </div>

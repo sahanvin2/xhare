@@ -7,7 +7,6 @@ import { usePathname, useRouter } from 'next/navigation';
 import { Avatar, HashtagChip, Icon, IconButton, type IconName } from '@xhare/ui';
 
 import { Logo } from './Logo';
-import { OPEN_TOUR_EVENT } from './OnboardingTour';
 import { SideSearchDrawer } from './SideSearchDrawer';
 import { useLanguage } from '@/lib/i18n';
 import { getExploreData } from '@/lib/mock/db';
@@ -103,7 +102,7 @@ export function LeftSidebar() {
       </div>
 
       {/* Integrated Side Search Toggle (Opens Slide-Out Search & Friends Drawer) */}
-      <div className="mb-3 shrink-0 px-0.5">
+      <div className="mb-3 shrink-0 px-0.5" data-tour="search">
         {collapsed ? (
           <button
             type="button"
@@ -151,6 +150,7 @@ export function LeftSidebar() {
               <Link
                 key={item.key}
                 href={itemHref}
+                data-tour={`nav-${item.key}`}
                 title={collapsed ? t(`nav.${item.key}`, item.label) : undefined}
                 aria-label={t(`nav.${item.key}`, item.label)}
                 className={cn(
@@ -210,16 +210,9 @@ export function LeftSidebar() {
         )}
       </div>
 
-      {/* Bottom Wallet, Mobile App & Legal Footer */}
+      {/* Bottom Wallet & Legal Footer */}
       {!collapsed && (
         <div className="mt-2 shrink-0 space-y-2.5 border-t border-line px-1.5 pt-2.5">
-          <Link
-            href="/app"
-            className="flex w-full items-center justify-center gap-2 rounded-full border border-primary/35 bg-primary/10 px-3 py-1.5 text-xs font-bold text-primary transition-colors hover:bg-primary/20"
-          >
-            <Icon name="mobile" size="sm" />
-            <span>Get Android App (APK)</span>
-          </Link>
           <div className="flex gap-1.5">
             <Link
               href="/wallet"
@@ -230,20 +223,12 @@ export function LeftSidebar() {
             </Link>
             <Link
               href="/studio"
+              data-tour="studio"
               className="flex items-center justify-center gap-1.5 rounded-full border border-line bg-surface-2 px-3 py-1.5 text-xs font-semibold text-fg transition-colors hover:bg-surface-3"
             >
               <Icon name="analytics" size="sm" className="text-accent" />
               {t('nav.studio', 'Studio')}
             </Link>
-            <button
-              type="button"
-              onClick={() => window.dispatchEvent(new CustomEvent(OPEN_TOUR_EVENT))}
-              title="Open interactive site guide"
-              className="flex items-center justify-center gap-1 rounded-full border border-line bg-surface-2 px-2.5 py-1.5 text-xs font-semibold text-fg transition-colors hover:bg-surface-3"
-            >
-              <Icon name="help" size="sm" className="text-primary" />
-              <span>Tour</span>
-            </button>
           </div>
           <div className="px-1">
             <div className="flex flex-wrap gap-x-2.5 gap-y-1">
