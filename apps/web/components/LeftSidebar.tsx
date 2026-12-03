@@ -8,8 +8,8 @@ import { Avatar, HashtagChip, Icon, IconButton, type IconName } from '@xhare/ui'
 
 import { Logo } from './Logo';
 import { SideSearchDrawer } from './SideSearchDrawer';
+import { getApiBase } from '@/lib/api-base';
 import { useLanguage } from '@/lib/i18n';
-import { getExploreData } from '@/lib/mock/db';
 import { useAuth, useMessagesStore, useUI } from '@/lib/store';
 import { cn } from '@/lib/utils';
 
@@ -54,6 +54,7 @@ export function LeftSidebar() {
   const { t } = useLanguage();
   const [mounted, setMounted] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [trendingTags, setTrendingTags] = useState<Array<{ id: string; name: string; slug: string }>>([]);
 
   useEffect(() => {
     setMounted(true);
@@ -67,7 +68,33 @@ export function LeftSidebar() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const explore = getExploreData();
+  useEffect(() => {
+    let active = true;
+    fetch(`${getApiBase()}/hashtags/trending?limit=6`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((raw) => {
+        if (!active || !raw) return;
+        const rows = (Array.isArray(raw) ? raw : raw?.data || []) as Array<{
+          id?: string;
+          name?: string;
+          slug?: string;
+        }>;
+        setTrendingTags(
+          rows
+            .filter((r) => r?.name)
+            .slice(0, 6)
+            .map((r, i) => ({
+              id: r.id || `tag-${i}`,
+              name: String(r.name),
+              slug: String(r.slug || r.name).toLowerCase(),
+            })),
+        );
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const isActive = (href: string): boolean => {
     if (href === '/') return pathname === '/';
@@ -191,13 +218,13 @@ export function LeftSidebar() {
           })}
         </nav>
 
-        {!collapsed && (
+        {!collapsed && trendingTags.length > 0 && (
           <div className="mt-3 border-t border-line pt-2.5">
             <span className="block px-2.5 text-xs font-semibold uppercase tracking-wide text-muted">
               {t('nav.discover', 'Discover')}
             </span>
             <div className="flex flex-wrap gap-1.5 px-2.5 py-2">
-              {explore.trendingHashtags.slice(0, 6).map((tag) => (
+              {trendingTags.map((tag) => (
                 <HashtagChip
                   key={tag.id}
                   tag={tag.name}

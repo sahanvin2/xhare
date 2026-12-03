@@ -14,7 +14,7 @@ import { Prisma, RoleKey, VideoKind, VideoStatus, Visibility } from "@xhare/db";
 import { PrismaService } from "../prisma/prisma.service";
 import { QueueService } from "../queue/queue.service";
 import { ContentClassificationService } from "../discovery/content-classification.service";
-import { probeMediaBuffer } from "../common/media-probe";
+import { probeMediaBuffer, probeMediaFile } from "../common/media-probe";
 import { STORAGE_PROVIDER, StorageProvider } from "../common/providers/storage.provider";
 
 const updateVideoSchema = z
@@ -178,6 +178,136 @@ export class VideosService {
         status: VideoStatus.DRAFT,
       },
     });
+  }
+
+  /**
+   * Zero-RAM streaming video ingest: accepts a pre-streamed temp file on disk,
+   * atomically promotes it into cache, streams it to S3 / Cloudflare R2, and
+   * probes duration/resolution from head+tail slices (< 2 MB RAM).
+   */
+  async uploadBinaryFile(
+    userId: string,
+    videoId: string,
+    tempFilePath: string,
+    sizeBytes: number,
+    contentType: string,
+    filename?: string,
+  ) {
+    await this.ownedVideo(userId, videoId);
+    const cleanUserId = userId.replace(/[^a-zA-Z0-9_-]/g, "");
+    const existingAsset = await this.prisma.client.videoAsset.findFirst({
+      where: { videoId, type: "raw" },
+    });
+    const rawName = filename || "video.mp4";
+    const ext = path.extname(rawName).toLowerCase() || ".mp4";
+    const base = path.basename(rawName, ext).replace(/[^a-zA-Z0-9_-]/g, "_") || "source";
+    const videoFolder = `users/${cleanUserId}/videos/${videoId}`;
+    const key = existingAsset?.key ?? `${videoFolder}/${Date.now()}-${base}${ext}`;
+
+    const savedFilePath = await this.storage.uploadFile(
+      key,
+      tempFilePath,
+      contentType || "video/mp4",
+      sizeBytes,
+    );
+    await this.storage.createFolderMarker(videoFolder, {
+      videoId,
+      userId: cleanUserId,
+      key,
+      sizeBytes,
+      contentType,
+      status: "uploaded",
+    });
+
+    if (!existingAsset) {
+      await this.prisma.client.videoAsset.create({
+        data: {
+          videoId,
+          type: "raw",
+          key,
+          url: `/api/v1/media/view?key=${encodeURIComponent(key)}`,
+          sizeBytes,
+        },
+      });
+    } else {
+      await this.prisma.client.videoAsset.update({
+        where: { id: existingAsset.id },
+        data: { sizeBytes, url: `/api/v1/media/view?key=${encodeURIComponent(key)}` },
+      });
+    }
+
+    let hlsAsset = await this.prisma.client.videoAsset.findFirst({
+      where: { videoId, type: "hls" },
+    });
+    const useObjectStorageOnly = this.storage.isS3Configured();
+    if (!useObjectStorageOnly && !hlsAsset) {
+      try {
+        const createdBunny = await this.storage.createBunnyVideo(base.replace(/[_-]+/g, " ") || "Xhare Video");
+        hlsAsset = await this.prisma.client.videoAsset.create({
+          data: {
+            videoId,
+            type: "hls",
+            key: createdBunny.guid,
+            url: createdBunny.hlsUrl,
+          },
+        });
+        await this.prisma.client.video.update({
+          where: { id: videoId },
+          data: {
+            hlsKey: createdBunny.hlsUrl,
+            thumbKey: createdBunny.thumbUrl,
+          },
+        });
+      } catch (err) {
+        this.logger.warn(`Could not create Bunny Stream entry during uploadBinaryFile: ${err}`);
+      }
+    }
+
+    let bunnyUploadOk = false;
+    if (!useObjectStorageOnly && hlsAsset?.key) {
+      const fsPromises = await import("node:fs/promises");
+      const fileBuf = await fsPromises.readFile(savedFilePath);
+      const upResult = await this.storage.uploadBunnyVideo(hlsAsset.key, fileBuf);
+      bunnyUploadOk = upResult.success;
+    }
+
+    // Inspect real MP4 metadata (duration & resolution) directly from disk (< 2 MB RAM)
+    const probed = await probeMediaFile(savedFilePath);
+    if (probed.durationMs || probed.width || probed.height || useObjectStorageOnly) {
+      await this.prisma.client.video.update({
+        where: { id: videoId },
+        data: {
+          ...(probed.durationMs ? { durationMs: probed.durationMs } : {}),
+          ...(probed.durationMs ? { kind: probed.durationMs >= 60_000 ? VideoKind.LONG : VideoKind.SHORT } : {}),
+          ...(probed.width ? { width: probed.width } : {}),
+          ...(probed.height ? { height: probed.height } : {}),
+        },
+      });
+    }
+    if (probed.width || probed.height) {
+      await this.prisma.client.videoAsset.updateMany({
+        where: { videoId, type: "raw" },
+        data: {
+          ...(probed.width ? { width: probed.width } : {}),
+          ...(probed.height ? { height: probed.height } : {}),
+        },
+      });
+    }
+
+    const directCdnUrl = this.storage.getPublicObjectUrl(key);
+    return {
+      ok: true,
+      videoId,
+      bunnyGuid: hlsAsset?.key ?? null,
+      bunnyUploaded: bunnyUploadOk,
+      key,
+      folder: `${videoFolder}/`,
+      publicUrl: hlsAsset?.url ?? directCdnUrl ?? `/api/v1/media/view?key=${encodeURIComponent(key)}`,
+      viewUrl: `/api/v1/media/view?key=${encodeURIComponent(key)}`,
+      sizeBytes,
+      ...(probed.durationMs ? { durationMs: probed.durationMs } : {}),
+      ...(probed.width ? { width: probed.width, height: probed.height } : {}),
+    };
   }
 
   async uploadBinary(

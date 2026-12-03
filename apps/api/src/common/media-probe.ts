@@ -1,3 +1,5 @@
+import * as fs from "node:fs/promises";
+
 export interface ProbedMediaInfo {
   durationMs?: number;
   width?: number;
@@ -88,4 +90,44 @@ export async function probeMediaUrl(url: string, knownSizeBytes?: number): Promi
     }
   } catch {}
   return {};
+}
+
+/**
+ * Probes an MP4/MOV file on disk by reading only the leading 512 KB and trailing 1.5 MB
+ * (where ISO-BMFF `moov`/`mvhd`/`tkhd` atoms live) — uses < 2 MB RAM even for 500 MB videos.
+ */
+export async function probeMediaFile(filePath: string): Promise<ProbedMediaInfo> {
+  let handle: fs.FileHandle | null = null;
+  try {
+    handle = await fs.open(filePath, "r");
+    const stat = await handle.stat();
+    const totalSize = stat.size;
+    if (totalSize < 32) return {};
+
+    const headLen = Math.min(524_288, totalSize);
+    const headBuf = Buffer.allocUnsafe(headLen);
+    await handle.read(headBuf, 0, headLen, 0);
+    const headInfo = probeMediaBuffer(headBuf);
+    if (headInfo.durationMs && headInfo.durationMs > 0 && headInfo.width && headInfo.height) {
+      return headInfo;
+    }
+
+    if (totalSize > 524_288) {
+      const tailLen = Math.min(1_572_864, totalSize);
+      const tailStart = Math.max(0, totalSize - tailLen);
+      const tailBuf = Buffer.allocUnsafe(tailLen);
+      await handle.read(tailBuf, 0, tailLen, tailStart);
+      const tailInfo = probeMediaBuffer(tailBuf);
+      return {
+        durationMs: headInfo.durationMs ?? tailInfo.durationMs,
+        width: headInfo.width ?? tailInfo.width,
+        height: headInfo.height ?? tailInfo.height,
+      };
+    }
+    return headInfo;
+  } catch {
+    return {};
+  } finally {
+    await handle?.close().catch(() => {});
+  }
 }

@@ -1,9 +1,14 @@
+import * as crypto from "node:crypto";
+import * as fsSync from "node:fs";
+import * as fs from "node:fs/promises";
+import * as path from "node:path";
 import {
   BadRequestException,
   Body,
   Controller,
   Delete,
   Get,
+  Inject,
   Ip,
   Param,
   Patch,
@@ -16,6 +21,7 @@ import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
 import { publishVideoSchema } from "@xhare/config";
 import { CurrentUser, Permissions, Public } from "../common/decorators";
 import { ZodValidationPipe } from "../common/pipes/zod-validation.pipe";
+import { STORAGE_PROVIDER, StorageProvider } from "../common/providers/storage.provider";
 import { P } from "../policy/permissions";
 import { VideosService } from "./videos.service";
 
@@ -24,7 +30,10 @@ const MAX_RELAY_BYTES = 512 * 1024 * 1024;
 @ApiTags("videos")
 @Controller("videos")
 export class VideosController {
-  constructor(private readonly videos: VideosService) {}
+  constructor(
+    private readonly videos: VideosService,
+    @Inject(STORAGE_PROVIDER) private readonly storage: StorageProvider,
+  ) {}
 
   @Post("upload-session")
   @Permissions(P.VIDEO_CREATE)
@@ -41,22 +50,67 @@ export class VideosController {
     @Param("id") videoId: string,
     @Req() req: Request,
   ) {
-    const chunks: Buffer[] = [];
+    const tmpDir = this.storage.getTempUploadDir();
+    await fs.mkdir(tmpDir, { recursive: true });
+    const safeId = videoId.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 48) || "vid";
+    const tmpPath = path.join(tmpDir, `${safeId}-${Date.now()}-${crypto.randomBytes(6).toString("hex")}.part`);
+
+    // Stream request bytes directly to SSD temp file (zero Node.js RAM buffering; safe for parallel uploads)
     let total = 0;
-    for await (const chunk of req) {
-      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-      total += buf.length;
-      if (total > MAX_RELAY_BYTES) {
-        throw new BadRequestException("Video exceeds direct relay size limit (512 MB); use presigned upload.");
+    const writeStream = fsSync.createWriteStream(tmpPath);
+    try {
+      await new Promise<void>((resolve, reject) => {
+        let settled = false;
+        const fail = (err: Error) => {
+          if (settled) return;
+          settled = true;
+          writeStream.destroy();
+          reject(err);
+        };
+
+        writeStream.on("error", (err) => fail(err));
+        req.on("error", (err) => fail(err));
+        req.on("aborted", () => fail(new BadRequestException("Upload stream was interrupted before completion.")));
+
+        req.on("data", (chunk: Buffer | string) => {
+          if (settled) return;
+          const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+          total += buf.length;
+          if (total > MAX_RELAY_BYTES) {
+            req.pause();
+            fail(new BadRequestException("Video exceeds direct relay size limit (512 MB); use presigned upload."));
+            return;
+          }
+          if (!writeStream.write(buf)) {
+            req.pause();
+            writeStream.once("drain", () => {
+              if (!settled) req.resume();
+            });
+          }
+        });
+
+        req.on("end", () => {
+          if (settled) return;
+          writeStream.end(() => {
+            if (!settled) {
+              settled = true;
+              resolve();
+            }
+          });
+        });
+      });
+
+      if (total === 0) {
+        throw new BadRequestException("Empty video payload received.");
       }
-      chunks.push(buf);
+
+      const contentType = String(req.headers["content-type"] || "video/mp4");
+      const filenameHeader = req.headers["x-filename"] ? String(req.headers["x-filename"]) : undefined;
+      return await this.videos.uploadBinaryFile(userId, videoId, tmpPath, total, contentType, filenameHeader);
+    } catch (err) {
+      await fs.unlink(tmpPath).catch(() => {});
+      throw err;
     }
-    if (total === 0) {
-      throw new BadRequestException("Empty video payload received.");
-    }
-    const contentType = String(req.headers["content-type"] || "video/mp4");
-    const filenameHeader = req.headers["x-filename"] ? String(req.headers["x-filename"]) : undefined;
-    return this.videos.uploadBinary(userId, videoId, Buffer.concat(chunks), contentType, filenameHeader);
   }
 
   @Post(":id/thumbnail-binary")

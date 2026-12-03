@@ -4,6 +4,7 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import type { Readable } from "node:stream";
 import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { Injectable, Logger, OnModuleInit } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { optimizeImageBuffer } from "../image-optimizer";
@@ -70,6 +71,13 @@ export interface StorageProvider {
     body: Buffer | Uint8Array,
     contentType: string,
   ): Promise<void>;
+  getTempUploadDir(): string;
+  uploadFile(
+    key: string,
+    tempFilePath: string,
+    contentType: string,
+    sizeBytes: number,
+  ): Promise<string>;
   ensureUserFolder(
     userId: string,
     metadata?: Record<string, unknown>,
@@ -166,12 +174,17 @@ export class S3StorageProvider implements StorageProvider, OnModuleInit {
 
     this.cacheDir = path.resolve(process.cwd(), "storage", "bunny-cache");
 
-    const s3Endpoint = (this.config.get<string>("S3_ENDPOINT") || "").trim();
-    const s3Region = (this.config.get<string>("S3_REGION") || "us-east-005").trim();
+    const rawS3Endpoint = (this.config.get<string>("S3_ENDPOINT") || "").trim().replace(/\/+$/, "");
+    const s3Region = (this.config.get<string>("S3_REGION") || "auto").trim();
     const s3AccessKey = (this.config.get<string>("S3_ACCESS_KEY_ID") || "").trim();
     const s3SecretKey = (this.config.get<string>("S3_SECRET_ACCESS_KEY") || "").trim();
     this.s3Bucket = (this.config.get<string>("S3_BUCKET") || "").trim();
     this.s3PublicUrl = (this.config.get<string>("S3_PUBLIC_URL") || "").trim().replace(/\/+$/, "");
+    // Strip trailing "/<bucket>" if user pasted R2's bucket-scoped S3 API URL
+    const s3Endpoint =
+      this.s3Bucket && rawS3Endpoint.endsWith(`/${this.s3Bucket}`)
+        ? rawS3Endpoint.slice(0, -(this.s3Bucket.length + 1))
+        : rawS3Endpoint;
 
     if (s3Endpoint && this.s3Bucket && s3AccessKey && s3SecretKey) {
       this.s3Client = new S3Client({
@@ -207,9 +220,14 @@ export class S3StorageProvider implements StorageProvider, OnModuleInit {
     return `${this.s3PublicUrl}/${cleanKey}`;
   }
 
+  getTempUploadDir(): string {
+    return path.join(this.cacheDir, ".tmp");
+  }
+
   async onModuleInit(): Promise<void> {
     try {
       await fs.mkdir(this.cacheDir, { recursive: true });
+      await fs.mkdir(this.getTempUploadDir(), { recursive: true });
     } catch (err) {
       this.logger.warn(`Could not initialize local Bunny cache dir: ${err}`);
     }
@@ -450,6 +468,27 @@ export class S3StorageProvider implements StorageProvider, OnModuleInit {
     contentType: string,
   ): Promise<PresignedUpload> {
     const cleanKey = key.replace(/^\/+/, "");
+    // When S3 / Cloudflare R2 is configured and key is an object path (not a Bunny Stream GUID),
+    // return a real S3/R2 Presigned PUT URL for direct zero-VPS-RAM client uploads.
+    if (this.s3Client && this.s3Bucket && !UUID_REGEX.test(cleanKey)) {
+      const cmd = new PutObjectCommand({
+        Bucket: this.s3Bucket,
+        Key: cleanKey,
+        ContentType: contentType || "application/octet-stream",
+        CacheControl: "public, max-age=31536000, immutable",
+      });
+      const uploadUrl = await getSignedUrl(this.s3Client, cmd, { expiresIn: 3600 });
+      return {
+        uploadUrl,
+        key: cleanKey,
+        method: "PUT",
+        expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+        headers: {
+          "Content-Type": contentType || "application/octet-stream",
+        },
+      };
+    }
+
     return {
       uploadUrl: `https://video.bunnycdn.com/library/${this.libraryId}/videos/${cleanKey}`,
       key: cleanKey,
@@ -479,6 +518,9 @@ export class S3StorageProvider implements StorageProvider, OnModuleInit {
       const guid = uuidMatch[1];
       const suffix = uuidMatch[2] || "/playlist.m3u8";
       return `https://${this.cdnHostname}/${guid}${suffix}`;
+    }
+    if (this.s3Client && this.s3PublicUrl) {
+      return `${this.s3PublicUrl}/${cleanKey}`;
     }
     return `https://${this.cdnHostname}/${cleanKey}`;
   }
@@ -518,12 +560,20 @@ export class S3StorageProvider implements StorageProvider, OnModuleInit {
     const cleanKey = key.replace(/^\/+/, "");
     const filePath = this.resolveCacheFilePath(cleanKey);
     await fs.mkdir(path.dirname(filePath), { recursive: true });
-    await fs.writeFile(filePath, finalBody);
+    // Atomic write (.part -> rename) so concurrent readers never observe half-written files
+    const partPath = `${filePath}.${crypto.randomBytes(6).toString("hex")}.part`;
+    try {
+      await fs.writeFile(partPath, finalBody);
+      await fs.rename(partPath, filePath);
+    } catch (err) {
+      await fs.unlink(partPath).catch(() => {});
+      throw err;
+    }
     await fs
       .writeFile(`${filePath}.meta.json`, JSON.stringify({ contentType: finalType, size: finalBody.length }), "utf8")
       .catch(() => {});
 
-    // Mirror object to Backblaze B2 S3 bucket when configured for durable object persistence
+    // Mirror object to S3 / Cloudflare R2 bucket when configured for durable object persistence
     if (this.s3Client && this.s3Bucket) {
       try {
         await this.s3Client.send(
@@ -536,9 +586,74 @@ export class S3StorageProvider implements StorageProvider, OnModuleInit {
           }),
         );
       } catch (err) {
-        this.logger.warn(`Backblaze B2 upload skipped for ${cleanKey}: ${err}`);
+        this.logger.warn(`Object storage (S3/R2) upload skipped for ${cleanKey}: ${err}`);
       }
     }
+  }
+
+  /**
+   * Zero-RAM streaming file ingest: atomically promotes a streamed temporary file
+   * into the local cache and streams it directly from disk into S3 / Cloudflare R2
+   * without ever loading the video into Node.js heap memory.
+   */
+  async uploadFile(
+    key: string,
+    tempFilePath: string,
+    contentType: string,
+    sizeBytes: number,
+  ): Promise<string> {
+    const cleanKey = key.replace(/^\/+/, "");
+    const filePath = this.resolveCacheFilePath(cleanKey);
+    await fs.mkdir(path.dirname(filePath), { recursive: true });
+
+    try {
+      await fs.rename(tempFilePath, filePath);
+    } catch (err: unknown) {
+      const code = (err as { code?: string })?.code;
+      if (code === "EXDEV") {
+        const partPath = `${filePath}.${crypto.randomBytes(6).toString("hex")}.part`;
+        try {
+          await fs.copyFile(tempFilePath, partPath);
+          await fs.rename(partPath, filePath);
+          await fs.unlink(tempFilePath).catch(() => {});
+        } catch (copyErr) {
+          await fs.unlink(partPath).catch(() => {});
+          throw copyErr;
+        }
+      } else {
+        throw err;
+      }
+    }
+
+    await fs
+      .writeFile(
+        `${filePath}.meta.json`,
+        JSON.stringify({ contentType: contentType || "video/mp4", size: sizeBytes }),
+        "utf8",
+      )
+      .catch(() => {});
+
+    // Stream directly from disk to S3 / Cloudflare R2 (zero heap allocation)
+    if (this.s3Client && this.s3Bucket) {
+      const readStream = fsSync.createReadStream(filePath);
+      try {
+        await this.s3Client.send(
+          new PutObjectCommand({
+            Bucket: this.s3Bucket,
+            Key: cleanKey,
+            Body: readStream,
+            ContentLength: sizeBytes,
+            ContentType: contentType || "video/mp4",
+            CacheControl: "public, max-age=31536000, immutable",
+          }),
+        );
+      } catch (err) {
+        readStream.destroy();
+        this.logger.error(`Object storage (S3/R2) streaming upload failed for ${cleanKey}: ${err}`);
+      }
+    }
+
+    return filePath;
   }
 
   async readLocalBuffer(key: string): Promise<{ buffer: Buffer; contentType: string } | null> {
