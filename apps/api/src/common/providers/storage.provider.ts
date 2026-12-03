@@ -3,7 +3,7 @@ import * as fsSync from "node:fs";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import type { Readable } from "node:stream";
-import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { Injectable, Logger, OnModuleInit } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
@@ -72,6 +72,7 @@ export interface StorageProvider {
     contentType: string,
   ): Promise<void>;
   getTempUploadDir(): string;
+  headObject(key: string): Promise<{ sizeBytes: number; contentType?: string } | null>;
   uploadFile(
     key: string,
     tempFilePath: string,
@@ -475,7 +476,6 @@ export class S3StorageProvider implements StorageProvider, OnModuleInit {
         Bucket: this.s3Bucket,
         Key: cleanKey,
         ContentType: contentType || "application/octet-stream",
-        CacheControl: "public, max-age=31536000, immutable",
       });
       const uploadUrl = await getSignedUrl(this.s3Client, cmd, { expiresIn: 3600 });
       return {
@@ -529,6 +529,9 @@ export class S3StorageProvider implements StorageProvider, OnModuleInit {
     folderPrefix: string,
     metadata: Record<string, unknown> = {},
   ): Promise<void> {
+    if (this.s3Client && this.s3Bucket && process.env.S3_KEEP_LOCAL_CACHE !== "true") {
+      return;
+    }
     try {
       const normalized = folderPrefix.replace(/^\/+/, "").replace(/\/+$/, "");
       const filePath = this.resolveCacheFilePath(`${normalized}/.keep`);
@@ -539,6 +542,30 @@ export class S3StorageProvider implements StorageProvider, OnModuleInit {
         "utf8",
       );
     } catch {}
+  }
+
+  async headObject(key: string): Promise<{ sizeBytes: number; contentType?: string } | null> {
+    const cleanKey = (key || "").replace(/^\/+/, "");
+    if (!cleanKey) return null;
+    if (this.s3Client && this.s3Bucket) {
+      try {
+        const res = await this.s3Client.send(
+          new HeadObjectCommand({ Bucket: this.s3Bucket, Key: cleanKey }),
+        );
+        return {
+          sizeBytes: Number(res.ContentLength ?? 0),
+          contentType: res.ContentType,
+        };
+      } catch {
+        return null;
+      }
+    }
+    try {
+      const stat = await fs.stat(this.resolveCacheFilePath(cleanKey));
+      return { sizeBytes: stat.size, contentType: guessContentType(cleanKey) };
+    } catch {
+      return null;
+    }
   }
 
   async uploadBuffer(
@@ -558,9 +585,25 @@ export class S3StorageProvider implements StorageProvider, OnModuleInit {
       finalType = opt.contentType;
     }
     const cleanKey = key.replace(/^\/+/, "");
+    const keepLocal = process.env.S3_KEEP_LOCAL_CACHE === "true";
+
+    // When Cloudflare R2 / S3 is configured, upload directly to object storage with ZERO permanent VPS disk usage
+    if (this.s3Client && this.s3Bucket) {
+      await this.s3Client.send(
+        new PutObjectCommand({
+          Bucket: this.s3Bucket,
+          Key: cleanKey,
+          Body: Buffer.isBuffer(finalBody) ? finalBody : Buffer.from(finalBody),
+          ContentLength: finalBody.length,
+          ContentType: finalType || "application/octet-stream",
+          CacheControl: "public, max-age=31536000, immutable",
+        }),
+      );
+      if (!keepLocal) return;
+    }
+
     const filePath = this.resolveCacheFilePath(cleanKey);
     await fs.mkdir(path.dirname(filePath), { recursive: true });
-    // Atomic write (.part -> rename) so concurrent readers never observe half-written files
     const partPath = `${filePath}.${crypto.randomBytes(6).toString("hex")}.part`;
     try {
       await fs.writeFile(partPath, finalBody);
@@ -572,29 +615,12 @@ export class S3StorageProvider implements StorageProvider, OnModuleInit {
     await fs
       .writeFile(`${filePath}.meta.json`, JSON.stringify({ contentType: finalType, size: finalBody.length }), "utf8")
       .catch(() => {});
-
-    // Mirror object to S3 / Cloudflare R2 bucket when configured for durable object persistence
-    if (this.s3Client && this.s3Bucket) {
-      try {
-        await this.s3Client.send(
-          new PutObjectCommand({
-            Bucket: this.s3Bucket,
-            Key: cleanKey,
-            Body: Buffer.isBuffer(finalBody) ? finalBody : Buffer.from(finalBody),
-            ContentType: finalType || "application/octet-stream",
-            CacheControl: "public, max-age=31536000, immutable",
-          }),
-        );
-      } catch (err) {
-        this.logger.warn(`Object storage (S3/R2) upload skipped for ${cleanKey}: ${err}`);
-      }
-    }
   }
 
   /**
-   * Zero-RAM streaming file ingest: atomically promotes a streamed temporary file
-   * into the local cache and streams it directly from disk into S3 / Cloudflare R2
-   * without ever loading the video into Node.js heap memory.
+   * Zero-RAM & Zero-VPS-Disk streaming file ingest: streams tempFilePath straight from disk
+   * into Cloudflare R2 / S3 via PutObjectCommand, then immediately unlinks tempFilePath so
+   * user-uploaded videos never consume permanent VPS disk space.
    */
   async uploadFile(
     key: string,
@@ -603,6 +629,32 @@ export class S3StorageProvider implements StorageProvider, OnModuleInit {
     sizeBytes: number,
   ): Promise<string> {
     const cleanKey = key.replace(/^\/+/, "");
+    const keepLocal = process.env.S3_KEEP_LOCAL_CACHE === "true";
+
+    // Direct streaming upload to Cloudflare R2 / S3 without keeping a copy on VPS disk
+    if (this.s3Client && this.s3Bucket && !keepLocal) {
+      const readStream = fsSync.createReadStream(tempFilePath);
+      try {
+        await this.s3Client.send(
+          new PutObjectCommand({
+            Bucket: this.s3Bucket,
+            Key: cleanKey,
+            Body: readStream,
+            ContentLength: sizeBytes,
+            ContentType: contentType || "video/mp4",
+            CacheControl: "public, max-age=31536000, immutable",
+          }),
+        );
+      } catch (err) {
+        readStream.destroy();
+        this.logger.error(`Object storage (R2/S3) streaming upload failed for ${cleanKey}: ${err}`);
+        throw err;
+      } finally {
+        await fs.unlink(tempFilePath).catch(() => {});
+      }
+      return "";
+    }
+
     const filePath = this.resolveCacheFilePath(cleanKey);
     await fs.mkdir(path.dirname(filePath), { recursive: true });
 
@@ -633,7 +685,6 @@ export class S3StorageProvider implements StorageProvider, OnModuleInit {
       )
       .catch(() => {});
 
-    // Stream directly from disk to S3 / Cloudflare R2 (zero heap allocation)
     if (this.s3Client && this.s3Bucket) {
       const readStream = fsSync.createReadStream(filePath);
       try {
@@ -678,12 +729,14 @@ export class S3StorageProvider implements StorageProvider, OnModuleInit {
             const bytes = await obj.Body.transformToByteArray();
             const buffer = Buffer.from(bytes);
             const contentType = obj.ContentType || guessContentType(cleanKey);
-            const filePath = this.resolveCacheFilePath(cleanKey);
-            await fs.mkdir(path.dirname(filePath), { recursive: true }).catch(() => {});
-            await fs.writeFile(filePath, buffer).catch(() => {});
-            await fs
-              .writeFile(`${filePath}.meta.json`, JSON.stringify({ contentType, size: buffer.length }), "utf8")
-              .catch(() => {});
+            if (process.env.S3_KEEP_LOCAL_CACHE === "true") {
+              const filePath = this.resolveCacheFilePath(cleanKey);
+              await fs.mkdir(path.dirname(filePath), { recursive: true }).catch(() => {});
+              await fs.writeFile(filePath, buffer).catch(() => {});
+              await fs
+                .writeFile(`${filePath}.meta.json`, JSON.stringify({ contentType, size: buffer.length }), "utf8")
+                .catch(() => {});
+            }
             return { buffer, contentType };
           }
         } catch {}

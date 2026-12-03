@@ -779,17 +779,44 @@ export default function UploadPage() {
       const finalVideoId: string = sessionData.videoId;
       let mediaKey: string = sessionData.key;
 
-      let directTusOk = false;
+      let directUploadOk = false;
       if (sessionData?.tus?.endpoint && sessionData?.tus?.signature) {
         try {
           await uploadDirectlyToBunnyTus(sessionData.tus, file);
-          directTusOk = true;
+          directUploadOk = true;
         } catch {
-          directTusOk = false;
+          directUploadOk = false;
         }
       }
 
-      if (!directTusOk) {
+      // Direct Browser -> Cloudflare R2 Presigned PUT (0 bytes touch VPS RAM or disk!)
+      if (!directUploadOk && sessionData?.upload?.uploadUrl && String(sessionData.upload.uploadUrl).includes('r2.cloudflarestorage.com')) {
+        try {
+          await uploadWithProgress(
+            sessionData.upload.uploadUrl,
+            'PUT',
+            file,
+            { 'Content-Type': file.type || 'video/mp4' },
+            'Uploading video directly to Cloudflare R2...',
+          );
+          const confirmRes = await fetch(
+            `${apiBase}/videos/${encodeURIComponent(finalVideoId)}/confirm-upload`,
+            {
+              method: 'POST',
+              credentials: 'include',
+              headers: authHeaders,
+              body: JSON.stringify({ key: mediaKey, sizeBytes: file.size }),
+            },
+          );
+          if (confirmRes.ok) {
+            directUploadOk = true;
+          }
+        } catch {
+          directUploadOk = false;
+        }
+      }
+
+      if (!directUploadOk) {
         if (file.size <= 512 * 1024 * 1024) {
           const uploaded = await uploadWithProgress(
             `${apiBase}/videos/${encodeURIComponent(finalVideoId)}/upload-binary`,

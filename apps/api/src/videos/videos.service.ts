@@ -14,7 +14,7 @@ import { Prisma, RoleKey, VideoKind, VideoStatus, Visibility } from "@xhare/db";
 import { PrismaService } from "../prisma/prisma.service";
 import { QueueService } from "../queue/queue.service";
 import { ContentClassificationService } from "../discovery/content-classification.service";
-import { probeMediaBuffer, probeMediaFile } from "../common/media-probe";
+import { probeMediaBuffer, probeMediaFile, probeMediaUrl } from "../common/media-probe";
 import { STORAGE_PROVIDER, StorageProvider } from "../common/providers/storage.provider";
 
 const updateVideoSchema = z
@@ -204,6 +204,9 @@ export class VideosService {
     const videoFolder = `users/${cleanUserId}/videos/${videoId}`;
     const key = existingAsset?.key ?? `${videoFolder}/${Date.now()}-${base}${ext}`;
 
+    // Probe MP4 duration & resolution from temp file BEFORE streaming to R2 (which deletes tempFilePath)
+    const probed = await probeMediaFile(tempFilePath);
+
     const savedFilePath = await this.storage.uploadFile(
       key,
       tempFilePath,
@@ -264,15 +267,13 @@ export class VideosService {
     }
 
     let bunnyUploadOk = false;
-    if (!useObjectStorageOnly && hlsAsset?.key) {
+    if (!useObjectStorageOnly && hlsAsset?.key && savedFilePath) {
       const fsPromises = await import("node:fs/promises");
       const fileBuf = await fsPromises.readFile(savedFilePath);
       const upResult = await this.storage.uploadBunnyVideo(hlsAsset.key, fileBuf);
       bunnyUploadOk = upResult.success;
     }
 
-    // Inspect real MP4 metadata (duration & resolution) directly from disk (< 2 MB RAM)
-    const probed = await probeMediaFile(savedFilePath);
     if (probed.durationMs || probed.width || probed.height || useObjectStorageOnly) {
       await this.prisma.client.video.update({
         where: { id: videoId },
@@ -305,6 +306,81 @@ export class VideosService {
       publicUrl: hlsAsset?.url ?? directCdnUrl ?? `/api/v1/media/view?key=${encodeURIComponent(key)}`,
       viewUrl: `/api/v1/media/view?key=${encodeURIComponent(key)}`,
       sizeBytes,
+      ...(probed.durationMs ? { durationMs: probed.durationMs } : {}),
+      ...(probed.width ? { width: probed.width, height: probed.height } : {}),
+    };
+  }
+
+  /**
+   * Confirms a direct Browser/Client -> Cloudflare R2 Presigned PUT upload (zero VPS disk & RAM).
+   * Verifies the object exists on R2 via HeadObject and probes duration/resolution via HTTP Range.
+   */
+  async confirmDirectUpload(
+    userId: string,
+    videoId: string,
+    input?: { key?: string; sizeBytes?: number },
+  ) {
+    await this.ownedVideo(userId, videoId);
+    const existingAsset = await this.prisma.client.videoAsset.findFirst({
+      where: { videoId, type: "raw" },
+    });
+    const key = existingAsset?.key || input?.key;
+    if (!key) throw new BadRequestException("No upload key found for this video.");
+
+    const head = await this.storage.headObject(key);
+    if (!head || head.sizeBytes <= 0) {
+      throw new BadRequestException("Uploaded video object was not found in cloud storage.");
+    }
+    const sizeBytes = head.sizeBytes;
+    const directCdnUrl = this.storage.getPublicObjectUrl(key);
+
+    if (existingAsset) {
+      await this.prisma.client.videoAsset.update({
+        where: { id: existingAsset.id },
+        data: {
+          sizeBytes,
+          url: directCdnUrl ?? `/api/v1/media/view?key=${encodeURIComponent(key)}`,
+        },
+      });
+    } else {
+      await this.prisma.client.videoAsset.create({
+        data: {
+          videoId,
+          type: "raw",
+          key,
+          url: directCdnUrl ?? `/api/v1/media/view?key=${encodeURIComponent(key)}`,
+          sizeBytes,
+        },
+      });
+    }
+
+    const probed = directCdnUrl ? await probeMediaUrl(directCdnUrl, sizeBytes) : {};
+    if (probed.durationMs || probed.width || probed.height) {
+      await this.prisma.client.video.update({
+        where: { id: videoId },
+        data: {
+          ...(probed.durationMs ? { durationMs: probed.durationMs } : {}),
+          ...(probed.durationMs ? { kind: probed.durationMs >= 60_000 ? VideoKind.LONG : VideoKind.SHORT } : {}),
+          ...(probed.width ? { width: probed.width } : {}),
+          ...(probed.height ? { height: probed.height } : {}),
+        },
+      });
+      await this.prisma.client.videoAsset.updateMany({
+        where: { videoId, type: "raw" },
+        data: {
+          ...(probed.width ? { width: probed.width } : {}),
+          ...(probed.height ? { height: probed.height } : {}),
+        },
+      });
+    }
+
+    return {
+      ok: true,
+      videoId,
+      key,
+      sizeBytes,
+      publicUrl: directCdnUrl ?? `/api/v1/media/view?key=${encodeURIComponent(key)}`,
+      viewUrl: `/api/v1/media/view?key=${encodeURIComponent(key)}`,
       ...(probed.durationMs ? { durationMs: probed.durationMs } : {}),
       ...(probed.width ? { width: probed.width, height: probed.height } : {}),
     };

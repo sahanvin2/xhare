@@ -139,6 +139,15 @@ export class MediaController {
       }
     }
 
+    // Redirect unresized images/files directly to Cloudflare R2 edge CDN when enabled (zero VPS traffic)
+    if (!rawWidth && !isSubtitleFile && process.env.S3_REDIRECT_PUBLIC_MEDIA === "true") {
+      const directCdn = this.storage.getPublicObjectUrl(cleanKey);
+      if (directCdn) {
+        res.setHeader("Cache-Control", "public, max-age=86400");
+        return res.redirect(302, directCdn);
+      }
+    }
+
     // Serve local cached assets (custom thumbnails, custom soundtracks, or optimized WebP images)
     const local = await this.storage.readLocalBuffer(cleanKey);
     if (local) {

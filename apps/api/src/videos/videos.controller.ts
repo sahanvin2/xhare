@@ -113,6 +113,17 @@ export class VideosController {
     }
   }
 
+  @Post(":id/confirm-upload")
+  @Permissions(P.VIDEO_CREATE)
+  @ApiBearerAuth()
+  confirmDirectUpload(
+    @CurrentUser("id") userId: string,
+    @Param("id") videoId: string,
+    @Body() body?: { key?: string; sizeBytes?: number },
+  ) {
+    return this.videos.confirmDirectUpload(userId, videoId, body);
+  }
+
   @Post(":id/thumbnail-binary")
   @Permissions(P.VIDEO_CREATE)
   @ApiBearerAuth()
