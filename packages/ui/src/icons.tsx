@@ -163,6 +163,8 @@ export const iconMap = {
   minus: 'fi-rr-minus',
   wifi: 'fi-rr-wifi',
   muteChat: 'fi-rr-comment-slash',
+  cookie: 'fi-rr-cookie',
+  cookieAlt: 'fi-rr-cookie-alt',
   // Bunny, animal & themed Flaticon UIcons (https://www.flaticon.com/search?word=bunny&weight=regular&type=uicon)
   bunny: 'fi-rr-rabbit',
   rabbit: 'fi-rr-rabbit',

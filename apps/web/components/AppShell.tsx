@@ -8,9 +8,11 @@ import { REPORT_REASONS } from '@xhare/config';
 
 import { CommentsPanel } from './CommentsPanel';
 import { CompleteProfileModal } from './CompleteProfileModal';
+import { CookieConsentBanner } from './CookieConsentBanner';
 import { LeftSidebar } from './LeftSidebar';
 import { MobileBottomBar } from './MobileBottomBar';
 import { MusicPlayerBar } from './MusicPlayerBar';
+import { OnboardingTour } from './OnboardingTour';
 import { TelemetryTracker } from './TelemetryTracker';
 import { TopBar } from './TopBar';
 import { XhareSplash } from './XhareSplash';
@@ -259,6 +261,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <GlobalShareSheet />
       <GlobalReportDialog />
       <CompleteProfileModal />
+      <OnboardingTour />
+      <CookieConsentBanner />
     </>
   );
 }

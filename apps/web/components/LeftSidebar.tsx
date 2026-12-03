@@ -7,6 +7,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { Avatar, HashtagChip, Icon, IconButton, type IconName } from '@xhare/ui';
 
 import { Logo } from './Logo';
+import { OPEN_TOUR_EVENT } from './OnboardingTour';
 import { SideSearchDrawer } from './SideSearchDrawer';
 import { useLanguage } from '@/lib/i18n';
 import { getExploreData } from '@/lib/mock/db';
@@ -234,6 +235,15 @@ export function LeftSidebar() {
               <Icon name="analytics" size="sm" className="text-accent" />
               {t('nav.studio', 'Studio')}
             </Link>
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent(OPEN_TOUR_EVENT))}
+              title="Open interactive site guide"
+              className="flex items-center justify-center gap-1 rounded-full border border-line bg-surface-2 px-2.5 py-1.5 text-xs font-semibold text-fg transition-colors hover:bg-surface-3"
+            >
+              <Icon name="help" size="sm" className="text-primary" />
+              <span>Tour</span>
+            </button>
           </div>
           <div className="px-1">
             <div className="flex flex-wrap gap-x-2.5 gap-y-1">
