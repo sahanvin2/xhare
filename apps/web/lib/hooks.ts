@@ -58,8 +58,9 @@ export function mapApiVideo(v: any): VideoView {
     }))
     .sort((a, b) => parseInt(b.label, 10) - parseInt(a.label, 10));
 
+  const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   const bunnyGuid =
-    hlsAsset?.key ||
+    (hlsAsset?.key && uuidRe.test(hlsAsset.key) ? hlsAsset.key : null) ||
     v.hlsKey?.match(/\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\//i)?.[1] ||
     null;
 

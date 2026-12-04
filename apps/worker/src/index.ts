@@ -18,6 +18,8 @@ async function main(): Promise<void> {
     new Worker(QUEUE_NAMES.TRANSCODING, transcodeProcessor, {
       connection,
       concurrency: env.transcodeConcurrency,
+      lockDuration: 180_000,
+      stalledInterval: 60_000,
     }),
     new Worker(QUEUE_NAMES.MODERATION, moderationProcessor, {
       connection,

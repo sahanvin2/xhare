@@ -18,14 +18,10 @@ const mediaPrefix = (videoId: string, authorId?: string): string => {
   }
   return `media/videos/${videoId}`;
 };
-const masterKey = (videoId: string, authorId?: string): string =>
-  `${mediaPrefix(videoId, authorId)}/master.m3u8`;
-const thumbKey = (videoId: string, authorId?: string): string =>
-  `${mediaPrefix(videoId, authorId)}/thumb.jpg`;
 
 interface Rendition {
   name: string;
-  /** Target short-side resolution in pixels (the 240..1080 ladder). */
+  /** Target short-side resolution in pixels (the 360..1080 ladder). */
   shortSide: number;
   videoBitrate: string;
   maxrate: string;
@@ -34,16 +30,39 @@ interface Rendition {
 }
 
 /**
- * Standard HLS rendition ladder. Higher rungs are dropped when the source is
- * smaller, so content is never upscaled.
+ * Standard adaptive HLS rendition ladder. Higher rungs are dropped when the
+ * source is smaller so content is never upscaled.
  */
 const LADDER: readonly Rendition[] = [
-  { name: "240p", shortSide: 240, videoBitrate: "400k", maxrate: "440k", bufsize: "800k", audioBitrate: "96k" },
-  { name: "360p", shortSide: 360, videoBitrate: "800k", maxrate: "880k", bufsize: "1600k", audioBitrate: "128k" },
+  { name: "360p", shortSide: 360, videoBitrate: "800k", maxrate: "900k", bufsize: "1600k", audioBitrate: "96k" },
   { name: "480p", shortSide: 480, videoBitrate: "1400k", maxrate: "1540k", bufsize: "2800k", audioBitrate: "128k" },
-  { name: "720p", shortSide: 720, videoBitrate: "2800k", maxrate: "3080k", bufsize: "5600k", audioBitrate: "128k" },
-  { name: "1080p", shortSide: 1080, videoBitrate: "5000k", maxrate: "5500k", bufsize: "10000k", audioBitrate: "192k" },
+  { name: "720p", shortSide: 720, videoBitrate: "2600k", maxrate: "2900k", bufsize: "5200k", audioBitrate: "128k" },
+  { name: "1080p", shortSide: 1080, videoBitrate: "4800k", maxrate: "5300k", bufsize: "9600k", audioBitrate: "160k" },
 ];
+
+async function resolveScratchRoot(): Promise<string> {
+  const candidates = [
+    process.env.TRANSCODE_TMP_DIR,
+    "/home/ubuntu/axhare/apps/api/storage/bunny-cache/.tmp",
+    path.resolve(process.cwd(), "..", "api", "storage", "bunny-cache", ".tmp"),
+  ].filter((v): v is string => Boolean(v));
+
+  for (const dir of candidates) {
+    try {
+      const parent = path.dirname(dir);
+      await fs.access(parent);
+      await fs.mkdir(dir, { recursive: true });
+      return dir;
+    } catch {
+      // Try next candidate
+    }
+  }
+  return os.tmpdir();
+}
+
+function makeEven(value: number): number {
+  return Math.max(2, Math.round(value / 2) * 2);
+}
 
 export async function transcodeProcessor(job: Job<TranscodeJob>): Promise<void> {
   const { videoId } = job.data;
@@ -51,12 +70,17 @@ export async function transcodeProcessor(job: Job<TranscodeJob>): Promise<void> 
 
   const video = await prisma.video.findUnique({ where: { id: videoId } });
   if (!video) throw new Error(`Video ${videoId} not found`);
+  if (video.deletedAt || video.status === VideoStatus.REMOVED) {
+    logger.info({ videoId }, "transcode: skipping deleted/removed video");
+    return;
+  }
 
   const rawAsset = await prisma.videoAsset.findFirst({
     where: { videoId, type: "raw" },
   });
   const authorId = video.authorId;
   const prefix = mediaPrefix(videoId, authorId);
+  const hlsPrefix = `${prefix}/hls`;
   const sourceKey = job.data.sourceKey ?? rawAsset?.key ?? `${prefix}/source.mp4`;
 
   const ffmpegOk = await binaryAvailable(env.ffmpegPath);
@@ -66,34 +90,31 @@ export async function transcodeProcessor(job: Job<TranscodeJob>): Promise<void> 
       { videoId, ffmpegPath: env.ffmpegPath, ffprobePath: env.ffprobePath },
       "transcode: ffmpeg/ffprobe missing — preserving raw MP4 playback, custom thumbnail, and published status",
     );
-    await prisma.video.update({
-      where: { id: videoId },
-      data: {
-        status: video.status === VideoStatus.PUBLISHED || autoApprove
-          ? VideoStatus.PUBLISHED
-          : VideoStatus.PENDING_REVIEW,
-        publishedAt: video.publishedAt ?? (video.status === VideoStatus.PUBLISHED || autoApprove ? new Date() : null),
-      },
-    });
+    if (video.status === VideoStatus.PROCESSING) {
+      await prisma.video.update({
+        where: { id: videoId },
+        data: {
+          status: autoApprove ? VideoStatus.PUBLISHED : VideoStatus.PENDING_REVIEW,
+          publishedAt: video.publishedAt ?? (autoApprove ? new Date() : null),
+        },
+      });
+    }
     await enqueueModeration(videoId);
     await job.updateProgress(100);
     return;
   }
 
-  await prisma.video.update({
-    where: { id: videoId },
-    data: { status: VideoStatus.PROCESSING },
-  });
+  // Keep already-PUBLISHED videos live on raw MP4 while multi-quality HLS encodes in the background!
   await job.updateProgress(5);
-  logger.info({ videoId, sourceKey, prefix }, "transcode: started");
+  logger.info({ videoId, sourceKey, hlsPrefix, status: video.status }, "transcode: started");
 
-  const workDir = await fs.mkdtemp(path.join(os.tmpdir(), "xhare-transcode-"));
+  const scratchRoot = await resolveScratchRoot();
+  const workDir = await fs.mkdtemp(path.join(scratchRoot, "xhare-transcode-"));
   const inputPath = path.join(workDir, "source.bin");
-  const outDir = path.join(workDir, "media", "videos", videoId);
-  const segmentsDir = path.join(outDir, "segments");
+  const outDir = path.join(workDir, "hls");
 
   try {
-    await fs.mkdir(segmentsDir, { recursive: true });
+    await fs.mkdir(outDir, { recursive: true });
     await job.updateProgress(10);
     await getStorage().downloadFile(sourceKey, inputPath);
 
@@ -115,38 +136,47 @@ export async function transcodeProcessor(job: Job<TranscodeJob>): Promise<void> 
     for (let i = 0; i < renditions.length; i += 1) {
       const rendition = renditions[i];
       const width = isPortrait
-        ? rendition.shortSide
-        : Math.round((rendition.shortSide * probe.width) / probe.height);
+        ? makeEven(rendition.shortSide)
+        : makeEven((rendition.shortSide * probe.width) / probe.height);
       const height = isPortrait
-        ? Math.round((rendition.shortSide * probe.height) / probe.width)
-        : rendition.shortSide;
+        ? makeEven((rendition.shortSide * probe.height) / probe.width)
+        : makeEven(rendition.shortSide);
       const scaleFilter = isPortrait
         ? `scale=${rendition.shortSide}:-2`
         : `scale=-2:${rendition.shortSide}`;
       const playlistPath = path.join(outDir, `${rendition.name}.m3u8`);
-      const segmentPattern = path.join(segmentsDir, `${rendition.name}_%05d.ts`);
+      // Segments live alongside <name>.m3u8 in the same folder so relative segment
+      // URIs resolve cleanly via Cloudflare R2 (https://cdn.xhare.cc/.../hls/).
+      const segmentPattern = path.join(outDir, `${rendition.name}_%05d.ts`);
+
+      const audioArgs = probe.hasAudio
+        ? [
+            "-map", "0:v:0",
+            "-map", "0:a:0",
+            "-c:a", "aac",
+            "-b:a", rendition.audioBitrate,
+            "-ac", "2",
+            "-ar", "48000",
+          ]
+        : ["-map", "0:v:0", "-an"];
 
       await runFfmpeg([
         "-y",
         "-i", inputPath,
+        ...audioArgs,
         "-vf", scaleFilter,
         "-c:v", "libx264",
-        "-preset", "veryfast",
+        "-preset", "superfast",
         "-profile:v", "main",
-        // Aligned, closed GOPs let ABR change renditions at segment boundaries.
+        "-pix_fmt", "yuv420p",
+        "-threads", "2",
+        // Aligned, closed GOPs let ABR switch qualities cleanly at 4s segment boundaries.
         "-flags", "+cgop",
         "-sc_threshold", "0",
         "-force_key_frames", "expr:gte(t,n_forced*4)",
         "-b:v", rendition.videoBitrate,
         "-maxrate", rendition.maxrate,
         "-bufsize", rendition.bufsize,
-        "-c:a", "aac",
-        "-b:a", rendition.audioBitrate,
-        "-ac", "2",
-        // EBU R128 loudness normalization. Single-pass here for throughput; a
-        // two-pass loudnorm (first pass measuring, second pass applying) gives
-        // tighter LUFS conformance for premium content.
-        "-af", "loudnorm=I=-14:TP=-1.5:LRA=11",
         "-f", "hls",
         "-hls_time", "4",
         "-hls_playlist_type", "vod",
@@ -154,65 +184,98 @@ export async function transcodeProcessor(job: Job<TranscodeJob>): Promise<void> 
         playlistPath,
       ]);
 
-      if (rendition.name === "480p" || rendition.name === "720p") {
-        await runFfmpeg([
-          "-y", "-i", playlistPath, "-map", "0:v:0", "-map", "0:a:0?",
-          "-c", "copy", "-bsf:a", "aac_adtstoasc", "-movflags", "+faststart", path.join(outDir, `${rendition.name}.mp4`),
-        ]);
-      }
-
       variantEntries.push({
         name: rendition.name,
         path: `${rendition.name}.m3u8`,
-        bandwidth: parseBitrate(rendition.videoBitrate) + parseBitrate(rendition.audioBitrate),
+        bandwidth:
+          parseBitrate(rendition.videoBitrate) +
+          (probe.hasAudio ? parseBitrate(rendition.audioBitrate) : 0),
         width,
         height,
       });
 
-      await job.updateProgress(20 + Math.round(((i + 1) / renditions.length) * 50));
+      await job.updateProgress(20 + Math.round(((i + 1) / renditions.length) * 55));
     }
 
     await writeMasterPlaylist(outDir, variantEntries);
 
-    // Thumbnail: a single frame one second in, scaled to a 1080-wide still.
-    await runFfmpeg([
-      "-y",
-      "-i", inputPath,
-      "-ss", "00:00:01",
-      "-frames:v", "1",
-      "-vf", "scale=1080:-2",
-      path.join(outDir, "thumb.jpg"),
-    ]);
+    // Only extract a thumbnail frame if the creator did not upload a custom cover.
+    let generatedThumbKey: string | null = null;
+    if (!video.thumbKey) {
+      const thumbSecond = probe.durationMs > 2000 ? "00:00:01" : "00:00:00";
+      await runFfmpeg([
+        "-y",
+        "-ss", thumbSecond,
+        "-i", inputPath,
+        "-frames:v", "1",
+        "-vf", "scale=1080:-2",
+        path.join(outDir, "thumb.jpg"),
+      ]);
+      generatedThumbKey = `${hlsPrefix}/thumb.jpg`;
+    }
     await job.updateProgress(80);
 
-    const uploaded = await getStorage().uploadDirectory(outDir, prefix);
-    logger.info({ videoId, uploadedCount: uploaded.length, prefix }, "transcode: uploaded HLS + thumbnail");
+    const uploaded = await getStorage().uploadDirectory(outDir, hlsPrefix);
+    logger.info(
+      { videoId, uploadedCount: uploaded.length, hlsPrefix, renditions: variantEntries.map((v) => v.name) },
+      "transcode: uploaded multi-quality HLS to R2",
+    );
 
-    // Persist real variants so playback/download menus never invent unavailable resolutions.
+    const masterRelKey = `${hlsPrefix}/master.m3u8`;
+    const masterUrl = getStorage().publicUrl(masterRelKey);
+
+    // Persist master HLS + every real rendition variant so both Web (hls.js) and
+    // Mobile (ExoPlayer / XhareVideo.fromJson) immediately display quality options.
     await prisma.$transaction(async (tx) => {
-      await tx.videoAsset.deleteMany({ where: {
-        videoId, OR: [{ type: { startsWith: "hls_" } }, { type: { startsWith: "mp4_" } }],
-      } });
-      await tx.videoAsset.createMany({ data: variantEntries.flatMap((entry) => {
-        const hls = { videoId, type: `hls_${entry.name}`, key: `${prefix}/${entry.path}`,
-          url: getStorage().publicUrl(`${prefix}/${entry.path}`), width: entry.width, height: entry.height };
-        return entry.name === "480p" || entry.name === "720p"
-          ? [hls, { ...hls, type: `mp4_${entry.name}`, key: `${prefix}/${entry.name}.mp4`,
-              url: getStorage().publicUrl(`${prefix}/${entry.name}.mp4`) }]
-          : [hls];
-      }) });
+      await tx.videoAsset.deleteMany({
+        where: {
+          videoId,
+          OR: [
+            { type: "hls" },
+            { type: { startsWith: "hls_" } },
+            { type: { startsWith: "mp4_" } },
+          ],
+        },
+      });
+      await tx.videoAsset.createMany({
+        data: [
+          {
+            videoId,
+            type: "hls",
+            key: masterRelKey,
+            url: masterUrl,
+            width: probe.width,
+            height: probe.height,
+          },
+          ...variantEntries.map((entry) => ({
+            videoId,
+            type: `hls_${entry.name}`,
+            key: `${hlsPrefix}/${entry.path}`,
+            url: getStorage().publicUrl(`${hlsPrefix}/${entry.path}`),
+            width: entry.width,
+            height: entry.height,
+          })),
+        ],
+      });
     });
+
+    const nextStatusPatch =
+      video.status === VideoStatus.PROCESSING
+        ? {
+            status: autoApprove ? VideoStatus.PUBLISHED : VideoStatus.PENDING_REVIEW,
+            publishedAt: video.publishedAt ?? (autoApprove ? new Date() : null),
+          }
+        : {};
 
     await prisma.video.update({
       where: { id: videoId },
       data: {
-        hlsKey: masterKey(videoId, authorId),
-        ...(video.thumbKey ? {} : { thumbKey: thumbKey(videoId, authorId) }),
+        hlsKey: masterUrl,
+        ...(generatedThumbKey ? { thumbKey: getStorage().publicUrl(generatedThumbKey) } : {}),
         width: probe.width,
         height: probe.height,
-        durationMs: probe.durationMs,
-        status: autoApprove ? VideoStatus.PUBLISHED : VideoStatus.PENDING_REVIEW,
-        publishedAt: autoApprove ? new Date() : null,
+        ...(probe.durationMs > 0 ? { durationMs: probe.durationMs } : {}),
+        ...nextStatusPatch,
       },
     });
 
@@ -220,7 +283,14 @@ export async function transcodeProcessor(job: Job<TranscodeJob>): Promise<void> 
     await enqueueFingerprint(videoId);
     await job.updateProgress(100);
     logger.info(
-      { videoId, width: probe.width, height: probe.height, durationMs: probe.durationMs },
+      {
+        videoId,
+        width: probe.width,
+        height: probe.height,
+        durationMs: probe.durationMs,
+        renditions: variantEntries.map((v) => v.name),
+        masterUrl,
+      },
       "transcode: complete",
     );
   } finally {

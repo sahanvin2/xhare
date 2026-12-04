@@ -1,4 +1,4 @@
-import { createWriteStream } from "node:fs";
+import { createReadStream, createWriteStream } from "node:fs";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
@@ -14,8 +14,8 @@ import { env } from "../env";
 
 /**
  * Object-storage abstraction used by the transcoding, fingerprint, and cleanup
- * processors. Implementations persist media under the S3-compatible MinIO
- * bucket configured via `MINIO_*` environment variables.
+ * processors. Implementations persist media under Cloudflare R2 / S3-compatible
+ * storage configured via `S3_*` environment variables.
  */
 export interface StorageProvider {
   downloadFile(key: string, localPath: string): Promise<void>;
@@ -27,61 +27,94 @@ export interface StorageProvider {
 }
 
 /**
- * S3/MinIO-backed storage provider. `forcePathStyle: true` is required by
- * MinIO; the same client works against AWS S3 by pointing the endpoint at the
- * regional service URL and disabling path style.
+ * Cloudflare R2 / S3-compatible storage provider.
  */
 export class S3StorageProvider implements StorageProvider {
   private readonly client: S3Client;
   private readonly bucket: string;
 
   constructor() {
-    const endpoint =
+    this.bucket = env.s3Bucket;
+    const rawEndpoint = (
       env.s3Endpoint ||
-      `${env.minioUseSsl ? "https" : "http"}://${env.minioEndpoint}:${env.minioPort}`;
+      `${env.minioUseSsl ? "https" : "http"}://${env.minioEndpoint}:${env.minioPort}`
+    )
+      .trim()
+      .replace(/\/+$/, "");
+    // Strip trailing "/<bucket>" if configured with R2's bucket-scoped endpoint URL
+    const endpoint =
+      this.bucket && rawEndpoint.endsWith(`/${this.bucket}`)
+        ? rawEndpoint.slice(0, -(this.bucket.length + 1))
+        : rawEndpoint;
     this.client = new S3Client({
       endpoint,
-      region: env.s3Region || "us-east-005",
+      region: env.s3Region || "auto",
       forcePathStyle: true,
       credentials: {
         accessKeyId: env.s3AccessKeyId,
         secretAccessKey: env.s3SecretAccessKey,
       },
     });
-    this.bucket = env.s3Bucket;
+  }
+
+  private normalizeKey(key: string): string {
+    const trimmed = key.trim();
+    const pubBase = env.s3PublicUrl.trim().replace(/\/+$/, "");
+    if (pubBase && trimmed.startsWith(`${pubBase}/`)) {
+      return trimmed.slice(pubBase.length + 1).replace(/^\/+/, "");
+    }
+    return trimmed.replace(/^\/+/, "");
   }
 
   async downloadFile(key: string, localPath: string): Promise<void> {
+    const cleanKey = this.normalizeKey(key);
     await fs.mkdir(path.dirname(localPath), { recursive: true });
     const response = await this.client.send(
-      new GetObjectCommand({ Bucket: this.bucket, Key: key }),
+      new GetObjectCommand({ Bucket: this.bucket, Key: cleanKey }),
     );
     const body = response.Body as unknown as NodeJS.ReadableStream | undefined;
-    if (!body) throw new Error(`Object ${key} has no body`);
+    if (!body) throw new Error(`Object ${cleanKey} has no body`);
     await pipeline(body, createWriteStream(localPath));
   }
 
   async uploadFile(key: string, localPath: string, contentType: string): Promise<void> {
-    const body = await fs.readFile(localPath);
+    const cleanKey = this.normalizeKey(key);
+    const stat = await fs.stat(localPath);
+    const cacheControl = cacheControlFor(localPath);
     await this.client.send(
       new PutObjectCommand({
         Bucket: this.bucket,
-        Key: key,
-        Body: body,
+        Key: cleanKey,
+        Body: createReadStream(localPath),
+        ContentLength: stat.size,
         ContentType: contentType,
+        CacheControl: cacheControl,
       }),
     );
   }
 
   async uploadDirectory(localDir: string, keyPrefix: string): Promise<string[]> {
     const files = await walk(localDir);
+    const cleanPrefix = keyPrefix.replace(/^\/+|\/+$/g, "");
     const keys: string[] = [];
-    for (const file of files) {
-      const relative = path.relative(localDir, file).split(path.sep).join("/");
-      const key = `${keyPrefix.replace(/\/+$/, "")}/${relative}`;
-      await this.uploadFile(key, file, contentTypeFor(relative));
-      keys.push(key);
-    }
+    const concurrency = 6;
+    let cursor = 0;
+
+    const worker = async (): Promise<void> => {
+      while (cursor < files.length) {
+        const idx = cursor;
+        cursor += 1;
+        const file = files[idx];
+        const relative = path.relative(localDir, file).split(path.sep).join("/");
+        const key = `${cleanPrefix}/${relative}`;
+        await this.uploadFile(key, file, contentTypeFor(relative));
+        keys.push(key);
+      }
+    };
+
+    await Promise.all(
+      Array.from({ length: Math.min(concurrency, Math.max(1, files.length)) }, () => worker()),
+    );
     return keys;
   }
 
@@ -144,14 +177,26 @@ function contentTypeFor(fileName: string): string {
       return "application/vnd.apple.mpegurl";
     case ".ts":
       return "video/mp2t";
+    case ".mp4":
+      return "video/mp4";
     case ".jpg":
     case ".jpeg":
       return "image/jpeg";
     case ".png":
       return "image/png";
+    case ".webp":
+      return "image/webp";
     default:
       return "application/octet-stream";
   }
+}
+
+function cacheControlFor(fileName: string): string {
+  const extension = path.extname(fileName).toLowerCase();
+  if (extension === ".m3u8") {
+    return "public, max-age=3600";
+  }
+  return "public, max-age=31536000, immutable";
 }
 
 let shared: StorageProvider | undefined;

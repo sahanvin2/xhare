@@ -718,12 +718,13 @@ export class VideosService {
 
   @Cron("*/5 * * * * *")
   async pollPendingBunnyEncodings(): Promise<void> {
-    // Poll up to 25 concurrent uploads/encodings in parallel so multiple simultaneous
-    // creators never block each other while waiting for transcoding completion.
+    // Only poll legacy Bunny Stream GUID-based HLS jobs (UUID keys without "/").
+    // Cloudflare R2 HLS assets use "<prefix>/hls/master.m3u8" and are transcoded
+    // directly by axhare-worker without remote Bunny polling.
     const pending = await this.prisma.client.video.findMany({
       where: {
         deletedAt: null,
-        assets: { some: { type: "hls" } },
+        assets: { some: { type: "hls", NOT: { key: { contains: "/" } } } },
         OR: [
           { status: VideoStatus.PROCESSING },
           { assets: { some: { type: "raw" } } },
@@ -780,8 +781,9 @@ export class VideosService {
     if (!video || video.deletedAt) throw new NotFoundException("Video not found.");
 
     const hlsAsset = video.assets.find((a) => a.type === "hls");
+    const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     const guidMatch =
-      hlsAsset?.key ||
+      (hlsAsset?.key && uuidRe.test(hlsAsset.key) ? hlsAsset.key : null) ||
       video.hlsKey?.match(/\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\//i)?.[1];
 
     if (!guidMatch) {
@@ -795,13 +797,16 @@ export class VideosService {
           },
         });
       }
+      const existingRes = video.assets
+        .filter((a) => a.type.startsWith("hls_"))
+        .map((a) => a.type.replace(/^hls_/, ""));
       return {
         videoId,
         bunnyGuid: null,
         status: 4,
         encodeProgress: 100,
         isReady: true,
-        availableResolutions: [],
+        availableResolutions: existingRes,
       };
     }
 

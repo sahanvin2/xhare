@@ -73,16 +73,33 @@ export async function probeMedia(inputPath: string): Promise<ProbeResult> {
 
   const parsed = JSON.parse(stdout) as {
     format?: { duration?: string };
-    streams?: Array<{ codec_type?: string; codec_name?: string; width?: number; height?: number }>;
+    streams?: Array<{
+      codec_type?: string;
+      codec_name?: string;
+      width?: number;
+      height?: number;
+      tags?: { rotate?: string };
+      side_data_list?: Array<{ rotation?: number }>;
+    }>;
   };
 
   const videoStream = parsed.streams?.find((stream) => stream.codec_type === "video");
   const audioStream = parsed.streams?.find((stream) => stream.codec_type === "audio");
   const durationMs = Math.round(Number(parsed.format?.duration ?? 0) * 1000);
 
+  let width = videoStream?.width ?? 1080;
+  let height = videoStream?.height ?? 1920;
+  const rawRotation =
+    videoStream?.side_data_list?.find((item) => typeof item.rotation === "number")?.rotation ??
+    (videoStream?.tags?.rotate ? Number(videoStream.tags.rotate) : 0);
+  const absRot = Math.abs(Math.round(rawRotation)) % 360;
+  if (absRot === 90 || absRot === 270) {
+    [width, height] = [height, width];
+  }
+
   return {
-    width: videoStream?.width ?? 1080,
-    height: videoStream?.height ?? 1920,
+    width,
+    height,
     durationMs,
     hasAudio: Boolean(audioStream),
     codecName: videoStream?.codec_name ?? "unknown",
