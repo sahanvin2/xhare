@@ -182,7 +182,10 @@ export const env = {
   get aiDubbingTtsRefText() {
     return readString(
       "AI_DUBBING_TTS_REF_TEXT",
-      readString("TTS_REF_TEXT", "අදටත් මේ පුරාණ නගරය ඉතා ශක්තිමත්ව පවතිනවා."),
+      readString(
+        "TTS_REF_TEXT",
+        "අදටත් මේ පුරාණ නගරය ඉතා ශක්තිමත්ව පවතිනවා. දැන් ඒක කපලා ඇතුලේ තියෙන ඇට සහ මදය අයින් කරලා, පොත්තත් එක්කම සමාන ප්‍රමාණයේ කෑලිවලට කපාගන්න.",
+      ),
     ).trim();
   },
   get aiDubbingFishSpeed() {
