@@ -290,19 +290,23 @@ async function translateToSinhala(
     "Transliterate foreign proper nouns cleanly into Sinhala (e.g. China -> චීනය, Rome -> රෝමය). " +
     "NEVER output Cyrillic, Hindi/Devanagari, Chinese, or untranslated English sentences!\n" +
     "5. Use accurate Sri Lankan terms (vegetable/fruit skin=පොත්ත not හම, fuzz=බූව not හිසකෙස්, winter melon=අළු පුහුල්).\n" +
-    "6. Match the speaking duration (`sec` field): keep each Sinhala line concise enough to be spoken comfortably " +
-    "inside its allotted seconds without rushing.\n" +
+    "6. Match the speaking duration (`sec` and `max_si_words` fields): write punchy, tight voice-over Sinhala " +
+    "within `max_si_words` words so every line fits comfortably inside `sec` seconds without rushing or clipping.\n" +
     "7. Keep the exact same `id` count and order as input. Also provide a short natural Sinhala title in `title_si`.\n" +
     "Return STRICT JSON ONLY:\n" +
     '{"is_english_speech": true, "genre": "history_documentary", "title_si": "...", "segments": [{"id": 0, "si": "..."}]}';
 
   const userPayload = {
     title,
-    segments: segments.map((s) => ({
-      id: s.id,
-      sec: Number(Math.max(0.5, s.end - s.start).toFixed(1)),
-      en: s.en,
-    })),
+    segments: segments.map((s) => {
+      const sec = Math.max(0.5, s.end - s.start);
+      return {
+        id: s.id,
+        sec: Number(sec.toFixed(1)),
+        max_si_words: Math.max(3, Math.round(Math.max(1.0, sec) * 2.0)),
+        en: s.en,
+      };
+    }),
   };
 
   const tiers = preferredTier ? [preferredTier, ""] : [""];
@@ -540,21 +544,8 @@ async function buildSyncedSinhalaAudio(
     const rawDur = await probeDurationSec(mp3);
     if (rawDur <= 0.05) continue;
 
-    const startS = seg.start;
-    const slot =
-      i + 1 < segments.length
-        ? Math.max(0.8, segments[i + 1].start - startS - 0.08)
-        : Math.max(0.8, videoDurationSec - startS);
-
-    let tempo = 1.0;
-    if (rawDur > slot) {
-      tempo = Math.min(1.25, rawDur / slot);
-      if (tempo > 1.02) tempoAdjusted += 1;
-    }
-
-    const wav = path.join(syncDir, `p_${String(i).padStart(4, "0")}.wav`);
-    const af = tempo > 1.02 ? `aresample=48000,atempo=${tempo.toFixed(4)}` : "aresample=48000";
-    const trimArgs = rawDur / tempo > slot + 0.15 ? ["-t", slot.toFixed(3)] : [];
+    // Trim leading/trailing dead silence so lines start tight & waste zero time.
+    const trimmedWav = path.join(syncDir, `t_${String(i).padStart(4, "0")}.wav`);
     await runFfmpeg([
       "-y",
       "-v",
@@ -566,7 +557,48 @@ async function buildSyncedSinhalaAudio(
       "-ar",
       "48000",
       "-af",
-      af,
+      "silenceremove=start_periods=1:start_silence=0.03:start_threshold=-40dB,areverse,silenceremove=start_periods=1:start_silence=0.03:start_threshold=-40dB,areverse",
+      "-c:a",
+      "pcm_s16le",
+      trimmedWav,
+    ]);
+    const trimDur = await probeDurationSec(trimmedWav);
+    const srcClip = trimDur > 0.15 ? trimmedWav : mp3;
+    const effDur = trimDur > 0.15 ? trimDur : rawDur;
+
+    const startS = seg.start;
+    const slot =
+      i + 1 < segments.length
+        ? Math.max(0.8, segments[i + 1].start - startS - 0.05)
+        : Math.max(0.8, videoDurationSec - startS);
+
+    let tempo = 1.0;
+    if (effDur > slot) {
+      tempo = Math.min(1.42, effDur / slot);
+      if (tempo > 1.02) tempoAdjusted += 1;
+    }
+
+    const wav = path.join(syncDir, `p_${String(i).padStart(4, "0")}.wav`);
+    const clipFilters = ["aresample=48000"];
+    if (tempo > 1.02) clipFilters.push(`atempo=${tempo.toFixed(4)}`);
+    const trimArgs: string[] = [];
+    if (effDur / tempo > slot + 0.08) {
+      trimArgs.push("-t", slot.toFixed(3));
+      const fadeStart = Math.max(0, slot - 0.04);
+      clipFilters.push(`afade=t=out:st=${fadeStart.toFixed(3)}:d=0.04`);
+    }
+    await runFfmpeg([
+      "-y",
+      "-v",
+      "error",
+      "-i",
+      srcClip,
+      "-ac",
+      "1",
+      "-ar",
+      "48000",
+      "-af",
+      clipFilters.join(","),
       ...trimArgs,
       "-c:a",
       "pcm_s16le",
