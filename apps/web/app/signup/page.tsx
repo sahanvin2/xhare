@@ -26,6 +26,36 @@ type FieldErrors = Partial<
 
 const CURRENT_YEAR = new Date().getUTCFullYear();
 const BIRTH_YEARS = Array.from({ length: 86 }, (_, idx) => CURRENT_YEAR - 10 - idx); // e.g., 2016 down to 1931
+const MONTHS = [
+  { value: 1, label: 'Jan' },
+  { value: 2, label: 'Feb' },
+  { value: 3, label: 'Mar' },
+  { value: 4, label: 'Apr' },
+  { value: 5, label: 'May' },
+  { value: 6, label: 'Jun' },
+  { value: 7, label: 'Jul' },
+  { value: 8, label: 'Aug' },
+  { value: 9, label: 'Sep' },
+  { value: 10, label: 'Oct' },
+  { value: 11, label: 'Nov' },
+  { value: 12, label: 'Dec' },
+];
+
+function daysInMonth(year: number, month: number): number {
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+function calculateExactAge(year: number, month: number, day: number): number {
+  const now = new Date();
+  let years = now.getUTCFullYear() - year;
+  const currentMonth = now.getUTCMonth() + 1;
+  const currentDay = now.getUTCDate();
+  if (currentMonth < month || (currentMonth === month && currentDay < day)) {
+    years -= 1;
+  }
+  return years;
+}
+
 const DECADE_JUMPS = [
   { label: '2000s', year: 2004 },
   { label: '1990s', year: 1996 },
@@ -76,6 +106,8 @@ export default function SignupPage() {
   const [password, setPassword] = useState('');
   const [username, setUsername] = useState('');
   const [birthYear, setBirthYear] = useState<number>(2001);
+  const [birthMonth, setBirthMonth] = useState<number>(1);
+  const [birthDay, setBirthDay] = useState<number>(1);
   const [gender, setGender] = useState<GenderValue | ''>('');
   const [agreeTerms, setAgreeTerms] = useState(false);
   const [errors, setErrors] = useState<FieldErrors>({});
@@ -92,8 +124,17 @@ export default function SignupPage() {
     }
   }, [step, birthYear]);
 
-  const dob = useMemo(() => `${birthYear}-06-15`, [birthYear]);
-  const age = useMemo(() => CURRENT_YEAR - birthYear, [birthYear]);
+  const maxDayForMonth = useMemo(() => daysInMonth(birthYear, birthMonth), [birthYear, birthMonth]);
+  const safeBirthDay = Math.min(birthDay, maxDayForMonth);
+  const dob = useMemo(
+    () =>
+      `${birthYear}-${String(birthMonth).padStart(2, '0')}-${String(safeBirthDay).padStart(2, '0')}`,
+    [birthYear, birthMonth, safeBirthDay],
+  );
+  const age = useMemo(
+    () => calculateExactAge(birthYear, birthMonth, safeBirthDay),
+    [birthYear, birthMonth, safeBirthDay],
+  );
   const under13 = age < 13;
   const isTeen = age >= 13 && age < 18;
   const ageBracket =
@@ -350,20 +391,20 @@ export default function SignupPage() {
               />
             </FormField>
             <FormField
-              label="Birth Year"
+              label="Date of Birth"
               htmlFor="signup-birth-year"
               required
               error={errors.dob}
-              helper="Scroll or tap your birth year — helps match content niches & safety defaults."
+              helper="Pick your exact birth date — keeps safety defaults accurate and verifies 13+ eligibility."
             >
               <div className="space-y-2.5 rounded-2xl border border-line bg-surface-2/60 p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <span className="rounded-xl bg-primary/15 px-2.5 py-1 text-sm font-extrabold tabular-nums text-primary">
-                      {birthYear}
+                      {MONTHS[birthMonth - 1]?.label} {safeBirthDay}, {birthYear}
                     </span>
                     <span className="text-xs font-semibold text-fg">
-                      Age {age} <span className="text-muted">({ageBracket})</span>
+                      Age {age} <span className="text-muted">({under13 ? 'Under 13' : ageBracket})</span>
                     </span>
                   </div>
                   <div className="flex items-center gap-1">
@@ -380,6 +421,34 @@ export default function SignupPage() {
                   </div>
                 </div>
 
+                {/* Exact Month & Day selectors */}
+                <div className="grid grid-cols-2 gap-2">
+                  <select
+                    aria-label="Birth month"
+                    value={birthMonth}
+                    onChange={(e) => setBirthMonth(Number(e.target.value))}
+                    className={`${controlClass} !py-1.5 text-xs font-semibold`}
+                  >
+                    {MONTHS.map((m) => (
+                      <option key={m.value} value={m.value}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label="Birth day"
+                    value={safeBirthDay}
+                    onChange={(e) => setBirthDay(Number(e.target.value))}
+                    className={`${controlClass} !py-1.5 text-xs font-semibold tabular-nums`}
+                  >
+                    {Array.from({ length: maxDayForMonth }, (_, idx) => idx + 1).map((day) => (
+                      <option key={day} value={day}>
+                        Day {day}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
                 {/* Smooth Scrollable Birth Year Picker Wheel */}
                 <div
                   ref={yearListRef}
@@ -390,7 +459,7 @@ export default function SignupPage() {
                 >
                   {BIRTH_YEARS.map((yr) => {
                     const selected = yr === birthYear;
-                    const yrUnder13 = CURRENT_YEAR - yr < 13;
+                    const yrUnder13 = calculateExactAge(yr, birthMonth, Math.min(safeBirthDay, daysInMonth(yr, birthMonth))) < 13;
                     return (
                       <button
                         key={yr}
@@ -519,7 +588,7 @@ export default function SignupPage() {
             </Button>
           )}
           {step < STEPS.length - 1 ? (
-            <Button type="button" fullWidth onClick={next} disabled={under13}>
+            <Button type="button" fullWidth onClick={next} disabled={step === 1 && under13}>
               Continue
             </Button>
           ) : (

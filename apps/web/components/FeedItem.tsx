@@ -176,6 +176,7 @@ export function FeedItem({ video, isActive = true, className }: FeedItemProps) {
   const bgAudioRef = useRef<HTMLAudioElement | null>(null);
   const recordedImpressionRef = useRef<string | null>(null);
   const recordedViewRef = useRef<string | null>(null);
+  const playbackStartedRef = useRef<boolean>(false);
 
   // Only render a separate <audio> overlay when the video uses a non-original external soundtrack
   // (never duplicate the video's own original audio track or HLS stream!)
@@ -223,6 +224,7 @@ export function FeedItem({ video, isActive = true, className }: FeedItemProps) {
 
   useEffect(() => {
     if (!isActive) return;
+    playbackStartedRef.current = false;
     const apiBase = getApiBase();
     const sid = typeof window !== 'undefined' ? sessionStorage.getItem('xhare-visitor-sid') || undefined : undefined;
     const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
@@ -324,6 +326,9 @@ export function FeedItem({ video, isActive = true, className }: FeedItemProps) {
                 surface,
                 durationMs: watchedMs,
                 progress,
+                ...(eventType === 'VIDEO_SKIPPED'
+                  ? { metadata: { playbackStarted: playbackStartedRef.current } }
+                  : {}),
               },
             ],
           }),
@@ -336,6 +341,7 @@ export function FeedItem({ video, isActive = true, className }: FeedItemProps) {
     <div
       className={cn('relative mx-auto flex h-full w-full items-center justify-center px-2', className)}
       onPlayCapture={() => {
+        playbackStartedRef.current = true;
         if (bgAudioRef.current && externalAudioUrl && isActive) {
           bgAudioRef.current.muted = isMuted;
           void bgAudioRef.current.play().catch(() => {});

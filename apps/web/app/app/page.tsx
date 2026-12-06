@@ -112,7 +112,7 @@ export default function MobileAppDownloadPage() {
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <Icon name="wifi" size={14} className="text-accent" />
-                  Connected live to a.xhare.cc
+                  Connected live to xhare.cc
                 </span>
               </div>
             </div>
@@ -129,7 +129,7 @@ export default function MobileAppDownloadPage() {
                   <p className="text-[11px] font-medium text-muted">Flutter Native Client</p>
                 </div>
                 <div className="rounded-xl bg-surface-2 px-3 py-2 text-[11px] font-semibold text-fg/90">
-                  v1.0.9 · Direct APK
+                  v1.0.10 · Direct APK
                 </div>
                 <a
                   href="/mobile/"

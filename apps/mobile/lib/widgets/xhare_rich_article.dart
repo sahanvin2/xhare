@@ -192,9 +192,17 @@ class XhareRichArticleView extends StatelessWidget {
                 .hasMatch(url);
         if (isExternalEmbed) {
           return InkWell(
-            onTap: () {
-              final uri = Uri.tryParse(url);
-              if (uri != null) launchUrl(uri, mode: LaunchMode.externalApplication);
+            onTap: () async {
+              final clean = AppConfig.normalizeXhareUrl(url);
+              final uri = Uri.tryParse(clean);
+              if (uri != null) {
+                try {
+                  final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+                  if (!ok) {
+                    await launchUrl(uri, mode: LaunchMode.inAppBrowserView);
+                  }
+                } catch (_) {}
+              }
             },
             borderRadius: BorderRadius.circular(14),
             child: Container(
@@ -401,18 +409,25 @@ class XhareRichArticleView extends StatelessWidget {
             ),
             recognizer: TapGestureRecognizer()
               ..onTap = () {
+                final cleanUrl = AppConfig.normalizeXhareUrl(url);
                 if (postId != null && postId!.isNotEmpty) {
                   XhareRepository.instance.recordLinkClick(
                     targetType: 'POST',
                     targetId: postId!,
                     creatorId: creatorId ?? '',
-                    url: url,
+                    url: cleanUrl,
                     label: label,
                     surface: surface,
                   );
                 }
-                final uri = Uri.tryParse(url);
-                if (uri != null) launchUrl(uri, mode: LaunchMode.externalApplication);
+                final uri = Uri.tryParse(AppConfig.resolveMediaUrl(cleanUrl, fallback: cleanUrl));
+                if (uri != null) {
+                  launchUrl(uri, mode: LaunchMode.externalApplication).then((ok) {
+                    if (!ok) {
+                      launchUrl(uri, mode: LaunchMode.inAppBrowserView);
+                    }
+                  }).catchError((_) {});
+                }
               },
           ),
         );
@@ -482,18 +497,25 @@ class XhareRichArticleView extends StatelessWidget {
             ),
             recognizer: TapGestureRecognizer()
               ..onTap = () {
+                final cleanTok = AppConfig.normalizeXhareUrl(tok);
                 if (postId != null && postId!.isNotEmpty) {
                   XhareRepository.instance.recordLinkClick(
                     targetType: 'POST',
                     targetId: postId!,
                     creatorId: creatorId ?? '',
-                    url: tok,
-                    label: tok,
+                    url: cleanTok,
+                    label: cleanTok,
                     surface: surface,
                   );
                 }
-                final uri = Uri.tryParse(tok);
-                if (uri != null) launchUrl(uri, mode: LaunchMode.externalApplication);
+                final uri = Uri.tryParse(AppConfig.resolveMediaUrl(cleanTok, fallback: cleanTok));
+                if (uri != null) {
+                  launchUrl(uri, mode: LaunchMode.externalApplication).then((ok) {
+                    if (!ok) {
+                      launchUrl(uri, mode: LaunchMode.inAppBrowserView);
+                    }
+                  }).catchError((_) {});
+                }
               },
           ),
         );

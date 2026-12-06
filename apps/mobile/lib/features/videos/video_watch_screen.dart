@@ -283,6 +283,11 @@ class _VideoWatchScreenState extends State<VideoWatchScreen> {
                   looping: !_autoplayNext,
                   fit: BoxFit.contain,
                   watchMode: true,
+                  onDoubleTapLike: () {
+                    if (!_video.liked) {
+                      _toggleLike();
+                    }
+                  },
                   handle: _playerHandle,
                 ),
               ),

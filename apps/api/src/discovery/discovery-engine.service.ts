@@ -80,6 +80,7 @@ export function scoreDiscoveryCandidate(params: {
     impressionCount: number;
     sources: Set<CandidateSource>;
     contentType: string;
+    hasSinhalaAi?: boolean;
   };
   profile: UserDiscoveryProfile;
   followedCreatorIds: Set<string>;
@@ -87,6 +88,7 @@ export function scoreDiscoveryCandidate(params: {
   exposureCount: number;
   alreadyConsumed: boolean;
   config: RankingConfigPayload;
+  jitter?: number;
 }): { finalScore: number; reasonCode: string; reasonText: string; breakdown: Record<string, number> } {
   const { row, profile, followedCreatorIds, joinedCommunityIds, exposureCount, alreadyConsumed, config } = params;
   const w = config.weights;
@@ -113,8 +115,13 @@ export function scoreDiscoveryCandidate(params: {
     interestRelevance = 0.45;
   }
 
-  // Language & Format gentle preference boost (bounded within [0..1])
-  const langMatch = profile.preferredLanguages.length === 0 || profile.preferredLanguages.includes(row.language) ? 1 : 0.6;
+  // Language & Format gentle preference boost (bounded within [0..1]).
+  // Videos with Sinhala AI dubbing/subtitles match Sinhala ('si') viewers too!
+  const supportsViewerLang =
+    profile.preferredLanguages.length === 0 ||
+    profile.preferredLanguages.includes(row.language) ||
+    (Boolean(row.hasSinhalaAi) && profile.preferredLanguages.includes("si"));
+  const langMatch = supportsViewerLang ? 1 : 0.68;
   interestRelevance = Math.min(1, interestRelevance * langMatch);
 
   // 2. Predicted Engagement Quality [0..1]
@@ -147,6 +154,9 @@ export function scoreDiscoveryCandidate(params: {
   const coldStartBonus = row.impressionCount < 25 ? 0.85 : row.impressionCount < 100 ? 0.5 : 0.15;
   const discoveryOpportunity = row.sources.has("EXPLORATION") || row.sources.has("FRESH") ? Math.max(0.65, coldStartBonus) : coldStartBonus;
 
+  const dubbedBoost = row.hasSinhalaAi ? 0.08 : 0;
+  const jitterDelta = typeof params.jitter === "number" ? params.jitter : 0;
+
   const positiveScore =
     w.interestRelevance * interestRelevance +
     w.engagementQuality * engagementQuality +
@@ -155,15 +165,17 @@ export function scoreDiscoveryCandidate(params: {
     w.freshness * freshness +
     w.communityRelevance * communityRelevance +
     w.trendingRelevance * trendingRelevance +
-    w.discoveryOpportunity * discoveryOpportunity;
+    w.discoveryOpportunity * discoveryOpportunity +
+    dubbedBoost +
+    jitterDelta;
 
   // Penalties
   let penalties = topicExcludedPenalty;
   if (exposureCount > 0) {
-    penalties += Math.min(0.45, exposureCount * p.repeatedExposure);
+    penalties += Math.min(0.48, exposureCount * p.repeatedExposure);
   }
   if (alreadyConsumed) {
-    penalties += p.ignoredItem + 0.18;
+    penalties += p.ignoredItem + 0.36;
   }
 
   const finalScore = Math.max(0, Math.min(1, Math.round((positiveScore - penalties) * 10000) / 10000));
@@ -264,12 +276,20 @@ export function assembleDiverseFeed(
     else break;
   }
 
-  // Enforce consecutive creator & topic repetition limits while gracefully falling back when candidate pool is tiny
+  // Enforce sliding-window creator & topic repetition limits (per 16-item page window)
+  // so large single-channel vaults still stay diverse across every page instead of relaxing early.
   const result: RankedCandidate[] = [];
   const remaining = [...orderedPool];
-  const creatorPageCounts = new Map<string, number>();
+  const WINDOW = 16;
+  const maxSameTopic = Math.max(1, Math.min(diversity.maxConsecutiveSameTopic || 1, 2));
 
   while (remaining.length > 0 && result.length < limit) {
+    const windowSlice = result.slice(Math.max(0, result.length - WINDOW));
+    const creatorWinCounts = new Map<string, number>();
+    for (const wItem of windowSlice) {
+      creatorWinCounts.set(wItem.row.creator_id, (creatorWinCounts.get(wItem.row.creator_id) ?? 0) + 1);
+    }
+
     const lastCreator = result[result.length - 1]?.row.creator_id;
     let consecutiveCreator = 0;
     for (let i = result.length - 1; i >= 0 && result[i]!.row.creator_id === lastCreator; i--) {
@@ -277,40 +297,41 @@ export function assembleDiverseFeed(
     }
 
     const lastTopic = result[result.length - 1]?.row.primary_topic_slug;
+    const prevTopic = result[result.length - 2]?.row.primary_topic_slug;
     let consecutiveTopic = 0;
     for (let i = result.length - 1; i >= 0 && lastTopic && result[i]!.row.primary_topic_slug === lastTopic; i--) {
       consecutiveTopic++;
     }
 
     let chosenIdx = remaining.findIndex((cand) => {
-      const cCount = creatorPageCounts.get(cand.row.creator_id) ?? 0;
+      const cCount = creatorWinCounts.get(cand.row.creator_id) ?? 0;
       if (cCount >= diversity.maxCreatorPerPage) return false;
       if (cand.row.creator_id === lastCreator && consecutiveCreator >= diversity.maxConsecutiveSameCreator) return false;
-      if (cand.row.primary_topic_slug && cand.row.primary_topic_slug === lastTopic && consecutiveTopic >= diversity.maxConsecutiveSameTopic) {
-        return false;
-      }
+      const t = cand.row.primary_topic_slug;
+      if (t && t === lastTopic && consecutiveTopic >= maxSameTopic) return false;
+      if (t && maxSameTopic === 1 && t === prevTopic && remaining.length > 10) return false;
       return true;
     });
 
     if (chosenIdx < 0) {
-      // First relax creator page cap while STILL avoiding back-to-back identical topics
-      // so large single-channel vaults still feel diverse across anime/cinema/science/etc.
+      // Relax creator window cap while still strictly avoiding back-to-back identical topics
       chosenIdx = remaining.findIndex((cand) => {
-        if (cand.row.primary_topic_slug && cand.row.primary_topic_slug === lastTopic && consecutiveTopic >= diversity.maxConsecutiveSameTopic) {
-          return false;
-        }
+        const t = cand.row.primary_topic_slug;
+        if (t && t === lastTopic && consecutiveTopic >= maxSameTopic) return false;
         return true;
       });
     }
+    if (chosenIdx < 0 && maxSameTopic === 1) {
+      // Allow at most 2 consecutive same-topic items before full fallback
+      chosenIdx = remaining.findIndex((cand) => !(cand.row.primary_topic_slug && cand.row.primary_topic_slug === lastTopic && consecutiveTopic >= 2));
+    }
     if (chosenIdx < 0) {
-      // Pool is completely homogeneous: relax all constraints so we never return an empty feed
       chosenIdx = 0;
     }
 
     const [picked] = remaining.splice(chosenIdx, 1);
     if (!picked) break;
     result.push(picked);
-    creatorPageCounts.set(picked.row.creator_id, (creatorPageCounts.get(picked.row.creator_id) ?? 0) + 1);
   }
 
   return result;
@@ -469,7 +490,7 @@ export class DiscoveryEngineService {
       await this.classifier.syncAllContent();
     }
 
-    const [profile, exclusions, followRows, commRows, exposureRows] = await Promise.all([
+    const [profile, exclusions, followRows, commRows, exposureRows, watchedRows, dubbedRows] = await Promise.all([
       this.interests.getLiveProfile(opts.viewerId, config.decay),
       this.eligibility.getViewerExclusions(opts.viewerId),
       opts.viewerId
@@ -485,15 +506,30 @@ export class DiscoveryEngineService {
         : Promise.resolve([]),
       opts.viewerId
         ? this.prisma.client.$queryRawUnsafe<Array<{ content_key: string; impression_count: number; consumed: boolean }>>(
-            `SELECT content_key, impression_count, consumed FROM xhare_user_exposure WHERE user_id = $1 ORDER BY last_shown_at DESC LIMIT 300`,
+            `SELECT content_key, impression_count, consumed FROM xhare_user_exposure WHERE user_id = $1 ORDER BY last_shown_at DESC LIMIT 400`,
             opts.viewerId,
           )
         : Promise.resolve([]),
+      opts.viewerId
+        ? this.prisma.client
+            .$queryRawUnsafe<Array<{ video_id: string }>>(
+              `SELECT video_id FROM watch_history WHERE user_id = $1 ORDER BY watched_at DESC LIMIT 200`,
+              opts.viewerId,
+            )
+            .catch(() => [] as Array<{ video_id: string }>)
+        : Promise.resolve([]),
+      this.prisma.client
+        .$queryRawUnsafe<Array<{ video_id: string }>>(
+          `SELECT DISTINCT video_id FROM video_assets WHERE type = 'subtitle' AND key LIKE '%/si-ai.vtt'`,
+        )
+        .catch(() => [] as Array<{ video_id: string }>),
     ]);
 
     const followedSet = new Set(followRows.map((f) => f.targetUserId));
     const joinedCommSet = new Set(commRows.map((c) => c.community_id));
     const exposureMap = new Map(exposureRows.map((e) => [e.content_key, e]));
+    const watchedVideoSet = new Set(watchedRows.map((w) => w.video_id));
+    const dubbedVideoSet = new Set(dubbedRows.map((d) => d.video_id));
 
     // Check stable session pagination snapshot if cursor + requestId provided
     const decodedOffset = opts.cursor ? Math.max(0, Number.parseInt(opts.cursor, 10) || 0) : 0;
@@ -548,8 +584,25 @@ export class DiscoveryEngineService {
           ),
         );
 
+        const sessionJitter = (key: string): number => {
+          let h = 2166136261;
+          const s = `${key}:${sessionId}`;
+          for (let i = 0; i < s.length; i++) {
+            h ^= s.charCodeAt(i);
+            h = Math.imul(h, 16777619);
+          }
+          return (((h >>> 0) % 1000) / 1000 - 0.5) * 0.08; // [-0.04, +0.04] fresh per-session rotation
+        };
+
         const ranked: RankedCandidate[] = eligibleCandidates.map((row) => {
           const exp = exposureMap.get(row.content_key);
+          const itemId = row.source_id || String(row.content_key).replace(/^video:/, "");
+          const isDubbedSi = dubbedVideoSet.has(itemId);
+          const wasWatched = Boolean(exp?.consumed) || watchedVideoSet.has(itemId);
+          // Recompute live age-decayed freshness so old scores never freeze at 1.0
+          const pubTs = row.published_at ? new Date(row.published_at).getTime() : Date.now();
+          const ageDays = Math.max(0, (Date.now() - pubTs) / 86_400_000);
+          const liveFreshness = Math.max(0.05, Math.min(1, Math.exp(-ageDays / 21)));
           const scored = scoreDiscoveryCandidate({
             row: {
               creatorId: row.creator_id,
@@ -558,23 +611,27 @@ export class DiscoveryEngineService {
               language: row.language || "en",
               qualityScore: Number(row.quality_score) || 0.5,
               engagementScore: Number(row.engagement_score) || 0,
-              trendScore: Number(row.trend_score) || 0,
-              freshnessScore: Number(row.freshness_score) || 0.5,
+              trendScore: (Number(row.trend_score) || 0) * Math.max(0.25, liveFreshness),
+              freshnessScore: liveFreshness,
               impressionCount: Number(row.impression_count) || 0,
               sources: row.sources,
               contentType: row.content_type,
+              hasSinhalaAi: isDubbedSi,
             },
             profile,
             followedCreatorIds: followedSet,
             joinedCommunityIds: joinedCommSet,
             exposureCount: exp?.impression_count ?? 0,
-            alreadyConsumed: Boolean(exp?.consumed),
+            alreadyConsumed: wasWatched,
             config,
+            jitter: sessionJitter(row.content_key),
           });
 
+          // Preserve INTEREST candidates inside PERSONALIZED even if also trending/fresh!
           let bucket: RankedCandidate["sourceBucket"] = "PERSONALIZED";
           if (row.sources.has("FOLLOWED") || row.sources.has("COMMUNITY")) bucket = "FOLLOWED_COMMUNITY";
-          else if (row.sources.has("EXPLORATION") && !row.sources.has("INTEREST")) bucket = "EXPLORATION";
+          else if (row.sources.has("INTEREST")) bucket = "PERSONALIZED";
+          else if (row.sources.has("EXPLORATION")) bucket = "EXPLORATION";
           else if (row.sources.has("FRESH") || row.sources.has("TRENDING")) bucket = "FRESH_TRENDING";
 
           return {
@@ -1403,13 +1460,18 @@ export class DiscoveryEngineService {
       formatSql = `AND cd.content_type = 'COMMUNITY_POST' AND cd.is_private_community = FALSE`;
     }
 
-    const baseWhere = `cd.eligible = TRUE AND cd.is_private_community = FALSE AND cd.is_archived = FALSE AND cd.is_deleted = FALSE ${formatSql}`;
+    const hasExplicitTopic = Boolean(params.topicFilter && params.topicFilter !== "all");
+    const safeTopic = hasExplicitTopic ? params.topicFilter.replace(/[^a-z0-9_-]/gi, "").toLowerCase() : "";
+    const topicSql = safeTopic
+      ? `AND (cd.primary_topic_slug = '${safeTopic}' OR '${safeTopic}' = ANY(cd.topic_slugs))`
+      : "";
+    const baseWhere = `cd.eligible = TRUE AND cd.is_private_community = FALSE AND cd.is_archived = FALSE AND cd.is_deleted = FALSE ${formatSql} ${topicSql}`;
     const topTopics = Array.from(params.profile.interests.entries())
       .sort((a, b) => b[1] - a[1])
       .slice(0, 10)
       .map(([slug]) => slug);
 
-    const effectiveTopics = params.topicFilter && params.topicFilter !== "all" ? [params.topicFilter] : topTopics;
+    const effectiveTopics = safeTopic ? [safeTopic] : topTopics;
 
     const queries: Array<Promise<{ source: CandidateSource; rows: any[] }>> = [];
 
@@ -1509,15 +1571,35 @@ export class DiscoveryEngineService {
         .$queryRawUnsafe<any[]>(
           `SELECT cd.* FROM xhare_content_discovery cd
            WHERE ${baseWhere}
-             ${effectiveTopics.length > 0 ? `AND (cd.primary_topic_slug IS NULL OR NOT (cd.primary_topic_slug = ANY($2::text[])))` : ""}
-           ORDER BY cd.quality_score DESC,
-                    md5(cd.content_key || to_char(NOW(), 'IYYY-IW-ID-HH24'))
+             ${!safeTopic && effectiveTopics.length > 0 ? `AND (cd.primary_topic_slug IS NULL OR NOT (cd.primary_topic_slug = ANY($2::text[])))` : ""}
+           ORDER BY md5(cd.content_key || to_char(NOW(), 'IYYY-IW-ID-HH24') || floor(extract(minute from NOW())/10)::text)
            LIMIT $1`,
-          Math.max(12, Math.floor(perPool * 0.75)),
-          ...(effectiveTopics.length > 0 ? [effectiveTopics] : []),
+          Math.max(30, Math.floor(perPool * 0.85)),
+          ...(!safeTopic && effectiveTopics.length > 0 ? [effectiveTopics] : []),
         )
         .then((rows) => ({ source: "EXPLORATION" as CandidateSource, rows })),
     );
+
+    // 6b. Dedicated Sinhala AI-dubbed discovery pool so dubbed videos surface cleanly across the feed
+    if (params.format === "all" || params.format === "video") {
+      queries.push(
+        db
+          .$queryRawUnsafe<any[]>(
+            `SELECT cd.* FROM xhare_content_discovery cd
+             WHERE ${baseWhere}
+               AND cd.content_type IN ('SHORT_VIDEO', 'LONG_VIDEO')
+               AND EXISTS (
+                 SELECT 1 FROM video_assets va
+                 WHERE va.video_id = cd.content_id AND va.type = 'subtitle' AND va.key LIKE '%/si-ai.vtt'
+               )
+             ORDER BY md5(cd.content_key || to_char(NOW(), 'IYYY-IW-ID-HH24') || floor(extract(minute from NOW())/5)::text)
+             LIMIT $1`,
+            Math.max(18, Math.floor(perPool * 0.35)),
+          )
+          .then((rows) => ({ source: "FRESH" as CandidateSource, rows }))
+          .catch(() => ({ source: "FRESH" as CandidateSource, rows: [] })),
+      );
+    }
 
     // 7. Dedicated diverse video pool on unified "All" feed so videos always have strong representation
     if (params.format === "all") {
@@ -1526,7 +1608,7 @@ export class DiscoveryEngineService {
           .$queryRawUnsafe<any[]>(
             `SELECT cd.* FROM xhare_content_discovery cd
              WHERE ${baseWhere} AND cd.content_type IN ('SHORT_VIDEO', 'LONG_VIDEO')
-             ORDER BY md5(cd.content_key || to_char(NOW(), 'IYYY-IW-ID-HH24'))
+             ORDER BY md5(cd.content_key || to_char(NOW(), 'IYYY-IW-ID-HH24') || floor(extract(minute from NOW())/10)::text)
              LIMIT $1`,
             Math.max(60, Math.floor(cap * 0.45)),
           )
@@ -1537,8 +1619,13 @@ export class DiscoveryEngineService {
     const results = await Promise.all(queries);
     const dedup = new Map<string, CandidateRow>();
 
-    for (const { source, rows } of results) {
-      for (const r of rows) {
+    // Round-robin merge across ALL pools so EXPLORATION, Sinhala-AI, FRESH & diverse videos
+    // are NEVER starved by hitting `cap` on pool 1-2!
+    const maxLen = results.reduce((m, r) => Math.max(m, r.rows.length), 0);
+    for (let idx = 0; idx < maxLen && dedup.size < cap; idx += 1) {
+      for (const { source, rows } of results) {
+        if (idx >= rows.length) continue;
+        const r = rows[idx];
         const existing = dedup.get(r.content_key);
         if (existing) {
           existing.sources.add(source);
@@ -1549,10 +1636,9 @@ export class DiscoveryEngineService {
             normalized_tags: Array.isArray(r.normalized_tags) ? r.normalized_tags : [],
             sources: new Set<CandidateSource>([source]),
           });
+          if (dedup.size >= cap) break;
         }
-        if (dedup.size >= cap) break;
       }
-      if (dedup.size >= cap) break;
     }
 
     return Array.from(dedup.values());

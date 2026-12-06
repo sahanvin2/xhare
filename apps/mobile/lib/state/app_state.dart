@@ -15,6 +15,24 @@ import '../services/xhare_push_service.dart';
 import '../services/xhare_repository.dart';
 import '../services/xhare_telemetry_service.dart';
 
+/// Typed exception thrown when `POST /auth/login` returns `{ requires2fa: true }`.
+class TwoFactorRequiredException implements Exception {
+  final String method; // 'totp' | 'sms'
+  final String challengeToken;
+  final String? maskedPhone;
+
+  const TwoFactorRequiredException({
+    required this.method,
+    required this.challengeToken,
+    this.maskedPhone,
+  });
+
+  @override
+  String toString() => method == 'sms'
+      ? 'Enter the 6-digit SMS code sent to ${maskedPhone ?? 'your phone'}.'
+      : 'Enter the 6-digit code from your authenticator app.';
+}
+
 /// Root reactive state for Auth session, Dark/Light theme, and Notifications badge.
 class XhareAppState extends ChangeNotifier with WidgetsBindingObserver {
   XhareAppState({this.autoFetch = true}) {
@@ -309,6 +327,27 @@ class XhareAppState extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> login(String identifier, String password) async {
     final data = await _repo.login(identifier, password);
+    if (data['requires2fa'] == true) {
+      final token = (data['challengeToken'] ?? '').toString();
+      if (token.isNotEmpty) {
+        throw TwoFactorRequiredException(
+          method: (data['method'] ?? 'totp').toString().toLowerCase(),
+          challengeToken: token,
+          maskedPhone: data['maskedPhone']?.toString(),
+        );
+      }
+    }
+    await _acceptLogin(data);
+  }
+
+  Future<void> verifyLogin2fa({
+    required String challengeToken,
+    required String code,
+  }) async {
+    final data = await _repo.verifyLogin2fa(
+      challengeToken: challengeToken,
+      code: code,
+    );
     await _acceptLogin(data);
   }
 

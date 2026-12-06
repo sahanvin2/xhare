@@ -10,7 +10,7 @@ import {
 } from "../providers/notification.provider";
 import type { NotificationJob } from "../types";
 import { getRedis } from "../redis";
-import { allowsActivityEmail, allowsNotification, hasVerifiedActivityEmail } from "../notification-policy";
+import { allowsActivityEmail, allowsNotification, hasVerifiedActivityEmail, isHighPriorityEmail } from "../notification-policy";
 
 const webPush = new StubWebPushProvider();
 const fcmPush = new FcmPushProvider();
@@ -90,10 +90,13 @@ export async function notificationProcessor(job: Job<NotificationJob>): Promise<
   }
   if (type === "INACTIVITY_REMINDER") {
     const latest = await prisma.visitorSession.findFirst({ where: { userId }, orderBy: { lastSeenAt: "desc" } });
-    const latestSession = await prisma.session.findFirst({ where: { userId }, orderBy: { createdAt: "desc" } });
+    const latestSession = await prisma.session.findFirst({
+      where: { userId },
+      orderBy: [{ lastSeenAt: "desc" }, { createdAt: "desc" }],
+    });
     const latestActivity = Math.max(user.createdAt.getTime(), latest?.lastSeenAt.getTime() || 0,
       latestSession?.createdAt.getTime() || 0, latestSession?.lastSeenAt?.getTime() || 0);
-    if (latestActivity > Date.now() - 72 * 3600_000) return;
+    if (latestActivity > Date.now() - 14 * 24 * 3600_000) return;
   }
 
   const mappedType = TYPE_MAP[type] ?? NotificationType.SYSTEM;
@@ -143,13 +146,17 @@ export async function notificationProcessor(job: Job<NotificationJob>): Promise<
     });
   }
 
-  // Activity email is capped at one per day and always respects opt-out.
+  // Only send emails for truly important events:
+  // - Critical safety/revenue (gifts, moderation, copyright, strike, rejected) bypass weekly cap (max 1 per 15m/event).
+  // - Re-engagement / announcements capped at once every 7 days so users are NEVER spammed!
   const emailVerified = hasVerifiedActivityEmail(user.email,
     await redis.get(`email:verified:${userId}`), user.oauthAccounts);
   if (email.isConfigured && emailVerified && allowsActivityEmail(type, preferences) && type !== "SYSTEM") {
-    const capKey = `email:activity:sent:${userId}`;
+    const highPriority = isHighPriorityEmail(type);
+    const capKey = highPriority ? `email:critical:sent:${userId}:${type}` : `email:activity:sent:${userId}`;
+    const capTtlSec = highPriority ? 900 : 7 * 86400;
     const marker = String(job.id);
-    if (await redis.set(capKey, marker, "EX", 86400, "NX")) {
+    if (await redis.set(capKey, marker, "EX", capTtlSec, "NX")) {
       try {
         await once("email", async () => {
           const site = (process.env.NEXT_PUBLIC_SITE_URL || "https://xhare.cc").replace(/\/+$/, "");

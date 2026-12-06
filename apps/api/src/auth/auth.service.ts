@@ -156,11 +156,11 @@ export class AuthService {
     });
 
     const verificationToken = await this.signVerificationToken(user.id);
-    const siteUrl = this.config.get<string>("NEXT_PUBLIC_SITE_URL", "https://xhare.cc");
+    const siteUrl = this.config.get<string>("NEXT_PUBLIC_SITE_URL", "https://xhare.cc").replace(/\/+$/, "");
     const verifyUrl = `${siteUrl}/verify-email?token=${verificationToken}`;
-    try {
-      await this.queue.enqueueWelcomeEmail(user.id, "email", verifyUrl);
-    } catch {
+    // Always deliver our branded XHARE welcome + verification email reliably (direct SES/SMTP first,
+    // falling back to BullMQ worker queue so signup never blocks or drops the welcome email).
+    if (this.mail.isConfigured) {
       void this.mail
         .sendWelcomeEmail({
           to: user.email,
@@ -169,7 +169,11 @@ export class AuthService {
           verifyUrl,
           provider: "email",
         })
-        .catch(() => {});
+        .catch(() => {
+          void this.queue.enqueueWelcomeEmail(user.id, "email", verifyUrl).catch(() => {});
+        });
+    } else {
+      void this.queue.enqueueWelcomeEmail(user.id, "email", verifyUrl).catch(() => {});
     }
 
     await this.queue
@@ -187,7 +191,10 @@ export class AuthService {
   async login(
     raw: unknown,
     meta?: { userAgent?: string; ip?: string },
-  ): Promise<IssuedTokens> {
+  ): Promise<
+    | IssuedTokens
+    | { requires2fa: true; method: string; challengeToken: string; maskedPhone?: string }
+  > {
     const input = loginSchema.parse(raw);
     const identifier = input.email.trim();
     const user = await this.prisma.client.user.findFirst({
@@ -197,7 +204,10 @@ export class AuthService {
           { username: { equals: identifier, mode: "insensitive" } },
         ],
       },
-      include: { roles: { where: { deletedAt: null }, include: { role: true } } },
+      include: {
+        roles: { where: { deletedAt: null }, include: { role: true } },
+        twoFactor: true,
+      },
     });
     if (!user || user.deletedAt) {
       throw new UnauthorizedException("Invalid credentials.");
@@ -226,9 +236,141 @@ export class AuthService {
 
     if (user.isSuspended) throw new ForbiddenException("Account suspended.");
 
+    // Enforce active Two-Factor Authentication (TOTP or SMS) before issuing session tokens!
+    if (user.twoFactor?.enabled) {
+      const method = user.twoFactor.method === "sms" ? "sms" : "totp";
+      const jti = randomUUID();
+      let maskedPhone: string | undefined;
+      if (method === "sms" && user.phone) {
+        const smsCode = String(randomInt(100000, 1000000));
+        await this.redis.set(
+          `2fa:sms:${jti}`,
+          JSON.stringify({ code: smsCode, phone: user.phone }),
+          "EX",
+          300,
+        );
+        void this.sms.sendVerificationCode(user.phone, smsCode).catch(() => {});
+        const digits = user.phone.replace(/[^\d]/g, "");
+        maskedPhone = digits.length > 4 ? `${digits.slice(0, 3)}****${digits.slice(-3)}` : user.phone;
+      }
+      await this.redis.set(
+        `2fa:login:${jti}`,
+        JSON.stringify({ userId: user.id, method, attempts: 0 }),
+        "EX",
+        300,
+      );
+      const secret = this.config.get<string>("JWT_ACCESS_SECRET", "dev-access");
+      const challengeToken = await this.jwt.signAsync(
+        { sub: user.id, typ: "2fa_login", jti },
+        { secret, expiresIn: "5m" },
+      );
+      return {
+        requires2fa: true,
+        method,
+        challengeToken,
+        ...(maskedPhone ? { maskedPhone } : {}),
+      };
+    }
+
     const roles = user.roles.map((ur) => ur.role.key) as ConfigRoleKey[];
     const tokens = await this.issueTokens(user.id, user.username, roles, meta);
     void this.notifyIfNewDeviceSignIn(user, tokens.sessionId, meta, "Email & Password");
+    return {
+      ...tokens,
+      user: toAuthenticatedProfile(user, roles[0] ?? "USER"),
+    };
+  }
+
+  async verifyLogin2fa(
+    raw: { challengeToken?: string; code?: string },
+    meta?: { userAgent?: string; ip?: string },
+  ): Promise<IssuedTokens> {
+    const challengeToken = String(raw?.challengeToken || "").trim();
+    const rawCode = String(raw?.code || "").trim();
+    if (!challengeToken || !rawCode) {
+      throw new BadRequestException("Enter your 6-digit verification code or backup code.");
+    }
+
+    const secret = this.config.get<string>("JWT_ACCESS_SECRET", "dev-access");
+    let payload: { sub?: string; typ?: string; jti?: string };
+    try {
+      payload = await this.jwt.verifyAsync(challengeToken, { secret });
+    } catch {
+      throw new UnauthorizedException("2FA challenge expired. Please log in again.");
+    }
+    if (payload.typ !== "2fa_login" || !payload.jti || !payload.sub) {
+      throw new UnauthorizedException("Invalid 2FA challenge.");
+    }
+
+    const redisKey = `2fa:login:${payload.jti}`;
+    const stored = await this.redis.get(redisKey);
+    if (!stored) {
+      throw new UnauthorizedException("2FA challenge expired. Please log in again.");
+    }
+    const state = JSON.parse(stored) as { userId: string; method: string; attempts: number };
+    if (state.attempts >= 5) {
+      await this.redis.del(redisKey);
+      throw new UnauthorizedException("Too many incorrect 2FA attempts. Please log in again.");
+    }
+
+    const user = await this.prisma.client.user.findUnique({
+      where: { id: state.userId },
+      include: {
+        roles: { where: { deletedAt: null }, include: { role: true } },
+        twoFactor: true,
+      },
+    });
+    if (!user || user.deletedAt || user.isSuspended || !user.twoFactor?.enabled) {
+      throw new UnauthorizedException("Account unavailable for 2FA verification.");
+    }
+
+    const digitsOnly = rawCode.replace(/\s+/g, "");
+    let matched = false;
+    let usedBackupHash: string | null = null;
+
+    if (state.method === "sms") {
+      const smsRaw = await this.redis.get(`2fa:sms:${payload.jti}`);
+      if (smsRaw) {
+        const parsedSms = JSON.parse(smsRaw) as { code: string };
+        if (/^\d{6}$/.test(digitsOnly) && parsedSms.code === digitsOnly) {
+          matched = true;
+          await this.redis.del(`2fa:sms:${payload.jti}`);
+        }
+      }
+    } else if (/^\d{6}$/.test(digitsOnly)) {
+      matched = totpVerify(user.twoFactor.secret, digitsOnly);
+    }
+
+    // Fallback: single-use backup recovery code (8-char hex)
+    if (!matched && Array.isArray(user.twoFactor.backupCodes) && user.twoFactor.backupCodes.length > 0) {
+      const candidateHash = sha256(digitsOnly.toUpperCase());
+      const storedCodes = user.twoFactor.backupCodes as string[];
+      if (storedCodes.includes(candidateHash)) {
+        matched = true;
+        usedBackupHash = candidateHash;
+      }
+    }
+
+    if (!matched) {
+      const nextAttempts = state.attempts + 1;
+      await this.redis.set(redisKey, JSON.stringify({ ...state, attempts: nextAttempts }), "EX", 300);
+      throw new UnauthorizedException(
+        `Invalid verification code (${Math.max(0, 5 - nextAttempts)} attempts remaining).`,
+      );
+    }
+
+    await this.redis.del(redisKey);
+    if (usedBackupHash) {
+      const remaining = (user.twoFactor.backupCodes as string[]).filter((h) => h !== usedBackupHash);
+      await this.prisma.client.twoFactor.update({
+        where: { userId: user.id },
+        data: { backupCodes: remaining },
+      });
+    }
+
+    const roles = user.roles.map((ur) => ur.role.key) as ConfigRoleKey[];
+    const tokens = await this.issueTokens(user.id, user.username, roles, meta);
+    void this.notifyIfNewDeviceSignIn(user, tokens.sessionId, meta, "Email, Password & 2FA");
     return {
       ...tokens,
       user: toAuthenticatedProfile(user, roles[0] ?? "USER"),
@@ -243,6 +385,8 @@ export class AuthService {
   ): Promise<void> {
     try {
       const ua = (meta?.userAgent || "").trim();
+      // Skip server-side fetch proxies without a real browser/app User-Agent to avoid false alerts.
+      if (!ua || /^node(?:\b|\/)/i.test(ua) || /^undici(?:\b|\/)/i.test(ua)) return;
       const deviceLabel = describeUserAgent(ua);
       const deviceKey = createHash("sha256").update(deviceLabel.toLowerCase()).digest("hex").slice(0, 16);
 
@@ -250,15 +394,15 @@ export class AuthService {
         where: { userId: user.id, id: { not: currentSessionId } },
         select: { userAgent: true },
         orderBy: { createdAt: "desc" },
-        take: 40,
+        take: 200,
       });
 
-      // Notify when signing in from a device not seen in prior sessions
+      // Notify only when signing in from a genuinely unfamiliar device (7-day per-device cooldown).
       const seenBefore = priorSessions.some((s) => describeUserAgent((s.userAgent || "").trim()) === deviceLabel);
       if (priorSessions.length === 0 || seenBefore) return;
 
       const throttleKey = `auth:new-device-mail:${user.id}:${deviceKey}`;
-      const locked = await this.redis.set(throttleKey, "1", "EX", 12 * 3600, "NX").catch(() => "OK");
+      const locked = await this.redis.set(throttleKey, "1", "EX", 7 * 86400, "NX").catch(() => null);
       if (!locked) return;
 
       await this.mail.sendNewDeviceSignInEmail({
@@ -391,8 +535,15 @@ export class AuthService {
 
   async forgotPassword(raw: unknown): Promise<{ ok: true }> {
     const { email } = forgotPasswordSchema.parse(raw);
-    const user = await this.prisma.client.user.findUnique({ where: { email } });
+    const cleanEmail = email.trim().toLowerCase();
+    const user = await this.prisma.client.user.findFirst({
+      where: { email: { equals: cleanEmail, mode: "insensitive" }, deletedAt: null, isSuspended: false },
+    });
     if (!user) return { ok: true };
+
+    // 60-second per-user cooldown so repeated clicks never spam the inbox
+    const cdOk = await this.redis.set(`pwreset:cd:${user.id}`, "1", "EX", 60, "NX").catch(() => "OK");
+    if (!cdOk) return { ok: true };
 
     const jti = randomUUID();
     await this.redis.set(`pwreset:${jti}`, user.id, "EX", 60 * 60);
@@ -432,14 +583,23 @@ export class AuthService {
     }
     if (payload.typ !== "reset" || !payload.jti) throw new BadRequestException("Wrong token type.");
 
+    const existing = await this.prisma.client.user.findUnique({
+      where: { id: payload.sub },
+      select: { id: true, deletedAt: true, isSuspended: true },
+    });
+    if (!existing || existing.deletedAt || existing.isSuspended) {
+      throw new BadRequestException("Account is unavailable for password reset.");
+    }
+
     const used = await this.redis.del(`pwreset:${payload.jti}`);
-    if (used === 0) throw new BadRequestException("Reset token already used.");
+    if (used === 0) throw new BadRequestException("Reset token already used or expired.");
 
     const passwordHash = await argon2.hash(input.password, { type: argon2.argon2id });
     await this.prisma.client.user.update({
       where: { id: payload.sub },
       data: { passwordHash },
     });
+    await this.redis.set(`email:verified:${payload.sub}`, "1", "EX", 60 * 60 * 24 * 365).catch(() => {});
     await this.prisma.client.session.updateMany({
       where: { userId: payload.sub, revokedAt: null },
       data: { revokedAt: new Date() },
@@ -448,21 +608,25 @@ export class AuthService {
   }
 
   async setup2fa(userId: string): Promise<{ secret: string; otpauthUrl: string }> {
-    const secret = generateTotpSecret();
-    const otpauthUrl = `otpauth://totp/Xhare:${userId}?secret=${secret}&issuer=Xhare`;
-    await this.prisma.client.twoFactor.upsert({
-      where: { userId },
-      create: { userId, secret, method: "totp", enabled: false },
-      update: { secret, method: "totp", enabled: false },
+    const user = await this.prisma.client.user.findUnique({
+      where: { id: userId },
+      select: { email: true, username: true },
     });
+    const label = encodeURIComponent(user?.email || user?.username || userId);
+    const secret = generateTotpSecret();
+    const otpauthUrl = `otpauth://totp/XHARE:${label}?secret=${secret}&issuer=XHARE`;
+    // Keep pending secret in Redis (15m) so cancelling setup NEVER wipes an already-active 2FA method!
+    await this.redis.set(`2fa:pending:${userId}`, secret, "EX", 900);
     return { secret, otpauthUrl };
   }
 
   async verify2fa(userId: string, raw: unknown): Promise<{ backupCodes: string[] }> {
     const { code } = otpSchema.parse(raw);
-    const record = await this.prisma.client.twoFactor.findUnique({ where: { userId } });
-    if (!record || !totpVerify(record.secret, code)) {
-      throw new BadRequestException("Invalid verification code.");
+    const pendingSecret = await this.redis.get(`2fa:pending:${userId}`);
+    const existing = await this.prisma.client.twoFactor.findUnique({ where: { userId } });
+    const candidateSecret = pendingSecret || (existing?.method === "totp" ? existing.secret : null);
+    if (!candidateSecret || !totpVerify(candidateSecret, code)) {
+      throw new BadRequestException("Invalid 6-digit authenticator code.");
     }
 
     const backupCodes = Array.from({ length: 8 }, () =>
@@ -470,14 +634,25 @@ export class AuthService {
     );
     const hashedBackups = backupCodes.map((c) => sha256(c));
 
-    await this.prisma.client.twoFactor.update({
+    await this.prisma.client.twoFactor.upsert({
       where: { userId },
-      data: {
+      create: {
+        userId,
+        secret: candidateSecret,
+        method: "totp",
+        enabled: true,
+        verifiedAt: new Date(),
+        backupCodes: hashedBackups,
+      },
+      update: {
+        secret: candidateSecret,
+        method: "totp",
         enabled: true,
         verifiedAt: new Date(),
         backupCodes: hashedBackups,
       },
     });
+    await this.redis.del(`2fa:pending:${userId}`).catch(() => {});
     return { backupCodes };
   }
 
@@ -539,16 +714,21 @@ export class AuthService {
       where: { id: userId },
       select: { phone: true },
     });
-    const fallbackAdminPhone = this.config.get<string>("ADMIN_PHONE_NUMBER", "").trim();
-    const targetPhone = (rawPhone || user?.phone || fallbackAdminPhone || "").trim();
+    // Never fall back to ADMIN_PHONE_NUMBER! Require the user's own provided or saved phone.
+    const targetPhone = (rawPhone || user?.phone || "").trim();
     if (!targetPhone || targetPhone.replace(/[^\d]/g, "").length < 9) {
       throw new BadRequestException("Enter a valid mobile phone number (e.g. 0703031636).");
     }
 
-    const code = String(randomInt(100000, 999999));
+    const cdOk = await this.redis.set(`sms:otp:cd:${userId}`, "1", "EX", 60, "NX").catch(() => "OK");
+    if (!cdOk) {
+      throw new BadRequestException("Please wait 60 seconds before requesting another SMS code.");
+    }
+
+    const code = String(randomInt(100000, 1000000));
     await this.redis.set(
       `sms:otp:${userId}`,
-      JSON.stringify({ code, phone: targetPhone }),
+      JSON.stringify({ code, phone: targetPhone, attempts: 0 }),
       "EX",
       600,
     );
@@ -561,7 +741,6 @@ export class AuthService {
     return {
       ok: true,
       maskedPhone,
-      phone: targetPhone,
       provider: delivery?.provider ?? "Text.lk",
       uid: delivery?.uid ?? null,
     };
@@ -570,10 +749,10 @@ export class AuthService {
   async verifySmsOtp(
     userId: string,
     code: string,
-    phone?: string,
+    _phone?: string,
     enable2fa = true,
   ) {
-    const cleanCode = code.trim();
+    const cleanCode = String(code || "").trim();
     if (!/^\d{6}$/.test(cleanCode)) {
       throw new BadRequestException("Enter the 6-digit SMS code.");
     }
@@ -581,12 +760,24 @@ export class AuthService {
     if (!raw) {
       throw new BadRequestException("SMS verification code expired. Send a new code.");
     }
-    const parsed = JSON.parse(raw) as { code: string; phone: string };
+    const parsed = JSON.parse(raw) as { code: string; phone: string; attempts?: number };
+    const attempts = parsed.attempts ?? 0;
+    if (attempts >= 5) {
+      await this.redis.del(`sms:otp:${userId}`);
+      throw new BadRequestException("Too many incorrect attempts. Request a new SMS code.");
+    }
     if (parsed.code !== cleanCode) {
+      await this.redis.set(
+        `sms:otp:${userId}`,
+        JSON.stringify({ ...parsed, attempts: attempts + 1 }),
+        "EX",
+        600,
+      );
       throw new BadRequestException("Incorrect 6-digit SMS code.");
     }
 
-    const verifiedPhone = (phone || parsed.phone).trim();
+    // Always bind to the exact phone number that actually received the OTP (prevent phone-swap!).
+    const verifiedPhone = parsed.phone.trim();
     await this.redis.del(`sms:otp:${userId}`);
     await this.redis.set(`phone:verified:${userId}`, "1", "EX", 60 * 60 * 24 * 365);
 
@@ -806,14 +997,31 @@ export class AuthService {
       include: { roles: { where: { deletedAt: null }, include: { role: true } } },
     });
 
-    await this.queue.enqueueWelcomeEmail(user.id, profile.provider);
+    const providerLabel =
+      profile.provider === "apple" ? "Apple" : profile.provider === "facebook" ? "Facebook" : "Google";
+    if (this.mail.isConfigured) {
+      void this.mail
+        .sendWelcomeEmail({
+          to: user.email,
+          displayName: user.displayName,
+          username: user.username,
+          provider: profile.provider,
+        })
+        .catch(() => {
+          void this.queue.enqueueWelcomeEmail(user.id, profile.provider).catch(() => {});
+        });
+    } else {
+      void this.queue.enqueueWelcomeEmail(user.id, profile.provider).catch(() => {});
+    }
 
-    await this.queue.enqueueNotification({
-      userId: user.id,
-      type: "SYSTEM",
-      title: "Welcome to Xhare!",
-      body: `Welcome to Xhare, ${user.displayName}! Your Google account is connected.`,
-    });
+    void this.queue
+      .enqueueNotification({
+        userId: user.id,
+        type: "SYSTEM",
+        title: "Welcome to XHARE!",
+        body: `Welcome to XHARE, ${user.displayName}! Your ${providerLabel} account is connected.`,
+      })
+      .catch(() => {});
 
     const roles = user.roles.map((ur) => ur.role.key) as ConfigRoleKey[];
     const tokens = await this.issueTokens(user.id, user.username, roles, meta);

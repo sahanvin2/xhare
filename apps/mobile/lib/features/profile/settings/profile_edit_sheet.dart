@@ -216,7 +216,7 @@ Future<void> showProfileEditSheet(
                 TextField(
                   controller: websiteCtrl,
                   keyboardType: TextInputType.url,
-                  decoration: const InputDecoration(labelText: 'Website', hintText: 'https://a.xhare.cc'),
+                  decoration: const InputDecoration(labelText: 'Website', hintText: 'https://xhare.cc'),
                 ),
                 const SizedBox(height: 10),
                 TextField(

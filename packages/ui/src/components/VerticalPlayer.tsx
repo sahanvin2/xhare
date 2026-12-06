@@ -344,37 +344,52 @@ export function VerticalPlayer({
   }, [browserLockedMute, isActive, videoRef]);
 
   useEffect(() => {
+    const getFsEl = () => {
+      const doc = document as Document & { webkitFullscreenElement?: Element | null };
+      return doc.fullscreenElement || doc.webkitFullscreenElement || null;
+    };
     const onFs = () => {
-      const fs = Boolean(document.fullscreenElement);
+      const container = containerRef.current;
+      const fsEl = getFsEl();
+      const fs = Boolean(container && fsEl && (fsEl === container || container.contains(fsEl)));
       setIsFullscreen(fs);
       if (!fs) setFallbackFullscreen(false);
+    };
+    const videoEl = videoRef.current;
+    const onWebkitBegin = () => setIsFullscreen(true);
+    const onWebkitEnd = () => {
+      setIsFullscreen(false);
+      setFallbackFullscreen(false);
     };
     const onOrient = () => {
       if (window.innerWidth > window.innerHeight && rotatedTheater) {
         setRotatedTheater(false);
       }
     };
-    const onEsc = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      if (anyMenuOpen) {
-        closeAllMenus();
-      } else if (rotatedTheater) {
-        setRotatedTheater(false);
-      } else if (fallbackFullscreen) {
-        setFallbackFullscreen(false);
-      }
-    };
     document.addEventListener('fullscreenchange', onFs);
+    document.addEventListener('webkitfullscreenchange', onFs);
+    videoEl?.addEventListener('webkitbeginfullscreen', onWebkitBegin);
+    videoEl?.addEventListener('webkitendfullscreen', onWebkitEnd);
     window.addEventListener('orientationchange', onOrient);
     window.addEventListener('resize', onOrient);
-    window.addEventListener('keydown', onEsc);
     return () => {
       document.removeEventListener('fullscreenchange', onFs);
+      document.removeEventListener('webkitfullscreenchange', onFs);
+      videoEl?.removeEventListener('webkitbeginfullscreen', onWebkitBegin);
+      videoEl?.removeEventListener('webkitendfullscreen', onWebkitEnd);
       window.removeEventListener('orientationchange', onOrient);
       window.removeEventListener('resize', onOrient);
-      window.removeEventListener('keydown', onEsc);
     };
-  }, [anyMenuOpen, closeAllMenus, fallbackFullscreen, rotatedTheater]);
+  }, [rotatedTheater, videoRef]);
+
+  useEffect(() => {
+    if (!fallbackFullscreen && !rotatedTheater) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [fallbackFullscreen, rotatedTheater]);
 
   const revealTopChromeBriefly = useCallback(
     (ms = 2400) => {
@@ -698,14 +713,24 @@ export function VerticalPlayer({
 
   const toggleFullscreen = useCallback(async () => {
     clearPendingTap();
-    const el = containerRef.current;
+    const el = containerRef.current as (HTMLDivElement & { webkitRequestFullscreen?: () => Promise<void> | void }) | null;
     if (!el) return;
     setRotatedTheater(false);
-    const activeFs = Boolean(document.fullscreenElement) || fallbackFullscreen;
+    const doc = document as Document & {
+      webkitFullscreenElement?: Element | null;
+      webkitExitFullscreen?: () => Promise<void> | void;
+    };
+    const fsEl = doc.fullscreenElement || doc.webkitFullscreenElement || null;
+    const isThisElFs = Boolean(fsEl && (fsEl === el || el.contains(fsEl)));
+    const activeFs = isThisElFs || fallbackFullscreen;
     if (activeFs) {
       setFallbackFullscreen(false);
-      if (document.fullscreenElement) {
-        await document.exitFullscreen().catch(() => {});
+      if (doc.fullscreenElement) {
+        await doc.exitFullscreen().catch(() => {});
+      } else if (doc.webkitFullscreenElement && doc.webkitExitFullscreen) {
+        try {
+          await doc.webkitExitFullscreen();
+        } catch {}
       }
       try {
         await (screen.orientation as { unlock?: () => void })?.unlock?.();
@@ -713,7 +738,13 @@ export function VerticalPlayer({
     } else {
       setFullscreenFill(!isLandscapeVideo);
       try {
-        await el.requestFullscreen();
+        if (el.requestFullscreen) {
+          await el.requestFullscreen();
+        } else if (el.webkitRequestFullscreen) {
+          await el.webkitRequestFullscreen();
+        } else {
+          throw new Error('Fullscreen API unavailable');
+        }
         if (isLandscapeVideo) {
           try {
             await (screen.orientation as { lock?: (o: string) => Promise<void> })?.lock?.('landscape');
@@ -721,15 +752,89 @@ export function VerticalPlayer({
         }
       } catch {
         const webkitVid = videoRef.current as { webkitEnterFullscreen?: () => void } | null;
+        let openedNative = false;
         if (webkitVid?.webkitEnterFullscreen) {
-          webkitVid.webkitEnterFullscreen();
-        } else {
+          try {
+            webkitVid.webkitEnterFullscreen();
+            openedNative = true;
+          } catch {}
+        }
+        if (!openedNative) {
           setFallbackFullscreen(true);
         }
       }
     }
     revealTopChromeBriefly(2400);
   }, [clearPendingTap, fallbackFullscreen, isLandscapeVideo, revealTopChromeBriefly, videoRef]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        if (anyMenuOpen) {
+          closeAllMenus();
+        } else if (rotatedTheater) {
+          setRotatedTheater(false);
+        } else if (fallbackFullscreen) {
+          setFallbackFullscreen(false);
+        }
+        return;
+      }
+      if (!isFullscreen && !fallbackFullscreen && !rotatedTheater && mode !== 'watch') return;
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      const key = event.key.toLowerCase();
+      if (key === ' ' || key === 'k') {
+        event.preventDefault();
+        togglePlay();
+        revealTopChromeBriefly(1800);
+      } else if (key === 'f') {
+        event.preventDefault();
+        void toggleFullscreen();
+      } else if (key === 'm') {
+        event.preventDefault();
+        toggleMute();
+      } else if (event.key === 'ArrowLeft') {
+        const v = videoRef.current;
+        if (v) {
+          event.preventDefault();
+          v.currentTime = Math.max(0, v.currentTime - 10);
+          setCurrentTime(v.currentTime);
+          revealTopChromeBriefly(1800);
+        }
+      } else if (event.key === 'ArrowRight') {
+        const v = videoRef.current;
+        if (v && Number.isFinite(v.duration)) {
+          event.preventDefault();
+          v.currentTime = Math.min(v.duration, v.currentTime + 10);
+          setCurrentTime(v.currentTime);
+          revealTopChromeBriefly(1800);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    anyMenuOpen,
+    closeAllMenus,
+    fallbackFullscreen,
+    isFullscreen,
+    mode,
+    revealTopChromeBriefly,
+    rotatedTheater,
+    toggleFullscreen,
+    toggleMute,
+    togglePlay,
+    videoRef,
+  ]);
 
   const toggleRotate = useCallback(async () => {
     clearPendingTap();
@@ -844,6 +949,7 @@ export function VerticalPlayer({
   const handleSurfacePointerDown = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
       // Only handle primary button / touch
+      if (event.isPrimary === false) return;
       if (event.pointerType === 'mouse' && event.button !== 0) return;
       const target = event.target as HTMLElement | null;
       if (
@@ -868,9 +974,9 @@ export function VerticalPlayer({
 
       const isDoubleTap =
         prev &&
-        now - prev.time < 260 &&
-        Math.abs(prev.x - clientX) < 52 &&
-        Math.abs(prev.y - clientY) < 52;
+        now - prev.time < 320 &&
+        Math.abs(prev.x - clientX) < 56 &&
+        Math.abs(prev.y - clientY) < 56;
 
       if (isDoubleTap) {
         clearPendingTap();
@@ -995,15 +1101,15 @@ export function VerticalPlayer({
       ref={containerRef}
       data-xhare-fullscreen={effectiveFullscreen || rotatedTheater ? 'true' : undefined}
       className={cn(
-        'select-none overflow-hidden bg-black',
-        rotatedTheater
-          ? 'fixed inset-0 z-[250] flex h-[100dvh] w-[100vw] items-center justify-center bg-black'
-          : effectiveFullscreen
-            ? 'fixed inset-0 z-[250] flex h-[100dvh] w-[100vw] items-center justify-center bg-black'
-            : mode === 'watch'
-              ? 'relative aspect-video w-full'
-              : 'relative h-full w-full',
+        'select-none touch-manipulation overflow-hidden bg-black',
+        rotatedTheater || effectiveFullscreen
+          ? undefined
+          : mode === 'watch'
+            ? 'relative aspect-video w-full'
+            : 'relative h-full w-full',
         className,
+        (rotatedTheater || effectiveFullscreen) &&
+          'fixed inset-0 z-[250] flex !h-[100dvh] !max-h-none !w-[100vw] !aspect-auto items-center justify-center bg-black',
       )}
       onPointerDown={handleSurfacePointerDown}
       onMouseLeave={() => {
@@ -1182,8 +1288,8 @@ export function VerticalPlayer({
           </div>
         )}
 
-        {/* Top floating pill controls (hidden in inline embedded cards where bottom bar controls live) */}
-        {(mode !== 'embedded' || effectiveFullscreen || rotatedTheater) && (
+        {/* Top floating pill controls (hidden in inline embedded cards & clean mode) */}
+        {!clearDisplay && (mode !== 'embedded' || effectiveFullscreen || rotatedTheater) && (
         <div
           data-player-control="true"
           onPointerDown={(e) => e.stopPropagation()}
@@ -1195,7 +1301,9 @@ export function VerticalPlayer({
             'absolute z-30 flex items-center gap-2 transition-opacity duration-200',
             rotatedTheater || effectiveFullscreen
               ? 'right-4 top-3.5'
-              : 'right-3 top-[60px] md:left-3 md:right-auto md:top-3',
+              : mode === 'watch'
+                ? 'right-3 top-3'
+                : 'right-3 top-[60px] md:left-3 md:right-auto md:top-3',
             // Always keep subtly reachable on hover of the corner area, and fully crisp when active
             showTopBar
               ? 'opacity-100'
@@ -1372,7 +1480,7 @@ export function VerticalPlayer({
               <Icon name={paused ? 'play' : 'pause'} size="sm" />
             </button>
 
-            {mode !== 'embedded' && (effectiveFullscreen || rotatedTheater || mode === 'watch') && (
+            {!compactControls && (effectiveFullscreen || rotatedTheater || mode === 'watch') && (
               <>
                 <button
                   type="button"
@@ -1384,7 +1492,7 @@ export function VerticalPlayer({
                     }
                   }}
                   aria-label="Rewind 10 seconds"
-                  className="flex h-8 items-center justify-center rounded-full bg-black/50 px-2 text-[11px] font-bold text-white backdrop-blur-sm transition-colors hover:bg-black/75"
+                  className="hidden sm:flex h-8 items-center justify-center rounded-full bg-black/50 px-2 text-[11px] font-bold text-white backdrop-blur-sm transition-colors hover:bg-black/75"
                 >
                   -10s
                 </button>
@@ -1398,7 +1506,7 @@ export function VerticalPlayer({
                     }
                   }}
                   aria-label="Forward 10 seconds"
-                  className="flex h-8 items-center justify-center rounded-full bg-black/50 px-2 text-[11px] font-bold text-white backdrop-blur-sm transition-colors hover:bg-black/75"
+                  className="hidden sm:flex h-8 items-center justify-center rounded-full bg-black/50 px-2 text-[11px] font-bold text-white backdrop-blur-sm transition-colors hover:bg-black/75"
                 >
                   +10s
                 </button>
@@ -1421,8 +1529,8 @@ export function VerticalPlayer({
             />
           </div>
 
-          {/* Right Controls: Embedded has clean Mute + Fullscreen; Watch/Feed has Quality, Speed, CC, Clean */}
-          {mode === 'embedded' ? (
+          {/* Right Controls: Inline embedded has clean Mute + Fullscreen; Watch/Feed/Fullscreen has Audio, Quality, Speed, CC, Clean, Fullscreen */}
+          {mode === 'embedded' && !effectiveFullscreen && !rotatedTheater ? (
             <div className="relative z-10 flex items-center gap-1.5">
               <button
                 type="button"
@@ -1552,6 +1660,19 @@ export function VerticalPlayer({
                 >
                   <Icon name={clearDisplay ? 'eye' : 'eyeOff'} size="sm" />
                 </button>
+                <button
+                  type="button"
+                  onClick={() => void toggleFullscreen()}
+                  aria-label={effectiveFullscreen || rotatedTheater ? 'Exit fullscreen' : 'Fullscreen'}
+                  title={effectiveFullscreen || rotatedTheater ? 'Exit fullscreen (F)' : 'Fullscreen (F)'}
+                  className={cn(
+                    'flex items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm transition-colors hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
+                    compactControls ? 'h-7 w-7' : 'h-8 w-8',
+                    (effectiveFullscreen || rotatedTheater) && 'bg-primary/90 text-white hover:bg-primary',
+                  )}
+                >
+                  <Icon name={effectiveFullscreen || rotatedTheater ? 'compress' : 'fullscreen'} size="sm" />
+                </button>
               </div>
             </div>
           )}
@@ -1570,7 +1691,7 @@ export function VerticalPlayer({
                 color: 'var(--menu-text, #ffffff)',
                 borderColor: 'var(--menu-border, rgba(255,255,255,0.2))',
               }}
-              className="absolute bottom-14 right-3 z-50 min-w-[168px] overflow-hidden rounded-2xl border py-1 shadow-2xl"
+              className="absolute bottom-14 right-3 z-50 max-h-48 min-w-[168px] overflow-y-auto rounded-2xl border py-1 shadow-2xl"
               initial={reduced ? { opacity: 0 } : { opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 6 }}
@@ -1615,7 +1736,7 @@ export function VerticalPlayer({
                 color: 'var(--menu-text, #ffffff)',
                 borderColor: 'var(--menu-border, rgba(255,255,255,0.2))',
               }}
-              className="absolute bottom-14 right-2 sm:right-3 z-50 w-64 sm:w-72 max-w-[calc(100%-16px)] overflow-hidden rounded-2xl border p-2 shadow-2xl"
+              className="absolute bottom-14 right-2 sm:right-3 z-50 max-h-56 w-64 sm:w-72 max-w-[calc(100%-16px)] overflow-y-auto rounded-2xl border p-2 shadow-2xl"
               initial={reduced ? { opacity: 0 } : { opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 6 }}
@@ -1732,7 +1853,7 @@ export function VerticalPlayer({
                 color: 'var(--menu-text, #ffffff)',
                 borderColor: 'var(--menu-border, rgba(255,255,255,0.2))',
               }}
-              className="absolute bottom-14 right-16 sm:right-24 z-50 min-w-[124px] overflow-hidden rounded-2xl border py-1 shadow-2xl"
+              className="absolute bottom-14 right-16 sm:right-24 z-50 max-h-48 min-w-[124px] overflow-y-auto rounded-2xl border py-1 shadow-2xl"
               initial={reduced ? { opacity: 0 } : { opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 6 }}
@@ -1771,7 +1892,7 @@ export function VerticalPlayer({
                 color: 'var(--menu-text, #ffffff)',
                 borderColor: 'var(--menu-border, rgba(255,255,255,0.2))',
               }}
-              className="absolute bottom-14 right-10 sm:right-14 z-50 min-w-[104px] overflow-hidden rounded-2xl border py-1 shadow-2xl"
+              className="absolute bottom-14 right-10 sm:right-14 z-50 max-h-48 min-w-[104px] overflow-y-auto rounded-2xl border py-1 shadow-2xl"
               initial={reduced ? { opacity: 0 } : { opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 6 }}

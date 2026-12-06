@@ -59,6 +59,13 @@ function LoginFormContent() {
   const [password, setPassword] = useState('');
   const [errors, setErrors] = useState<FieldErrors>({});
   const [submitting, setSubmitting] = useState(false);
+  const [twoFaChallenge, setTwoFaChallenge] = useState<{
+    challengeToken: string;
+    method: string;
+    maskedPhone?: string;
+  } | null>(null);
+  const [twoFaCode, setTwoFaCode] = useState('');
+  const [twoFaError, setTwoFaError] = useState<string | undefined>();
 
   const oauthError = searchParams.get('error');
   const safeNext = safeNextPath(searchParams.get('next'));
@@ -94,6 +101,23 @@ function LoginFormContent() {
 
       const json = await res.json().catch(() => ({}));
       const data = json?.data ?? json;
+
+      if (res.ok && data?.requires2fa && data?.challengeToken) {
+        setSubmitting(false);
+        setTwoFaChallenge({
+          challengeToken: String(data.challengeToken),
+          method: String(data.method || 'totp'),
+          maskedPhone: data.maskedPhone ? String(data.maskedPhone) : undefined,
+        });
+        setTwoFaCode('');
+        setTwoFaError(undefined);
+        toast.info(
+          data.method === 'sms'
+            ? `Enter the 6-digit SMS code sent to ${data.maskedPhone || 'your phone'}.`
+            : 'Enter the 6-digit code from your authenticator app.',
+        );
+        return;
+      }
 
       if (res.ok && data?.user) {
         const user = loginWithOAuth(
@@ -141,6 +165,93 @@ function LoginFormContent() {
       router.replace(safeNext);
     }
   };
+
+  const handleVerify2fa = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!twoFaChallenge) return;
+    const cleanCode = twoFaCode.trim();
+    if (cleanCode.length < 6) {
+      setTwoFaError('Enter your 6-digit code or 8-character recovery code.');
+      return;
+    }
+    setTwoFaError(undefined);
+    setSubmitting(true);
+    try {
+      const res = await fetch(`${getApiBase()}/auth/login/2fa`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ challengeToken: twoFaChallenge.challengeToken, code: cleanCode }),
+      });
+      const json = await res.json().catch(() => ({}));
+      const data = json?.data ?? json;
+      if (res.ok && data?.user) {
+        const user = loginWithOAuth(
+          {
+            ...data.user,
+            verified: Boolean(data.user.isVerified ?? data.user.verified),
+            avatarUrl: data.user.avatarUrl || '/icon.png',
+            bannerUrl: data.user.bannerUrl || '/images/og-image.jpg',
+            bio: data.user.bio || 'Creator on Xhare.',
+          },
+          data.accessToken,
+        );
+        toast.success(`Welcome back, ${user.displayName}!`);
+        router.replace(safeNext);
+        return;
+      }
+      const msg = json?.detail || json?.error?.detail || json?.message || 'Invalid verification code.';
+      setTwoFaError(msg);
+      toast.error(msg);
+    } catch {
+      setTwoFaError('Unable to reach server. Please try again.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  if (twoFaChallenge) {
+    return (
+      <AuthShell
+        title="Two-factor verification"
+        subtitle={
+          twoFaChallenge.method === 'sms'
+            ? `Enter the 6-digit SMS code sent to ${twoFaChallenge.maskedPhone || 'your verified phone'}.`
+            : 'Enter the 6-digit code from your authenticator app, or a backup recovery code.'
+        }
+        narrow
+      >
+        <form onSubmit={handleVerify2fa} className="space-y-4" noValidate>
+          <FormField label="Verification or recovery code" htmlFor="login-2fa-code" required error={twoFaError}>
+            <input
+              id="login-2fa-code"
+              type="text"
+              autoComplete="one-time-code"
+              autoFocus
+              value={twoFaCode}
+              onChange={(e) => setTwoFaCode(e.target.value)}
+              placeholder="123456 or backup code"
+              className={controlClass}
+            />
+          </FormField>
+          <Button type="submit" fullWidth loading={submitting}>
+            Verify &amp; Log in
+          </Button>
+          <button
+            type="button"
+            onClick={() => {
+              setTwoFaChallenge(null);
+              setTwoFaCode('');
+              setTwoFaError(undefined);
+            }}
+            className="w-full text-center text-xs font-semibold text-muted hover:text-fg"
+          >
+            &larr; Back to password login
+          </button>
+        </form>
+      </AuthShell>
+    );
+  }
 
   return (
     <AuthShell

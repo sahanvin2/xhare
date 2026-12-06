@@ -27,9 +27,14 @@ export async function GET(req: NextRequest) {
   const redirectUri = req.cookies.get('xhare_oauth_redirect_uri')?.value || origin;
 
   try {
+    const fwdHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+    const ua = req.headers.get('user-agent');
+    const fwdFor = req.headers.get('x-forwarded-for') || req.headers.get('cf-connecting-ip');
+    if (ua) fwdHeaders['user-agent'] = ua;
+    if (fwdFor) fwdHeaders['x-forwarded-for'] = fwdFor;
     const exchangeRes = await fetch(`${apiInternal}/api/v1/auth/oauth/google/exchange`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: fwdHeaders,
       body: JSON.stringify({ code, redirectUri }),
     });
 

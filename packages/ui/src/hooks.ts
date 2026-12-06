@@ -176,14 +176,28 @@ export function useVisibilityPlayback(
   const onAutoplayBlockedRef = useRef(onAutoplayBlocked);
   onAutoplayBlockedRef.current = onAutoplayBlocked;
 
-  const isBlockedByOtherFullscreen = useCallback((video: HTMLVideoElement): boolean => {
-    if (typeof document === 'undefined') return false;
-    const fsEl = document.fullscreenElement || document.querySelector('[data-xhare-fullscreen="true"]');
-    if (fsEl && !fsEl.contains(video)) {
-      return true;
-    }
-    return false;
+  const getActiveFullscreenElement = useCallback((): Element | null => {
+    if (typeof document === 'undefined') return null;
+    const doc = document as Document & { webkitFullscreenElement?: Element | null };
+    return (
+      doc.fullscreenElement ||
+      doc.webkitFullscreenElement ||
+      document.querySelector('[data-xhare-fullscreen="true"]')
+    );
   }, []);
+
+  const isBlockedByOtherFullscreen = useCallback(
+    (video: HTMLVideoElement): boolean => {
+      const vid = video as HTMLVideoElement & { webkitDisplayingFullscreen?: boolean };
+      if (vid.webkitDisplayingFullscreen) return false;
+      const fsEl = getActiveFullscreenElement();
+      if (fsEl && !fsEl.contains(video)) {
+        return true;
+      }
+      return false;
+    },
+    [getActiveFullscreenElement],
+  );
 
   const tryPlay = useCallback(
     (video: HTMLVideoElement) => {
@@ -287,7 +301,11 @@ export function useVisibilityPlayback(
           }
         } else {
           // Do not pause if THIS video is currently inside the active fullscreen element
-          const fsEl = document.fullscreenElement || document.querySelector('[data-xhare-fullscreen="true"]');
+          const vid = video as HTMLVideoElement & { webkitDisplayingFullscreen?: boolean };
+          if (vid.webkitDisplayingFullscreen) {
+            return;
+          }
+          const fsEl = getActiveFullscreenElement();
           if (fsEl && fsEl.contains(video)) {
             return;
           }
@@ -295,7 +313,7 @@ export function useVisibilityPlayback(
           setPaused(true);
         }
       },
-      { threshold: [0, 0.7, 1] },
+      { threshold: Array.from(new Set([0, Math.min(1, Math.max(0, threshold)), 1])).sort((a, b) => a - b) },
     );
 
     observer.observe(video);
@@ -304,7 +322,7 @@ export function useVisibilityPlayback(
       video.removeEventListener('play', handleNativePlay);
       video.removeEventListener('pause', handleNativePause);
     };
-  }, [isBlockedByOtherFullscreen, tryPlay]);
+  }, [getActiveFullscreenElement, isBlockedByOtherFullscreen, threshold, tryPlay]);
 
   const play = useCallback(() => {
     userPausedRef.current = false;

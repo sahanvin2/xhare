@@ -48,6 +48,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
   final Map<String, XharePlayerHandle> _reelHandles = {};
   final Set<String> _followedIds = {};
   final Set<String> _expandedCaptions = {};
+  final Set<String> _landscapeVideoIds = {};
   bool _reelsMuted = false;
   bool _reelsCleanMode = false;
   bool _guestPromptShown = false;
@@ -673,6 +674,26 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
                 initialMuted: _reelsMuted,
                 onCleanModeChanged: (val) => setState(() => _reelsCleanMode = val),
                 onMuteChanged: (m) => setState(() => _reelsMuted = m),
+                onLandscapeDetected: (isLand) {
+                  if (isLand && !_landscapeVideoIds.contains(v.id) && mounted) {
+                    setState(() => _landscapeVideoIds.add(v.id));
+                  }
+                },
+                onDoubleTapLike: () async {
+                  if (v.liked) return;
+                  if (!await requireSignedIn(context)) return;
+                  final optimistic = v.copyWith(
+                    liked: true,
+                    likeCount: (v.likeCount + 1).clamp(0, 9999999),
+                  );
+                  _syncVideoUpdate(optimistic);
+                  try {
+                    await _repo.toggleVideoLike(v.id);
+                  } catch (e) {
+                    _syncVideoUpdate(v);
+                    if (mounted) showXhareToast(context, e.toString(), isError: true);
+                  }
+                },
                 handle: handle,
               ),
 
@@ -726,7 +747,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
                       tooltip: _reelsMuted ? 'Unmute' : 'Mute',
                       onTap: handle.toggleMute,
                     ),
-                    if (isLong) ...[
+                    if (isLong || _landscapeVideoIds.contains(v.id)) ...[
                       const SizedBox(width: 8),
                       _ReelTopButton(
                         icon: XhareIcons.rotateRight,
@@ -738,9 +759,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
                     _ReelTopButton(
                       icon: XhareIcons.expand,
                       tooltip: 'Watch Fullscreen',
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute(builder: (_) => VideoWatchScreen(video: v)),
-                      ),
+                      onTap: () => handle.openTheater(),
                     ),
                   ],
                 ),
@@ -1401,6 +1420,20 @@ class _PostFeedCard extends StatelessWidget {
                         thumbUrl: post.videoPosterUrl ?? post.coverUrl ?? '',
                         title: post.videoTitle ?? post.title,
                         autoPlay: false,
+                        onDoubleTapLike: () async {
+                          if (post.liked) return;
+                          if (!await requireSignedIn(context)) return;
+                          onUpdated(post.copyWith(
+                            liked: true,
+                            likeCount: (post.likeCount + 1).clamp(0, 999999),
+                          ));
+                          try {
+                            await XhareRepository.instance.togglePostLike(post.id);
+                          } catch (e) {
+                            onUpdated(post);
+                            if (context.mounted) showXhareToast(context, e.toString(), isError: true);
+                          }
+                        },
                       )
                     : XhareNetworkImage(imageUrl: post.coverUrl!, fit: BoxFit.cover),
               ),
@@ -1651,6 +1684,20 @@ class _VideoFeedCard extends StatelessWidget {
                 viewCount: video.viewCount,
                 fit: BoxFit.contain,
                 autoPlay: false,
+                onDoubleTapLike: () async {
+                  if (video.liked) return;
+                  if (!await requireSignedIn(context)) return;
+                  onUpdated(video.copyWith(
+                    liked: true,
+                    likeCount: (video.likeCount + 1).clamp(0, 999999),
+                  ));
+                  try {
+                    await XhareRepository.instance.toggleVideoLike(video.id);
+                  } catch (e) {
+                    onUpdated(video);
+                    if (context.mounted) showXhareToast(context, e.toString(), isError: true);
+                  }
+                },
               ),
             ),
           ),

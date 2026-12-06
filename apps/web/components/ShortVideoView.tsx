@@ -13,7 +13,7 @@ interface ShortVideoViewProps {
   id: string;
 }
 
-const PLAYER_HEIGHT = 'h-[calc(100dvh-112px)] md:h-[100dvh]';
+const PLAYER_HEIGHT = 'h-[calc(100dvh-140px)] md:h-[100dvh]';
 
 /**
  * Full-viewport video viewer: centers the portrait or landscape player cleanly

@@ -49,12 +49,23 @@ class AppConfig {
   static String get apiOrigin =>
       apiBaseUrl.replaceFirst(RegExp(r'/api/v1/?$'), '');
 
+  /// Rewrites legacy `a.xhare.cc` links to canonical `https://xhare.cc`
+  /// so old post PDFs, downloads, and shared URLs open cleanly without dead redirects.
+  static String normalizeXhareUrl(String? raw) {
+    final trimmed = (raw ?? '').trim();
+    if (trimmed.isEmpty) return '';
+    return trimmed.replaceFirst(
+      RegExp(r'^https?://a\.xhare\.cc(?=/|$|\?|#)', caseSensitive: false),
+      apiOrigin,
+    );
+  }
+
   /// Resolves relative storage keys, local dev origins, bundled assets, and
   /// hotlink-protected Bunny CDN / Backblaze B2 URLs through the server-side
   /// WebP auto-optimizer & disk cache so all thumbnails (including .avif and
   /// large raw PNGs/JPGs) load ultra-fast with zero quality drop and low bandwidth.
   static String resolveMediaUrl(String? raw, {String fallback = '', int maxWidth = 720}) {
-    final val = (raw ?? '').trim();
+    final val = normalizeXhareUrl(raw);
     if (val.isEmpty) return fallback;
     if (val.startsWith('asset:') || val.startsWith('data:')) {
       return val;
@@ -70,6 +81,19 @@ class AppConfig {
         lowerVal.contains('.ogg') ||
         lowerVal.contains('.vtt') ||
         lowerVal.contains('.srt') ||
+        lowerVal.contains('.pdf') ||
+        lowerVal.contains('.zip') ||
+        lowerVal.contains('.rar') ||
+        lowerVal.contains('.7z') ||
+        lowerVal.contains('.doc') ||
+        lowerVal.contains('.docx') ||
+        lowerVal.contains('.xls') ||
+        lowerVal.contains('.xlsx') ||
+        lowerVal.contains('.ppt') ||
+        lowerVal.contains('.pptx') ||
+        lowerVal.contains('.txt') ||
+        lowerVal.contains('.csv') ||
+        lowerVal.contains('.apk') ||
         lowerVal.contains('subtitles%2f') ||
         lowerVal.contains('subtitles/') ||
         lowerVal.contains('/audio');

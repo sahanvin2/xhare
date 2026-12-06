@@ -1,43 +1,92 @@
 'use client';
 
-import { useState } from 'react';
+import { Suspense, useCallback, useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
-import { useRouter } from 'next/navigation';
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 
-import { verifyEmailSchema } from '@xhare/config';
-import { Button, FormField, controlClass } from '@xhare/ui';
+import { Button, EmptyState, FormField, controlClass, useToast } from '@xhare/ui';
 
 import { AuthShell } from '@/components/AuthShell';
-import { useAuth } from '@/lib/store';
+import { getApiBase } from '@/lib/api-base';
 
-/**
- * Email verification step. Accepts the token from the verification email (mock
- * accepts any non-empty token) and signs the user in.
- */
-export default function VerifyEmailPage() {
-  const router = useRouter();
-  const login = useAuth((state) => state.login);
-  const [token, setToken] = useState('');
+function VerifyEmailContent() {
+  const searchParams = useSearchParams();
+  const toast = useToast();
+  const urlToken = (searchParams.get('token') || '').trim();
+
+  const [token, setToken] = useState(urlToken);
   const [error, setError] = useState<string | undefined>();
   const [submitting, setSubmitting] = useState(false);
+  const [verified, setVerified] = useState(false);
+
+  const verify = useCallback(
+    async (candidate: string) => {
+      const clean = candidate.trim();
+      if (!clean) {
+        setError('Please enter your verification token.');
+        return;
+      }
+      setError(undefined);
+      setSubmitting(true);
+      try {
+        const res = await fetch(`${getApiBase()}/auth/verify-email`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token: clean }),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          const msg = json?.detail || json?.error?.detail || json?.message || 'Verification link is invalid or expired.';
+          setError(msg);
+          return;
+        }
+        setVerified(true);
+        toast.success('Email verified successfully!');
+      } catch {
+        setError('Unable to reach the server. Please try again.');
+      } finally {
+        setSubmitting(false);
+      }
+    },
+    [toast],
+  );
+
+  useEffect(() => {
+    if (urlToken) {
+      void verify(urlToken);
+    }
+  }, [urlToken, verify]);
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const parsed = verifyEmailSchema.safeParse({ token });
-    if (!parsed.success) {
-      setError(parsed.error.flatten().fieldErrors.token?.[0]);
-      return;
-    }
-    setError(undefined);
-    setSubmitting(true);
-    login();
-    router.push('/');
+    void verify(token);
   };
+
+  if (verified) {
+    return (
+      <AuthShell title="Email verified" narrow>
+        <EmptyState
+          icon="check"
+          title="You're all set!"
+          description="Your XHARE email address has been verified. You can now log in and start creating."
+          action={
+            <Link
+              href="/login"
+              className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-5 text-sm font-semibold text-white transition-colors hover:brightness-110"
+            >
+              Continue to XHARE
+            </Link>
+          }
+        />
+      </AuthShell>
+    );
+  }
 
   return (
     <AuthShell
       title="Verify your email"
-      subtitle="Enter the verification token we sent to your inbox."
+      subtitle="Open the verification link from your inbox or paste the token below."
       narrow
     >
       <form onSubmit={handleSubmit} className="space-y-4" noValidate>
@@ -48,22 +97,28 @@ export default function VerifyEmailPage() {
             autoComplete="one-time-code"
             value={token}
             onChange={(event) => setToken(event.target.value)}
-            placeholder="e.g. 8f3a2c1d"
+            placeholder="Paste verification token"
             aria-invalid={Boolean(error)}
-            aria-describedby={error ? 'verify-token-error' : undefined}
             className={controlClass}
           />
         </FormField>
         <Button type="submit" fullWidth loading={submitting}>
-          Verify
+          {submitting ? 'Verifying...' : 'Verify email'}
         </Button>
       </form>
       <div className="mt-4 text-center text-sm text-muted">
-        Didn&apos;t receive it?{' '}
-        <button type="button" className="font-semibold text-accent hover:underline">
-          Resend email
-        </button>
+        <Link href="/login" className="font-semibold text-accent hover:underline">
+          Back to log in
+        </Link>
       </div>
     </AuthShell>
+  );
+}
+
+export default function VerifyEmailPage() {
+  return (
+    <Suspense fallback={null}>
+      <VerifyEmailContent />
+    </Suspense>
   );
 }

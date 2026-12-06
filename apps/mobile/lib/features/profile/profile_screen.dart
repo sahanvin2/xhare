@@ -9,6 +9,7 @@ import '../../models/xhare_models.dart';
 import '../../services/xhare_repository.dart';
 import '../../state/app_state.dart';
 import '../../widgets/xhare_dropdown.dart';
+import '../../widgets/xhare_onboarding_tour.dart';
 import '../../widgets/xhare_widgets.dart';
 import '../admin/admin_console_screen.dart';
 import '../posts/post_detail_screen.dart';
@@ -274,6 +275,15 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                 },
               ),
               _MenuRow(
+                icon: XhareIcons.sparkles,
+                title: 'Replay App Guide',
+                subtitle: 'Interactive quick spotlight tour',
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  triggerXhareOnboardingTour();
+                },
+              ),
+              _MenuRow(
                 icon: Icons.help_outline_rounded,
                 title: context.l10n.t('menu.helpSupport'),
                 subtitle: 'Community Guidelines & FAQs',
@@ -327,13 +337,13 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
 
     const bannerPresets = [
       ('Xhare Brand', 'assets/images/og_image.jpg'),
-      ('Crimson Pulse', 'https://a.xhare.cc/images/og-image.jpg'),
+      ('Crimson Pulse', 'https://xhare.cc/images/og-image.jpg'),
       ('Midnight Slate', ''),
     ];
     const avatarPresets = [
-      'https://a.xhare.cc/icon.png',
-      'https://a.xhare.cc/images/logo-dark.png',
-      'https://a.xhare.cc/images/logo.png',
+      'https://xhare.cc/icon.png',
+      'https://xhare.cc/images/logo-dark.png',
+      'https://xhare.cc/images/logo.png',
     ];
 
     await showModalBottomSheet<void>(
@@ -515,7 +525,7 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                   TextField(
                     controller: websiteCtrl,
                     keyboardType: TextInputType.url,
-                    decoration: const InputDecoration(labelText: 'Website', hintText: 'https://a.xhare.cc'),
+                    decoration: const InputDecoration(labelText: 'Website', hintText: 'https://xhare.cc'),
                   ),
                   const SizedBox(height: 10),
                   TextField(
@@ -1386,8 +1396,9 @@ class _AuthFormViewState extends State<_AuthFormView> {
   final _identifierCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
   final _usernameCtrl = TextEditingController();
-  DateTime _selectedDob = DateTime(2002, 1, 1);
+  DateTime? _selectedDob;
   String _gender = 'PREFER_NOT_TO_SAY';
+  bool _agreeTerms = false;
   bool _isSignup = false;
   bool _busy = false;
   bool _obscure = true;
@@ -1400,15 +1411,13 @@ class _AuthFormViewState extends State<_AuthFormView> {
     super.dispose();
   }
 
-  String get _formattedDob =>
-      '${_selectedDob.year.toString().padLeft(4, '0')}-${_selectedDob.month.toString().padLeft(2, '0')}-${_selectedDob.day.toString().padLeft(2, '0')}';
-
   Future<void> _pickDob() async {
     final now = DateTime.now();
     final maxDate = DateTime(now.year - 13, now.month, now.day);
+    final initial = _selectedDob ?? DateTime(now.year - 20, now.month, now.day);
     final picked = await showDatePicker(
       context: context,
-      initialDate: _selectedDob.isAfter(maxDate) ? maxDate : _selectedDob,
+      initialDate: initial.isAfter(maxDate) ? maxDate : initial,
       firstDate: DateTime(1925, 1, 1),
       lastDate: maxDate,
       helpText: 'Select Date of Birth (13+)',
@@ -1425,23 +1434,57 @@ class _AuthFormViewState extends State<_AuthFormView> {
       showXhareToast(context, context.l10n.t('auth.enterCredentials'), isError: true);
       return;
     }
+    if (_isSignup) {
+      if (!id.contains('@')) {
+        showXhareToast(context, 'Enter a valid email address.', isError: true);
+        return;
+      }
+      if (_usernameCtrl.text.trim().length < 3) {
+        showXhareToast(context, 'Username must be at least 3 characters.', isError: true);
+        return;
+      }
+      if (_selectedDob == null) {
+        showXhareToast(context, 'Please select your Date of Birth (13+ required).', isError: true);
+        return;
+      }
+      if (xhareCalculateAge(_selectedDob!) < 13) {
+        showXhareToast(context, 'You must be at least 13 years old to use XHARE.', isError: true);
+        return;
+      }
+      if (pass.length < 10) {
+        showXhareToast(context, 'Password must be at least 10 characters.', isError: true);
+        return;
+      }
+      if (!_agreeTerms) {
+        showXhareToast(context, 'Please agree to the Terms of Service & Privacy Policy.', isError: true);
+        return;
+      }
+    }
     setState(() => _busy = true);
     try {
       final state = XhareStateScope.of(context);
       if (_isSignup) {
         await state.signup(
-          email: id,
+          email: id.toLowerCase(),
           password: pass,
-          username: _usernameCtrl.text.trim(),
-          dob: _formattedDob,
+          username: _usernameCtrl.text.trim().toLowerCase(),
+          dob: xhareFormatDobIso(_selectedDob!),
           gender: _gender,
         );
       } else {
         await state.login(id, pass);
       }
       if (mounted) showXhareToast(context, context.l10n.t('auth.welcome'));
+    } on TwoFactorRequiredException catch (challenge) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      final verified = await showXhare2faChallengeDialog(context, challenge);
+      if (verified && mounted) {
+        showXhareToast(context, context.l10n.t('auth.welcome'));
+      }
+      return;
     } catch (e) {
-      if (mounted) showXhareToast(context, e.toString(), isError: true);
+      if (mounted) showXhareToast(context, ApiClient.extractError(e), isError: true);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -1516,7 +1559,19 @@ class _AuthFormViewState extends State<_AuthFormView> {
                 prefixIcon: const Icon(XhareIcons.cake, size: 17),
                 suffixIcon: const Icon(XhareIcons.angleDown, size: 15),
               ),
-              child: Text(_formattedDob, style: const TextStyle(fontWeight: FontWeight.w700)),
+              child: _selectedDob == null
+                  ? Text(
+                      'Tap to select birth date (13+)',
+                      style: TextStyle(color: context.palette.textMuted, fontWeight: FontWeight.w500),
+                    )
+                  : Text(
+                      () {
+                        final age = xhareCalculateAge(_selectedDob!);
+                        final tier = age < 18 ? 'Teen 13–17' : '18+';
+                        return '${xhareFormatDobIso(_selectedDob!)}  ·  Age $age ($tier)';
+                      }(),
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
             ),
           ),
           const SizedBox(height: 12),
@@ -1538,7 +1593,7 @@ class _AuthFormViewState extends State<_AuthFormView> {
           obscureText: _obscure,
           onSubmitted: (_) => _submit(),
           decoration: InputDecoration(
-            hintText: context.l10n.t('auth.password'),
+            hintText: _isSignup ? '${context.l10n.t('auth.password')} (10+ chars)' : context.l10n.t('auth.password'),
             prefixIcon: const Icon(XhareIcons.lock, size: 17),
             suffixIcon: IconButton(
               icon: Icon(_obscure ? XhareIcons.eye : XhareIcons.eyeCrossed, size: 17),
@@ -1546,7 +1601,50 @@ class _AuthFormViewState extends State<_AuthFormView> {
             ),
           ),
         ),
-        const SizedBox(height: 18),
+        if (!_isSignup)
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              onPressed: () => showXhareForgotPasswordSheet(
+                context,
+                initialEmail: _identifierCtrl.text.contains('@') ? _identifierCtrl.text.trim() : '',
+              ),
+              child: Text(
+                'Forgot password?',
+                style: TextStyle(
+                  color: context.palette.primary,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          )
+        else
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: InkWell(
+              onTap: () => setState(() => _agreeTerms = !_agreeTerms),
+              borderRadius: BorderRadius.circular(12),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Checkbox(
+                    value: _agreeTerms,
+                    activeColor: XhareColors.primary,
+                    visualDensity: VisualDensity.compact,
+                    onChanged: (v) => setState(() => _agreeTerms = v == true),
+                  ),
+                  Expanded(
+                    child: Text(
+                      'I am 13+ and agree to the Terms of Service & Privacy Policy.',
+                      style: TextStyle(fontSize: 12, color: context.palette.textMuted),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        const SizedBox(height: 14),
         FilledButton(
           onPressed: _busy ? null : _submit,
           style: FilledButton.styleFrom(
@@ -1584,7 +1682,7 @@ class _AuthFormViewState extends State<_AuthFormView> {
                       text: _isSignup
                           ? context.l10n.t('auth.login')
                           : context.l10n.t('auth.createAccount'),
-                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
+                      style: TextStyle(color: context.palette.primary, fontWeight: FontWeight.w800),
                     ),
                   ],
                 ),

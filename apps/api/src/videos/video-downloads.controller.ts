@@ -29,4 +29,20 @@ export class VideoDownloadsController {
   async file(@Param("id") id: string, @Query("ticket") ticket = "", @Req() req: Request, @Res() res: Response) {
     await this.downloads.send(id, ticket, res, req.headers.range);
   }
+
+  @Public()
+  @Get(":id/hls-audio")
+  @ApiOperation({ summary: "Return an HLS master/wrapper playlist with the requested audio language marked DEFAULT=YES (zero segment proxying)." })
+  async hlsAudio(
+    @Param("id") id: string,
+    @Query("lang") lang = "en",
+    @Query("quality") quality = "",
+    @Res() res: Response,
+  ) {
+    const manifest = await this.downloads.buildAudioSelectedPlaylist(id, lang, quality);
+    res.setHeader("Content-Type", "application/vnd.apple.mpegurl; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=120");
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.send(manifest);
+  }
 }

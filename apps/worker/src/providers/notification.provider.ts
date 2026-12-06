@@ -85,8 +85,11 @@ export class SmtpEmailDigestProvider implements EmailDigestProvider {
       .replace(/^(email-smtp\.[a-z0-9-]+)\.amazonaws\.com$/, "$1.api.aws");
     const port = Number(process.env.SMTP_PORT || "465");
     const secure = process.env.SMTP_SECURE !== "false";
-    const user = process.env.SMTP_USER || "";
-    const pass = process.env.SMTP_PASS || "";
+    const region = process.env.AWS_SES_REGION || "ap-southeast-2";
+    const user = process.env.SMTP_USER || process.env.AWS_SES_ACCESS_KEY_ID || "";
+    const rawPass = process.env.SMTP_PASS || "";
+    const iamSecret = process.env.AWS_SES_SECRET_ACCESS_KEY || "";
+    const pass = rawPass || (iamSecret ? deriveAwsSesSmtpPassword(iamSecret, region) : "");
     this.fromAddress = process.env.SMTP_FROM || "Xhare <noreply@xhare.cc>";
 
     if (user && pass) {
@@ -117,7 +120,7 @@ export class SmtpEmailDigestProvider implements EmailDigestProvider {
       throw new Error("SMTP is not configured for activity email.");
     }
     const site = (process.env.NEXT_PUBLIC_SITE_URL || "https://xhare.cc").replace(/\/+$/, "");
-    const secret = process.env.JWT_SECRET || "";
+    const secret = process.env.JWT_SECRET || process.env.JWT_ACCESS_SECRET || "";
     const signature = userId && secret ? createHmac("sha256", secret).update(`email-unsubscribe:${userId}`).digest("hex") : "";
     const unsubscribe = signature ? `${site}/api/v1/notifications/email/unsubscribe?uid=${encodeURIComponent(userId!)}&token=${signature}` : "";
     const highlightsText = (extras?.highlights ?? [])
@@ -172,6 +175,16 @@ export class SmtpEmailDigestProvider implements EmailDigestProvider {
 
 export const StubWebPushProvider = VapidWebPushProvider;
 export const StubEmailDigestProvider = SmtpEmailDigestProvider;
+
+function deriveAwsSesSmtpPassword(secretAccessKey: string, region: string): string {
+  const hmac = (key: Buffer | string, msg: string) => createHmac("sha256", key).update(msg).digest();
+  let sig = hmac(`AWS4${secretAccessKey}`, "11111111");
+  sig = hmac(sig, region);
+  sig = hmac(sig, "ses");
+  sig = hmac(sig, "aws4_request");
+  sig = hmac(sig, "SendRawEmail");
+  return Buffer.concat([Buffer.from([0x04]), sig]).toString("base64");
+}
 
 export interface MobileDeviceRecord {
   id: string;
@@ -287,7 +300,13 @@ export class FcmPushProvider {
           message: {
             token: device.token,
             notification: { title: payload.title, body: payload.body },
-            android: { notification: { channel_id: "xhare_activity", icon: "ic_notification" } },
+            android: {
+              notification: {
+                channel_id: "xhare_activity",
+                icon: "ic_notification",
+                color: "#FE2C55",
+              },
+            },
             data: dataStrings,
           },
         }),

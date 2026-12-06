@@ -1,4 +1,4 @@
-import { createHmac, randomBytes } from "crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "crypto";
 
 const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 
@@ -71,11 +71,22 @@ export function totp(secret: string, stepSeconds = 30, digits = 6, at = Date.now
   return String(binary % modulus).padStart(digits, "0");
 }
 
-/** Verify a code against a secret, allowing one step of clock drift. */
+/** Verify a code against a base32 secret in constant time, allowing one step of clock drift. */
 export function totpVerify(secret: string, code: string): boolean {
+  const clean = String(code || "").trim();
+  if (!/^\d{6}$/.test(clean) || !secret) return false;
   const now = Date.now();
-  for (const drift of [-30_000, 0, 30_000]) {
-    if (totp(secret, 30, 6, now + drift) === code) return true;
+  const actualBuf = Buffer.from(clean, "utf8");
+  try {
+    for (const drift of [-30_000, 0, 30_000]) {
+      const expected = totp(secret, 30, 6, now + drift);
+      const expectedBuf = Buffer.from(expected, "utf8");
+      if (actualBuf.length === expectedBuf.length && timingSafeEqual(actualBuf, expectedBuf)) {
+        return true;
+      }
+    }
+  } catch {
+    return false;
   }
   return false;
 }

@@ -150,14 +150,25 @@ class MainActivity : FlutterActivity() {
                         val swDp = resources.configuration.smallestScreenWidthDp
                         val category = if (swDp >= 600) "Tablet" else "Mobile"
 
+                        val pkgVersion = try {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0)).versionName
+                            } else {
+                                @Suppress("DEPRECATION")
+                                packageManager.getPackageInfo(packageName, 0).versionName
+                            }
+                        } catch (_: Exception) {
+                            null
+                        } ?: "1.0.10"
+
                         result.success(
                             mapOf(
                                 "deviceModel" to deviceModel,
                                 "deviceCategory" to category,
                                 "osName" to "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
-                                "browserName" to "XHARE Android App v1.0",
+                                "browserName" to "XHARE Android App v$pkgVersion",
                                 "appPlatform" to "ANDROID_APP",
-                                "appVersion" to "1.0.0",
+                                "appVersion" to pkgVersion,
                                 "cpuCores" to Runtime.getRuntime().availableProcessors(),
                                 "ramGb" to ramGb,
                                 "batteryLevel" to batLevel,
@@ -171,9 +182,9 @@ class MainActivity : FlutterActivity() {
                                 "deviceModel" to "Android Device",
                                 "deviceCategory" to "Mobile",
                                 "osName" to "Android",
-                                "browserName" to "XHARE Android App v1.0",
+                                "browserName" to "XHARE Android App v1.0.10",
                                 "appPlatform" to "ANDROID_APP",
-                                "appVersion" to "1.0.0"
+                                "appVersion" to "1.0.10"
                             )
                         )
                     }

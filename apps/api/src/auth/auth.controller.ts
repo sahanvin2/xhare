@@ -60,7 +60,29 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const tokens = await this.auth.login(body, { userAgent: req.get("user-agent"), ip: req.ip });
+    const result = await this.auth.login(body, { userAgent: req.get("user-agent"), ip: req.ip });
+    if ("requires2fa" in result) {
+      return result;
+    }
+    this.setAuthCookies(res, result);
+    const isMobileClient = req.get("x-client-type")?.toLowerCase() === "mobile";
+    return {
+      accessToken: result.accessToken,
+      ...(isMobileClient ? { refreshToken: result.refreshToken } : {}),
+      sessionId: result.sessionId,
+      user: result.user,
+    };
+  }
+
+  @Public()
+  @Post("login/2fa")
+  @ApiOperation({ summary: "Complete a 2FA login challenge using TOTP, SMS OTP, or a backup recovery code." })
+  async verifyLogin2fa(
+    @Body() body: { challengeToken?: string; code?: string },
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const tokens = await this.auth.verifyLogin2fa(body, { userAgent: req.get("user-agent"), ip: req.ip });
     this.setAuthCookies(res, tokens);
     const isMobileClient = req.get("x-client-type")?.toLowerCase() === "mobile";
     return {

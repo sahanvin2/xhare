@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../core/config/app_config.dart';
 import '../../core/theme/xhare_icons.dart';
 import '../../core/theme/xhare_theme.dart';
 import '../../models/xhare_models.dart';
@@ -496,10 +497,35 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                       title: Text(att.label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
                       subtitle: Text('${att.provider}${att.fileSize != null ? ' \u00b7 ${att.fileSize}' : ''}'),
                       trailing: const Icon(XhareIcons.angleRight, size: 15),
-                      onTap: () {
+                      onTap: () async {
+                        final messenger = ScaffoldMessenger.of(context);
+                        final rawUrl = AppConfig.normalizeXhareUrl(att.url);
+                        final resolved = AppConfig.resolveMediaUrl(rawUrl, fallback: rawUrl);
+                        final uri = Uri.tryParse(resolved);
+                        if (uri == null) {
+                          messenger.showSnackBar(
+                            const SnackBar(content: Text('Invalid download link.')),
+                          );
+                          return;
+                        }
                         _repo.recordAttachmentDownload(_post.id, att.id);
-                        final uri = Uri.tryParse(att.url);
-                        if (uri != null) launchUrl(uri, mode: LaunchMode.externalApplication);
+                        try {
+                          final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+                          if (!ok) {
+                            final fallbackOk = await launchUrl(uri, mode: LaunchMode.inAppBrowserView);
+                            if (!fallbackOk && mounted) {
+                              messenger.showSnackBar(
+                                const SnackBar(content: Text('Could not open file. Please check your browser app.')),
+                              );
+                            }
+                          }
+                        } catch (_) {
+                          if (mounted) {
+                            messenger.showSnackBar(
+                              const SnackBar(content: Text('Could not open download link.')),
+                            );
+                          }
+                        }
                       },
                     ),
                   ),

@@ -33,7 +33,7 @@ class HelpArticleScreen extends StatefulWidget {
 }
 
 class _HelpArticleScreenState extends State<HelpArticleScreen> {
-  static const String _webBaseUrl = 'https://a.xhare.cc';
+  static const String _webBaseUrl = 'https://xhare.cc';
 
   final ScrollController _scrollCtrl = ScrollController();
   HelpArticle? _article;
@@ -289,7 +289,7 @@ class _HelpArticleScreenState extends State<HelpArticleScreen> {
                 const SizedBox(height: 4),
                 Text(
                   sent
-                      ? 'We sent a single-use reset link to ${emailCtrl.text.trim()}. It expires in 30 minutes.'
+                      ? 'We sent a single-use reset link to ${emailCtrl.text.trim()}. It expires in 1 hour.'
                       : 'Enter the email associated with your Xhare account and we will send a reset link.',
                   style: TextStyle(
                     fontSize: 12,

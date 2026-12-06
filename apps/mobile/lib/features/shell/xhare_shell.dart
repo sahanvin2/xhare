@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import '../../core/theme/xhare_icons.dart';
@@ -6,6 +7,7 @@ import '../../l10n/app_strings.dart';
 import '../../services/xhare_repository.dart';
 import '../../services/xhare_telemetry_service.dart';
 import '../../state/app_state.dart';
+import '../../widgets/xhare_onboarding_tour.dart';
 import '../../widgets/xhare_widgets.dart';
 import '../create/create_sheet.dart';
 import '../discover/discover_screen.dart';
@@ -28,12 +30,94 @@ class _XhareShellScreenState extends State<XhareShellScreen> {
   int _tabIndex = 0; // 0 Home, 1 Discover, 2 Messages, 3 Profile
   String? _promptedOnboardingForUserId;
   final ValueNotifier<HomeSection> _homeSectionCtrl = ValueNotifier<HomeSection>(HomeSection.all);
+  final GlobalKey _tourHomeKey = GlobalKey(debugLabel: 'tour-home');
+  final GlobalKey _tourDiscoverKey = GlobalKey(debugLabel: 'tour-discover');
+  final GlobalKey _tourCreateKey = GlobalKey(debugLabel: 'tour-create');
+  final GlobalKey _tourMessagesKey = GlobalKey(debugLabel: 'tour-messages');
+  final GlobalKey _tourSearchKey = GlobalKey(debugLabel: 'tour-search');
+  final GlobalKey _tourProfileKey = GlobalKey(debugLabel: 'tour-profile');
+  bool _showTour = false;
+  Timer? _tourTimer;
 
   @override
   void initState() {
     super.initState();
     XhareRepository.instance.navigateToVideosTick.addListener(_onNavigateToVideos);
+    xhareOnboardingReplayTick.addListener(_onReplayTour);
+    _tourTimer = Timer(const Duration(milliseconds: 1400), () async {
+      if (!mounted) return;
+      final show = await XhareOnboardingTourOverlay.shouldShow(context);
+      if (mounted && show && (ModalRoute.of(context)?.isCurrent ?? true)) {
+        setState(() => _showTour = true);
+      }
+    });
   }
+
+  void _onReplayTour() {
+    if (!mounted) return;
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    setState(() {
+      _tabIndex = 0;
+      _showTour = true;
+    });
+  }
+
+  List<XhareTourStep> _buildTourSteps() => [
+        XhareTourStep(
+          id: 'mobile-home',
+          targetKey: _tourHomeKey,
+          icon: XhareIcons.home,
+          area: 'Home Feed',
+          message:
+              'Hey! Welcome to XHARE 👋 Watch short reels and full videos here with Sinhala/English audio switching, AI subtitles, and double-tap to like.',
+          preferAbove: true,
+        ),
+        XhareTourStep(
+          id: 'mobile-discover',
+          targetKey: _tourDiscoverKey,
+          icon: XhareIcons.compass,
+          area: 'Discover Everything',
+          message:
+              'Tap Discover to explore 9 Arcade Mini-Games, Music, LIVE rooms, Communities, and Posts in one place.',
+          preferAbove: true,
+        ),
+        XhareTourStep(
+          id: 'mobile-create',
+          targetKey: _tourCreateKey,
+          icon: XhareIcons.plus,
+          area: 'Create & Upload',
+          message:
+              'Tap this pink + button anytime to upload videos, publish posts/articles, or share music tracks!',
+          preferAbove: true,
+        ),
+        XhareTourStep(
+          id: 'mobile-messages',
+          targetKey: _tourMessagesKey,
+          icon: XhareIcons.comments,
+          area: 'Direct Messages',
+          message:
+              'Chat 1-on-1 in real time with creators and friends right inside Messages.',
+          preferAbove: true,
+        ),
+        XhareTourStep(
+          id: 'mobile-search',
+          targetKey: _tourSearchKey,
+          icon: XhareIcons.search,
+          area: 'Quick Search',
+          message:
+              'Use this button anytime to search creators, videos, communities, and songs.',
+          preferAbove: false,
+        ),
+        XhareTourStep(
+          id: 'mobile-profile',
+          targetKey: _tourProfileKey,
+          icon: XhareIcons.user,
+          area: 'Profile & Settings',
+          message:
+              'Sign in, open Creator Studio, switch themes/languages, or replay this guide anytime from your Profile. Enjoy XHARE!',
+          preferAbove: true,
+        ),
+      ];
 
   void _onNavigateToVideos() {
     if (!mounted) return;
@@ -45,6 +129,8 @@ class _XhareShellScreenState extends State<XhareShellScreen> {
 
   @override
   void dispose() {
+    _tourTimer?.cancel();
+    xhareOnboardingReplayTick.removeListener(_onReplayTour);
     XhareRepository.instance.navigateToVideosTick.removeListener(_onNavigateToVideos);
     _homeSectionCtrl.dispose();
     super.dispose();
@@ -87,7 +173,10 @@ class _XhareShellScreenState extends State<XhareShellScreen> {
         systemNavigationBarColor: palette.bg,
         systemNavigationBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
       ),
-      child: Scaffold(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Scaffold(
         body: SafeArea(
           bottom: false,
           child: Column(
@@ -124,6 +213,7 @@ class _XhareShellScreenState extends State<XhareShellScreen> {
                     Tooltip(
                       message: context.l10n.t('top.search'),
                       child: InkWell(
+                        key: _tourSearchKey,
                         onTap: () => Navigator.of(context).push(
                           MaterialPageRoute(builder: (_) => const SearchOverlayScreen()),
                         ),
@@ -175,6 +265,11 @@ class _XhareShellScreenState extends State<XhareShellScreen> {
             const XhareMiniMusicPlayer(),
             _XhareBottomNav(
               currentIndex: _tabIndex,
+              homeKey: _tourHomeKey,
+              discoverKey: _tourDiscoverKey,
+              createKey: _tourCreateKey,
+              messagesKey: _tourMessagesKey,
+              profileKey: _tourProfileKey,
               onSelect: (idx) {
                 if (idx != 0) {
                   XhareVideoPlayerBox.pauseAllPlayers();
@@ -192,6 +287,15 @@ class _XhareShellScreenState extends State<XhareShellScreen> {
           ],
         ),
       ),
+          if (_showTour)
+            XhareOnboardingTourOverlay(
+              steps: _buildTourSteps(),
+              onDismiss: () {
+                if (mounted) setState(() => _showTour = false);
+              },
+            ),
+        ],
+      ),
     );
   }
 }
@@ -200,11 +304,21 @@ class _XhareBottomNav extends StatelessWidget {
   final int currentIndex;
   final ValueChanged<int> onSelect;
   final VoidCallback onCreateTap;
+  final GlobalKey? homeKey;
+  final GlobalKey? discoverKey;
+  final GlobalKey? createKey;
+  final GlobalKey? messagesKey;
+  final GlobalKey? profileKey;
 
   const _XhareBottomNav({
     required this.currentIndex,
     required this.onSelect,
     required this.onCreateTap,
+    this.homeKey,
+    this.discoverKey,
+    this.createKey,
+    this.messagesKey,
+    this.profileKey,
   });
 
   @override
@@ -230,12 +344,14 @@ class _XhareBottomNav extends StatelessWidget {
           Row(
             children: [
               _NavItem(
+                targetKey: homeKey,
                 icon: currentIndex == 0 ? XhareIcons.homeSolid : XhareIcons.home,
                 label: context.l10n.t('dock.home'),
                 active: currentIndex == 0,
                 onTap: () => onSelect(0),
               ),
               _NavItem(
+                targetKey: discoverKey,
                 icon: XhareIcons.compass,
                 maskAsset: 'assets/icons/navigation.png',
                 label: context.l10n.t('dock.discover'),
@@ -244,12 +360,14 @@ class _XhareBottomNav extends StatelessWidget {
               ),
               const SizedBox(width: 74),
               _NavItem(
+                targetKey: messagesKey,
                 icon: currentIndex == 2 ? XhareIcons.commentSolid : XhareIcons.comments,
                 label: context.l10n.t('dock.messages'),
                 active: currentIndex == 2,
                 onTap: () => onSelect(2),
               ),
               _NavItem(
+                targetKey: profileKey,
                 icon: currentIndex == 3 ? XhareIcons.userSolid : XhareIcons.user,
                 label: context.l10n.t('dock.profile'),
                 active: currentIndex == 3,
@@ -264,6 +382,7 @@ class _XhareBottomNav extends StatelessWidget {
             child: Tooltip(
               message: context.l10n.t('dock.create'),
               child: GestureDetector(
+                key: createKey,
                 onTap: onCreateTap,
                 child: Container(
                   width: 56,
@@ -292,6 +411,7 @@ class _XhareBottomNav extends StatelessWidget {
 }
 
 class _NavItem extends StatelessWidget {
+  final GlobalKey? targetKey;
   final IconData icon;
   final String? maskAsset;
   final String label;
@@ -301,6 +421,7 @@ class _NavItem extends StatelessWidget {
   final VoidCallback onTap;
 
   const _NavItem({
+    this.targetKey,
     required this.icon,
     this.maskAsset,
     required this.label,
@@ -318,6 +439,7 @@ class _NavItem extends StatelessWidget {
       child: Tooltip(
         message: label,
         child: InkWell(
+          key: targetKey,
           onTap: onTap,
           borderRadius: BorderRadius.circular(16),
           child: SizedBox(

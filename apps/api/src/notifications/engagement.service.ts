@@ -57,13 +57,13 @@ export class EngagementService {
     }
     if (kind === "post") {
       return this.prisma.client.$queryRaw<ContentEvent[]>`
-        SELECT p.id, p.author_id AS "authorId", p.title, p.updated_at AS at, 'post' AS kind
+        SELECT p.id, p.author_id AS "authorId", p.title, p.created_at AS at, 'post' AS kind
         FROM xhare_posts p JOIN users u ON u.id = p.author_id
         WHERE p.community_id IS NULL AND COALESCE(p.is_archived, FALSE) = FALSE
           AND COALESCE(p.moderation_status, 'APPROVED') = 'APPROVED'
           AND u.deleted_at IS NULL AND u.is_suspended = FALSE AND u.is_private = FALSE
-          AND (p.updated_at > ${at} OR (p.updated_at = ${at} AND p.id > ${cursor.id}))
-        ORDER BY p.updated_at, p.id LIMIT 50`;
+          AND (p.created_at > ${at} OR (p.created_at = ${at} AND p.id > ${cursor.id}))
+        ORDER BY p.created_at, p.id LIMIT 50`;
     }
     return this.prisma.client.$queryRaw<ContentEvent[]>`
       SELECT id, NULL::text AS "authorId", title,
@@ -94,7 +94,7 @@ export class EngagementService {
       if (!users.length) break;
       for (const user of users) {
         const type = event.kind === "announcement" ? "ANNOUNCEMENT" : "CREATOR_UPDATE";
-        const targetUrl = event.kind === "video" ? `/watch/${event.id}` : event.kind === "post" ? `/posts/${event.id}` : "/notifications";
+        const targetUrl = event.kind === "video" ? `/watch/${event.id}` : event.kind === "post" ? `/posts/${event.id}` : "/inbox";
         await this.queue.enqueueNotification({
           userId: user.id, actorId: event.authorId, type,
           title: author ? `${author.displayName} shared something new` : "What's new on XHARE",
@@ -121,14 +121,15 @@ export class EngagementService {
           FROM users u WHERE u.id > ${cursor} AND u.deleted_at IS NULL AND u.is_suspended = FALSE
             AND (EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = u.id)
               OR EXISTS (SELECT 1 FROM visitor_sessions v WHERE v.user_id = u.id))
-        ) eligible WHERE "lastActive" <= NOW() - INTERVAL '72 hours'
-          AND "lastActive" >= NOW() - INTERVAL '30 days' ORDER BY id LIMIT 500`;
+        ) eligible WHERE "lastActive" <= NOW() - INTERVAL '14 days'
+          AND "lastActive" >= NOW() - INTERVAL '60 days' ORDER BY id LIMIT 500`;
       for (const user of users) {
+        const monthBucket = new Date().toISOString().slice(0, 7);
         await this.queue.enqueueNotification({
           userId: user.id, type: "INACTIVITY_REMINDER", title: "Catch up on XHARE",
-          body: "It's been a few days. Explore your feed and see what your favourite creators have shared.",
+          body: "Fresh HD videos with Sinhala AI voice-over & subtitles, creator posts, and communities are waiting for you.",
           data: { targetUrl: "/", lastActive: user.lastActive.toISOString() },
-        }, `inactive-${createHash("sha256").update(`${user.id}:${user.lastActive.toISOString()}`).digest("hex")}`);
+        }, `inactive-${createHash("sha256").update(`${user.id}:${monthBucket}`).digest("hex")}`);
       }
       if (users.length === 500) await this.redis.set("engagement:inactivity:cursor", users[499]!.id);
       else await this.redis.del("engagement:inactivity:cursor");

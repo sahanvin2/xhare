@@ -58,7 +58,12 @@ export const signupSchema = z.object({
       "Username must be 3-24 lowercase letters, digits, dots, or underscores.",
     ),
   dob: isoDateSchema,
-  birthYear: z.number().int().min(1920).max(2025).optional(),
+  birthYear: z
+    .number()
+    .int()
+    .min(1920)
+    .max(new Date().getUTCFullYear())
+    .optional(),
   gender: z
     .enum(["MALE", "FEMALE", "NON_BINARY", "PREFER_NOT_TO_SAY"])
     .optional(),

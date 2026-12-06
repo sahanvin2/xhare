@@ -41,7 +41,7 @@ export class FeedService {
       : Prisma.empty;
     const blockMute = viewerId
       ? Prisma.sql`
-          AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = ${viewerId} AND b.blocked_id = v.author_id)
+          AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = ${viewerId} AND b.blocked_id = v.author_id) OR (b.blocker_id = v.author_id AND b.blocked_id = ${viewerId}))
           AND NOT EXISTS (SELECT 1 FROM mutes m WHERE m.muter_id = ${viewerId} AND m.muted_id = v.author_id)`
       : Prisma.empty;
 
@@ -50,14 +50,17 @@ export class FeedService {
         SELECT
           v.id,
           v.author_id,
+          COALESCE(v.category_id, 'uncat') AS cat_bucket,
           v.published_at,
           v.created_at,
-          ROUND((log(COALESCE(s.view_count, 0) + 1.0) * ${WEIGHTS.views}
+          ROUND((((log(COALESCE(s.view_count, 0) + 1.0) * ${WEIGHTS.views}
             + COALESCE(s.like_count, 0) * ${WEIGHTS.likes}
             + COALESCE(s.comment_count, 0) * ${WEIGHTS.comments}
             + COALESCE(s.share_count, 0) * ${WEIGHTS.shares}
             + COALESCE(f.follow_count, 0) * ${WEIGHTS.follows}
-            - COALESCE(r.report_count, 0) * ${WEIGHTS.negative})::numeric, 6)::float8 AS score
+            + (CASE WHEN EXISTS (SELECT 1 FROM video_assets va_si WHERE va_si.video_id = v.id AND va_si.type = 'subtitle' AND va_si.key LIKE '%/si-ai.vtt') THEN 1.5 ELSE 0 END)
+            - COALESCE(r.report_count, 0) * ${WEIGHTS.negative})
+            / (1.0 + GREATEST(0.0, EXTRACT(EPOCH FROM (NOW() - COALESCE(v.published_at, v.created_at))) / 86400.0) / 21.0)))::numeric, 6)::float8 AS score
         FROM videos v
         LEFT JOIN video_stats s ON s.video_id = v.id
         LEFT JOIN (
@@ -81,7 +84,10 @@ export class FeedService {
           id,
           author_id,
           score,
-          FLOOR((ROW_NUMBER() OVER (PARTITION BY author_id ORDER BY score DESC, published_at DESC NULLS LAST, id DESC) - 1) / ${CREATOR_TIER_SIZE})::int AS tier
+          GREATEST(
+            FLOOR((ROW_NUMBER() OVER (PARTITION BY author_id ORDER BY score DESC, published_at DESC NULLS LAST, id DESC) - 1) / ${CREATOR_TIER_SIZE})::int,
+            FLOOR((ROW_NUMBER() OVER (PARTITION BY cat_bucket ORDER BY score DESC, published_at DESC NULLS LAST, id DESC) - 1) / 2)::int
+          ) AS tier
         FROM scored
       )
       SELECT id, author_id, score, tier

@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
 import '../core/config/app_config.dart';
@@ -1383,10 +1384,14 @@ class _XhareShareSheetBodyState extends State<_XhareShareSheetBody> {
                     label: 'Download',
                     bg: const Color(0xFF0E2920),
                     fg: const Color(0xFF34D399),
-                    onTap: () => _launchShareUrl(
-                      xhareWebLink('/download/${Uri.encodeComponent(widget.videoId!)}'),
-                      'download',
-                    ),
+                    onTap: () {
+                      _recordShare('download');
+                      final rootCtx = Navigator.of(context, rootNavigator: true).context;
+                      final vid = widget.videoId!;
+                      final title = widget.title;
+                      Navigator.of(context).pop();
+                      showXhareDownloadSheet(rootCtx, videoId: vid, title: title);
+                    },
                   ),
                 if (hasVideo)
                   _ShareActionTile(
@@ -1751,6 +1756,446 @@ class _XhareGiftSheetBodyState extends State<_XhareGiftSheetBody> {
   }
 }
 
+/// Audio track option parsed from HLS `#EXT-X-MEDIA:TYPE=AUDIO` manifests.
+class _XhareAudioTrackOption {
+  final String lang;
+  final String label;
+  final String shortLabel;
+  final bool isDefault;
+
+  const _XhareAudioTrackOption({
+    required this.lang,
+    required this.label,
+    required this.shortLabel,
+    this.isDefault = false,
+  });
+}
+
+List<_XhareAudioTrackOption> _parseHlsAudioTracks(String manifest) {
+  if (!manifest.contains('#EXT-X-MEDIA:')) return const [];
+  final out = <_XhareAudioTrackOption>[];
+  final seen = <String>{};
+  final attrRe = RegExp(r'([A-Z0-9-]+)=("([^"]*)"|([^,\s]*))');
+  for (final rawLine in manifest.split(RegExp(r'\r?\n'))) {
+    final line = rawLine.trim();
+    if (!line.startsWith('#EXT-X-MEDIA:')) continue;
+    final attrs = <String, String>{};
+    for (final m in attrRe.allMatches(line.substring('#EXT-X-MEDIA:'.length))) {
+      attrs[m.group(1)!] = (m.group(3) ?? m.group(4) ?? '').trim();
+    }
+    if ((attrs['TYPE'] ?? '').toUpperCase() != 'AUDIO') continue;
+    final rawLang = (attrs['LANGUAGE'] ?? 'en').toLowerCase();
+    final lang = rawLang.contains('-') ? rawLang.split('-').first : rawLang;
+    if (lang.isEmpty || !seen.add(lang)) continue;
+    final name = attrs['NAME'] ?? '';
+    final isSi = lang == 'si';
+    final label = name.isNotEmpty
+        ? name
+        : (isSi ? 'සිංහල (AI)' : (lang == 'en' ? 'Original (EN)' : lang.toUpperCase()));
+    final shortLabel = isSi ? 'සිං' : lang.toUpperCase();
+    final isDef = (attrs['DEFAULT'] ?? '').toUpperCase() == 'YES';
+    out.add(_XhareAudioTrackOption(
+      lang: lang,
+      label: label,
+      shortLabel: shortLabel,
+      isDefault: isDef,
+    ));
+  }
+  return out;
+}
+
+/// In-app Video Downloader modal with Sinhala/English Audio Track selector
+/// and server-signed MP4 downloads (supports free SD + 720p coin unlock).
+Future<void> showXhareDownloadSheet(
+  BuildContext context, {
+  required String videoId,
+  required String title,
+}) async {
+  await showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    builder: (ctx) => _XhareDownloadSheet(videoId: videoId, title: title),
+  );
+}
+
+class _XhareDownloadSheet extends StatefulWidget {
+  final String videoId;
+  final String title;
+  const _XhareDownloadSheet({required this.videoId, required this.title});
+
+  @override
+  State<_XhareDownloadSheet> createState() => _XhareDownloadSheetState();
+}
+
+class _XhareDownloadSheetState extends State<_XhareDownloadSheet> {
+  bool _loading = true;
+  String? _error;
+  String? _busyQuality;
+  int _balanceCoins = 0;
+  String _selectedAudioLang = '';
+  List<Map<String, dynamic>> _audioTracks = const [];
+  List<Map<String, dynamic>> _qualities = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final prefLang = (prefs.getString('xhare_preferred_audio_lang') ?? '').toLowerCase();
+      final data = await XhareRepository.instance.fetchDownloadOptions(widget.videoId);
+      final rawTracks = data['audioTracks'] is List
+          ? (data['audioTracks'] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
+          : <Map<String, dynamic>>[];
+      final rawQualities = data['qualities'] is List
+          ? (data['qualities'] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
+          : <Map<String, dynamic>>[];
+      String initialLang = '';
+      if (rawTracks.isNotEmpty) {
+        final hasPref = prefLang.isNotEmpty &&
+            rawTracks.any((t) => (t['lang'] ?? '').toString().toLowerCase() == prefLang);
+        if (hasPref) {
+          initialLang = prefLang;
+        } else {
+          final def = rawTracks.where((t) => t['isDefault'] == true).firstOrNull ?? rawTracks.first;
+          initialLang = (def['lang'] ?? 'en').toString().toLowerCase();
+        }
+      }
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _balanceCoins = (data['balanceCoins'] is num) ? (data['balanceCoins'] as num).toInt() : 0;
+        _audioTracks = rawTracks;
+        _qualities = rawQualities;
+        _selectedAudioLang = initialLang;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = ApiClient.extractError(e);
+      });
+    }
+  }
+
+  Future<void> _startDownload(String quality) async {
+    setState(() {
+      _busyQuality = quality;
+      _error = null;
+    });
+    try {
+      final res = await XhareRepository.instance.requestVideoDownload(
+        widget.videoId,
+        quality,
+        audioLang: _audioTracks.length > 1 && _selectedAudioLang.isNotEmpty
+            ? _selectedAudioLang
+            : null,
+      );
+      final ticket = (res['ticket'] ?? '').toString();
+      if (ticket.isEmpty) {
+        throw const ApiException(502, 'Could not generate a download link.');
+      }
+      final url =
+          '${AppConfig.apiBaseUrl}/videos/${Uri.encodeComponent(widget.videoId)}/download?ticket=${Uri.encodeComponent(ticket)}';
+      final uri = Uri.parse(url);
+      final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!ok) {
+        await launchUrl(uri, mode: LaunchMode.inAppBrowserView);
+      }
+      if (mounted) {
+        Navigator.of(context).pop();
+        final langNote = _audioTracks.length > 1 && _selectedAudioLang == 'si'
+            ? ' (සිංහල AI audio)'
+            : '';
+        showXhareToast(context, 'Downloading $quality MP4$langNote...');
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busyQuality = null;
+        _error = ApiClient.extractError(e);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(18, 10, 18, 24),
+      decoration: BoxDecoration(
+        color: palette.surface1,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        border: Border.all(color: palette.border),
+      ),
+      child: SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 42,
+                  height: 4,
+                  margin: const EdgeInsets.only(bottom: 12),
+                  decoration: BoxDecoration(
+                    color: palette.border,
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                ),
+              ),
+              Row(
+                children: [
+                  Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0E2920),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(XhareIcons.download, size: 17, color: Color(0xFF34D399)),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Download Video (MP4)',
+                          style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w900),
+                        ),
+                        if (widget.title.isNotEmpty)
+                          Text(
+                            widget.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 11.5, color: palette.textMuted),
+                          ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(XhareIcons.cross, size: 17),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              if (_loading)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 28),
+                  child: Center(child: CircularProgressIndicator(strokeWidth: 2.4)),
+                )
+              else ...[
+                if (_error != null)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.all(11),
+                    decoration: BoxDecoration(
+                      color: XhareColors.danger.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: XhareColors.danger.withValues(alpha: 0.35)),
+                    ),
+                    child: Text(_error!, style: const TextStyle(color: XhareColors.danger, fontSize: 12)),
+                  ),
+                if (_audioTracks.length > 1) ...[
+                  Text(
+                    'AUDIO TRACK',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.7,
+                      color: palette.textMuted,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: _audioTracks.map((t) {
+                      final lang = (t['lang'] ?? 'en').toString().toLowerCase();
+                      final label = (t['label'] ?? (lang == 'si' ? 'සිංහල (AI)' : 'Original (EN)')).toString();
+                      final active = _selectedAudioLang == lang;
+                      return InkWell(
+                        onTap: _busyQuality != null
+                            ? null
+                            : () => setState(() => _selectedAudioLang = lang),
+                        borderRadius: BorderRadius.circular(999),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: active
+                                ? (lang == 'si' ? XhareColors.accent : XhareColors.primary)
+                                : palette.surface2,
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: active
+                                  ? (lang == 'si' ? XhareColors.accent : XhareColors.primary)
+                                  : palette.border,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                XhareIcons.volume,
+                                size: 13,
+                                color: active
+                                    ? (lang == 'si' ? Colors.black : Colors.white)
+                                    : palette.textMuted,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                label,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: active
+                                      ? (lang == 'si' ? Colors.black : Colors.white)
+                                      : palette.text,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 16),
+                ],
+                Row(
+                  children: [
+                    Text(
+                      'QUALITY (WITH AUDIO)',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.7,
+                        color: palette.textMuted,
+                      ),
+                    ),
+                    const Spacer(),
+                    if (XhareStateScope.of(context).isLoggedIn)
+                      Text(
+                        'Balance: $_balanceCoins coins',
+                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: palette.textMuted),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                if (_qualities.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    child: Text(
+                      'No downloadable qualities are available for this video yet.',
+                      style: TextStyle(fontSize: 12.5, color: palette.textMuted),
+                    ),
+                  )
+                else
+                  ..._qualities.map((q) {
+                    final quality = (q['quality'] ?? '').toString();
+                    final costCoins = (q['costCoins'] is num) ? (q['costCoins'] as num).toInt() : 0;
+                    final unlocked = q['unlocked'] == true;
+                    final available = q['available'] != false;
+                    final isFree = costCoins == 0 || unlocked;
+                    final busy = _busyQuality == quality;
+                    final badgeText = unlocked
+                        ? 'Unlocked'
+                        : (isFree ? 'Free' : '$costCoins coin${costCoins == 1 ? '' : 's'}');
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: InkWell(
+                        onTap: (!available || _busyQuality != null)
+                            ? null
+                            : () async {
+                                if (!isFree && !XhareStateScope.of(context).isLoggedIn) {
+                                  final ok = await showXhareAuthDialog(context);
+                                  if (!ok || !mounted) return;
+                                  await _load();
+                                  return;
+                                }
+                                await _startDownload(quality);
+                              },
+                        borderRadius: BorderRadius.circular(14),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                          decoration: BoxDecoration(
+                            color: palette.surface2,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: quality == '480p'
+                                  ? XhareColors.primary.withValues(alpha: 0.45)
+                                  : palette.border,
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Text(
+                                quality,
+                                style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w900),
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                quality == '720p' ? 'HD MP4' : 'SD MP4',
+                                style: TextStyle(fontSize: 11.5, color: palette.textMuted),
+                              ),
+                              const Spacer(),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: isFree
+                                      ? const Color(0xFF0E2920)
+                                      : XhareColors.primary.withValues(alpha: 0.16),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  badgeText,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                    color: isFree ? const Color(0xFF34D399) : XhareColors.primary,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              if (busy)
+                                const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                )
+                              else
+                                const Icon(XhareIcons.download, size: 16),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  }),
+                const SizedBox(height: 4),
+                Text(
+                  '480p and below are always free with full audio included. Audio track takes a few seconds to mux when downloading.',
+                  style: TextStyle(fontSize: 11, color: palette.textMuted),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Subtitle cue parsed from WebVTT / SRT so BOTH Android and Web render captions cleanly.
 class XhareSubtitleCue {
   final int startMs;
@@ -1763,6 +2208,7 @@ class XhareTheaterPlaybackState {
   final int positionMs;
   final double rate;
   final String quality;
+  final String audioLang;
   final bool muted;
   final XhareSubtitleTrack? subtitleTrack;
   final List<XhareSubtitleCue> subtitleCues;
@@ -1771,6 +2217,7 @@ class XhareTheaterPlaybackState {
     required this.positionMs,
     required this.rate,
     required this.quality,
+    this.audioLang = '',
     required this.muted,
     this.subtitleTrack,
     this.subtitleCues = const [],
@@ -1892,10 +2339,13 @@ class XhareVideoPlayerBox extends StatefulWidget {
   final int initialPositionMs;
   final double initialRate;
   final String initialQuality;
+  final String initialAudioLang;
   final XhareSubtitleTrack? initialSubtitleTrack;
   final List<XhareSubtitleCue>? initialSubtitleCues;
   final VoidCallback? onExitTheater;
   final VoidCallback? onRotateToggle;
+  final VoidCallback? onDoubleTapLike;
+  final ValueChanged<bool>? onLandscapeDetected;
   final ValueChanged<bool>? onCleanModeChanged;
   final ValueChanged<bool>? onMuteChanged;
   final ValueChanged<XhareTheaterPlaybackState>? onPlaybackStateChanged;
@@ -1927,10 +2377,13 @@ class XhareVideoPlayerBox extends StatefulWidget {
     this.initialPositionMs = 0,
     this.initialRate = 1.0,
     this.initialQuality = 'Auto',
+    this.initialAudioLang = '',
     this.initialSubtitleTrack,
     this.initialSubtitleCues,
     this.onExitTheater,
     this.onRotateToggle,
+    this.onDoubleTapLike,
+    this.onLandscapeDetected,
     this.onCleanModeChanged,
     this.onMuteChanged,
     this.onPlaybackStateChanged,
@@ -1944,6 +2397,8 @@ class XhareVideoPlayerBox extends StatefulWidget {
 class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox>
     with WidgetsBindingObserver, RouteAware {
   static final Set<_XhareVideoPlayerBoxState> _instances = <_XhareVideoPlayerBoxState>{};
+  static final Map<String, List<_XhareAudioTrackOption>> _audioTrackCache = {};
+  static const String _prefAudioLangKey = 'xhare_preferred_audio_lang';
 
   static void pauseAll({_XhareVideoPlayerBoxState? except}) {
     for (final inst in _instances.toList()) {
@@ -1974,6 +2429,17 @@ class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox>
   bool _muted = false;
   double _rate = 1.0;
   String _selectedQuality = 'Auto'; // 'Auto' or '1080p' | '720p' | '480p' | '360p' | '240p'
+  String _selectedAudioLang = '';
+  List<_XhareAudioTrackOption> _audioTracks = const [];
+  bool _inTheater = false;
+  bool _reportedLandscape = false;
+  Offset? _lastDoubleTapLocal;
+  Offset? _heartBurstPos;
+  int _heartBurstTick = 0;
+  String? _seekBadgeText;
+  bool _seekBadgeLeft = true;
+  Timer? _heartTimer;
+  Timer? _seekBadgeTimer;
   String? _activeSubtitleId;
   String _activeSubtitleUrl = '';
   XhareSubtitleTrack? _activeSubtitleTrack;
@@ -2073,6 +2539,7 @@ class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox>
     _muted = widget.initialMuted;
     _rate = widget.initialRate;
     _selectedQuality = widget.initialQuality;
+    _selectedAudioLang = widget.initialAudioLang.trim().toLowerCase();
     _localCleanMode = widget.cleanMode;
     _activeSubtitleTrack = widget.initialSubtitleTrack;
     _activeSubtitleId = widget.initialSubtitleTrack?.id;
@@ -2083,6 +2550,210 @@ class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox>
     }
     _attachHandle();
     _fetchSubtitles();
+    unawaited(_probeAudioTracks());
+  }
+
+  Future<void> _probeAudioTracks() async {
+    final url = widget.videoUrl.trim();
+    if (url.isEmpty || !url.toLowerCase().contains('.m3u8')) return;
+    final cached = _audioTrackCache[url];
+    List<_XhareAudioTrackOption> tracks;
+    if (cached != null) {
+      tracks = cached;
+    } else {
+      try {
+        final res = await Dio().get<String>(
+          url,
+          options: Options(
+            responseType: ResponseType.plain,
+            sendTimeout: const Duration(seconds: 6),
+            receiveTimeout: const Duration(seconds: 8),
+          ),
+        );
+        tracks = _parseHlsAudioTracks(res.data ?? '');
+        _audioTrackCache[url] = tracks;
+      } catch (_) {
+        return;
+      }
+    }
+    if (!mounted || widget.videoUrl.trim() != url) return;
+    if (tracks.length <= 1) {
+      if (_audioTracks.isNotEmpty) {
+        setState(() => _audioTracks = const []);
+      }
+      return;
+    }
+    String targetLang = _selectedAudioLang;
+    if (targetLang.isEmpty) {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        targetLang = (prefs.getString(_prefAudioLangKey) ?? '').trim().toLowerCase();
+      } catch (_) {}
+    }
+    final matched = tracks.where((t) => t.lang == targetLang).firstOrNull;
+    final defTrack = tracks.where((t) => t.isDefault).firstOrNull ?? tracks.first;
+    final resolvedLang = (matched ?? defTrack).lang;
+    final shouldReloadNative = !kIsWeb &&
+        _activated &&
+        _supportsNativeVideo &&
+        widget.videoId != null &&
+        widget.videoId!.isNotEmpty &&
+        resolvedLang != defTrack.lang &&
+        _selectedAudioLang != resolvedLang;
+    if (!mounted) return;
+    setState(() {
+      _audioTracks = tracks;
+      _selectedAudioLang = resolvedLang;
+    });
+    if (shouldReloadNative) {
+      final pos = _nativeCtrl?.value.position.inMilliseconds ?? 0;
+      _disposeNative();
+      await _startPlayback(seekToMs: pos);
+    }
+  }
+
+  Future<void> _applyAudioLang(String lang, {bool showFeedback = true}) async {
+    final clean = lang.trim().toLowerCase();
+    if (clean.isEmpty || clean == _selectedAudioLang) return;
+    setState(() => _selectedAudioLang = clean);
+    _emitPlaybackStateSnapshot();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_prefAudioLangKey, clean);
+    } catch (_) {}
+    if (!kIsWeb && _activated && _supportsNativeVideo) {
+      final pos = _nativeCtrl?.value.position.inMilliseconds ?? 0;
+      _disposeNative();
+      await _startPlayback(seekToMs: pos);
+    }
+    if (showFeedback && mounted) {
+      final track = _audioTracks.where((t) => t.lang == clean).firstOrNull;
+      showXhareToast(context, 'Audio: ${track?.label ?? clean.toUpperCase()}');
+    }
+  }
+
+  Future<void> _showAudioPickerSheet() async {
+    if (_audioTracks.length <= 1 || !mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        final palette = ctx.palette;
+        return Container(
+          padding: const EdgeInsets.fromLTRB(18, 10, 18, 22),
+          decoration: BoxDecoration(
+            color: palette.surface1,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+            border: Border.all(color: palette.border),
+          ),
+          child: SafeArea(
+            top: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    margin: const EdgeInsets.only(bottom: 12),
+                    decoration: BoxDecoration(
+                      color: palette.border,
+                      borderRadius: BorderRadius.circular(99),
+                    ),
+                  ),
+                ),
+                const Text(
+                  'Audio Track',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
+                ),
+                const SizedBox(height: 10),
+                ..._audioTracks.map((t) {
+                  final active = _selectedAudioLang == t.lang;
+                  return ListTile(
+                    dense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    tileColor: active ? XhareColors.primary.withValues(alpha: 0.12) : null,
+                    leading: Icon(
+                      XhareIcons.volume,
+                      size: 18,
+                      color: active ? XhareColors.primary : palette.textMuted,
+                    ),
+                    title: Text(
+                      t.label,
+                      style: TextStyle(
+                        fontWeight: active ? FontWeight.w900 : FontWeight.w600,
+                        color: active ? XhareColors.primary : palette.text,
+                      ),
+                    ),
+                    trailing: active
+                        ? const Icon(Icons.check_rounded, color: XhareColors.primary, size: 20)
+                        : null,
+                    onTap: () {
+                      Navigator.of(ctx).pop();
+                      unawaited(_applyAudioLang(t.lang));
+                    },
+                  );
+                }),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  void _handleDoubleTap() {
+    final ro = context.findRenderObject();
+    final width = (ro is RenderBox && ro.hasSize) ? ro.size.width : 0.0;
+    final height = (ro is RenderBox && ro.hasSize) ? ro.size.height : 0.0;
+    final tapPos = _lastDoubleTapLocal ?? Offset(width / 2, height / 2);
+    final durMs = kIsWeb
+        ? (_webState.durationMs > 0 ? _webState.durationMs : widget.durationMs)
+        : ((_nativeCtrl?.value.duration.inMilliseconds ?? 0) > 0
+            ? _nativeCtrl!.value.duration.inMilliseconds
+            : widget.durationMs);
+
+    if (durMs > 12000 && width > 0 && tapPos.dx < width * 0.28) {
+      _seekBy(-10000);
+      _seekBadgeTimer?.cancel();
+      setState(() {
+        _seekBadgeText = '« 10s';
+        _seekBadgeLeft = true;
+      });
+      _seekBadgeTimer = Timer(const Duration(milliseconds: 650), () {
+        if (mounted) setState(() => _seekBadgeText = null);
+      });
+      return;
+    }
+    if (durMs > 12000 && width > 0 && tapPos.dx > width * 0.72) {
+      _seekBy(10000);
+      _seekBadgeTimer?.cancel();
+      setState(() {
+        _seekBadgeText = '10s »';
+        _seekBadgeLeft = false;
+      });
+      _seekBadgeTimer = Timer(const Duration(milliseconds: 650), () {
+        if (mounted) setState(() => _seekBadgeText = null);
+      });
+      return;
+    }
+    if (widget.onDoubleTapLike != null) {
+      _heartTimer?.cancel();
+      setState(() {
+        _heartBurstPos = tapPos;
+        _heartBurstTick += 1;
+      });
+      _heartTimer = Timer(const Duration(milliseconds: 680), () {
+        if (mounted) setState(() => _heartBurstPos = null);
+      });
+      widget.onDoubleTapLike!.call();
+      return;
+    }
+    if (!widget.theaterMode) {
+      unawaited(_openTheater(landscape: false));
+    }
   }
 
   @override
@@ -2122,6 +2793,7 @@ class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox>
   @override
   void didPopNext() {
     _routeCovered = false;
+    if (_inTheater) return;
     if (widget.autoPlay && _isPlayerVisible) {
       _resumeOrStartPlayback();
     }
@@ -2145,6 +2817,7 @@ class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox>
         positionMs: livePos,
         rate: _rate,
         quality: _selectedQuality,
+        audioLang: _selectedAudioLang,
         muted: _muted,
         subtitleTrack: _activeSubtitleTrack,
         subtitleCues: _nativeCues,
@@ -2237,6 +2910,9 @@ class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox>
       _hasRenderedVideo = false;
       _failed = false;
       _selectedQuality = widget.initialQuality;
+      _selectedAudioLang = widget.initialAudioLang.trim().toLowerCase();
+      _audioTracks = const [];
+      _reportedLandscape = false;
       _activeSubtitleTrack = widget.initialSubtitleTrack;
       _activeSubtitleId = widget.initialSubtitleTrack?.id;
       _activeSubtitleUrl = widget.initialSubtitleTrack?.url ?? '';
@@ -2250,6 +2926,7 @@ class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox>
         _startPlayback();
       }
       _fetchSubtitles();
+      unawaited(_probeAudioTracks());
     } else if (oldWidget.autoPlay != widget.autoPlay) {
       if (widget.autoPlay && _isPlayerVisible) {
         _resumeOrStartPlayback();
@@ -2260,6 +2937,17 @@ class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox>
   }
 
   String _activeStreamUrl() {
+    if (!kIsWeb &&
+        widget.videoId != null &&
+        widget.videoId!.isNotEmpty &&
+        _audioTracks.length > 1 &&
+        _selectedAudioLang.isNotEmpty) {
+      return XhareRepository.instance.buildHlsAudioUrl(
+        widget.videoId!,
+        _selectedAudioLang,
+        quality: _selectedQuality,
+      );
+    }
     if (_selectedQuality != 'Auto' && widget.qualityStreams.containsKey(_selectedQuality)) {
       return widget.qualityStreams[_selectedQuality]!;
     }
@@ -2330,7 +3018,9 @@ class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox>
     VideoPlayerController? ctrl;
     try {
       final lowerStream = streamUrl.toLowerCase();
-      final isHls = lowerStream.contains('.m3u8') || lowerStream.contains('playlist.m3u8');
+      final isHls = lowerStream.contains('.m3u8') ||
+          lowerStream.contains('playlist.m3u8') ||
+          lowerStream.contains('/hls-audio');
 
       ctrl = VideoPlayerController.networkUrl(
         uri,
@@ -2374,6 +3064,11 @@ class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox>
       ctrl.addListener(_onNativeTick);
       await ctrl.play();
       if (mounted) {
+        final sz = ctrl.value.size;
+        if (!_reportedLandscape && sz.width > 0 && sz.height > 0 && sz.width > sz.height * 1.08) {
+          _reportedLandscape = true;
+          widget.onLandscapeDetected?.call(true);
+        }
         setState(() {
           _nativeInitialized = true;
           _nativePlaying = true;
@@ -2453,6 +3148,8 @@ class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox>
 
   @override
   void dispose() {
+    _heartTimer?.cancel();
+    _seekBadgeTimer?.cancel();
     _playbackEpoch += 1;
     _instances.remove(this);
     WidgetsBinding.instance.removeObserver(this);
@@ -2601,35 +3298,54 @@ class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox>
     final currentPos = kIsWeb
         ? _webState.positionMs
         : (_nativeCtrl?.value.position.inMilliseconds ?? 0);
+    final prevQuality = _selectedQuality;
+    final prevAudioLang = _selectedAudioLang;
+    final wasPlaying = kIsWeb ? _webState.playing : _nativePlaying;
+    _inTheater = true;
     if (kIsWeb && _activated) _webCtrl.pause();
     if (_nativeCtrl != null && _nativePlaying) {
       try {
         _nativeCtrl?.pause();
       } catch (_) {}
     }
-    final returned = await Navigator.of(context).push<XhareTheaterPlaybackState>(
-      MaterialPageRoute(
-        builder: (_) => XhareTheaterPlayerScreen(
-          videoId: widget.videoId,
-          videoUrl: widget.videoUrl,
-          qualityStreams: widget.qualityStreams,
-          thumbUrl: widget.thumbUrl,
-          title: widget.title.isNotEmpty ? widget.title : 'XHARE Stream',
-          durationMs: widget.durationMs,
-          startLandscape: landscape,
-          initialPositionMs: currentPos,
-          initialRate: _rate,
-          initialQuality: _selectedQuality,
-          initialMuted: _muted,
-          initialSubtitleTrack: _activeSubtitleTrack,
-          initialSubtitleCues: _nativeCues,
+    XhareTheaterPlaybackState? returned;
+    try {
+      returned = await Navigator.of(context).push<XhareTheaterPlaybackState>(
+        MaterialPageRoute(
+          builder: (_) => XhareTheaterPlayerScreen(
+            videoId: widget.videoId,
+            videoUrl: widget.videoUrl,
+            qualityStreams: widget.qualityStreams,
+            thumbUrl: widget.thumbUrl,
+            title: widget.title.isNotEmpty ? widget.title : 'XHARE Stream',
+            durationMs: widget.durationMs,
+            startLandscape: landscape,
+            initialPositionMs: currentPos,
+            initialRate: _rate,
+            initialQuality: _selectedQuality,
+            initialAudioLang: _selectedAudioLang,
+            initialMuted: _muted,
+            initialSubtitleTrack: _activeSubtitleTrack,
+            initialSubtitleCues: _nativeCues,
+          ),
         ),
-      ),
-    );
-    if (!mounted || returned == null) return;
+      );
+    } finally {
+      _inTheater = false;
+    }
+    if (!mounted) return;
+    if (returned == null) {
+      if ((widget.autoPlay || wasPlaying) && _isPlayerVisible) {
+        _resumeOrStartPlayback();
+      }
+      return;
+    }
+    final nextAudioLang = returned.audioLang.isNotEmpty ? returned.audioLang : _selectedAudioLang;
+    final streamChanged = returned.quality != prevQuality || nextAudioLang != prevAudioLang;
     setState(() {
-      _rate = returned.rate;
+      _rate = returned!.rate;
       _selectedQuality = returned.quality;
+      _selectedAudioLang = nextAudioLang;
       _muted = returned.muted;
       _activeSubtitleTrack = returned.subtitleTrack;
       _activeSubtitleId = returned.subtitleTrack?.id;
@@ -2641,6 +3357,11 @@ class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox>
       _webCtrl.setMuted(returned.muted);
       _webCtrl.setRate(returned.rate);
       if (returned.positionMs > 0) _webCtrl.seekToMs(returned.positionMs);
+      if ((widget.autoPlay || wasPlaying) && _isPlayerVisible) _webCtrl.play();
+    } else if (streamChanged && _supportsNativeVideo) {
+      _activated = true;
+      _disposeNative();
+      await _startPlayback(seekToMs: returned.positionMs > 0 ? returned.positionMs : null);
     } else if (_nativeCtrl != null && _nativeInitialized) {
       try {
         await _nativeCtrl!.setVolume(returned.muted ? 0 : 1);
@@ -2648,7 +3369,14 @@ class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox>
         if (returned.positionMs > 0) {
           await _nativeCtrl!.seekTo(Duration(milliseconds: returned.positionMs));
         }
+        if ((widget.autoPlay || wasPlaying) && _isPlayerVisible) {
+          pauseAll(except: this);
+          await _nativeCtrl!.play();
+        }
       } catch (_) {}
+    } else if ((widget.autoPlay || wasPlaying) && _isPlayerVisible) {
+      _activated = true;
+      await _startPlayback(seekToMs: returned.positionMs > 0 ? returned.positionMs : null);
     }
   }
 
@@ -2728,6 +3456,57 @@ class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox>
                       ],
                     ),
                     const Divider(height: 14),
+                    if (_audioTracks.length > 1) ...[
+                      Text(
+                        'AUDIO LANGUAGE',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.7,
+                          color: context.palette.textMuted,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: _audioTracks.map((t) {
+                          final active = _selectedAudioLang == t.lang;
+                          return InkWell(
+                            onTap: () {
+                              unawaited(_applyAudioLang(t.lang));
+                              setModalState(() {});
+                            },
+                            borderRadius: BorderRadius.circular(20),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                              decoration: BoxDecoration(
+                                color: active
+                                    ? (t.lang == 'si' ? XhareColors.accent : XhareColors.primary)
+                                    : context.palette.surface1,
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(
+                                  color: active
+                                      ? (t.lang == 'si' ? XhareColors.accent : XhareColors.primary)
+                                      : context.palette.border,
+                                ),
+                              ),
+                              child: Text(
+                                t.label,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: active
+                                      ? (t.lang == 'si' ? Colors.black : XhareColors.onMedia)
+                                      : context.palette.textMuted,
+                                ),
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                      const SizedBox(height: 18),
+                    ],
                     Text(
                       'VIDEO QUALITY',
                       style: TextStyle(
@@ -3348,6 +4127,8 @@ class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox>
 
     return GestureDetector(
       onTap: _togglePlayPause,
+      onDoubleTapDown: (d) => _lastDoubleTapLocal = d.localPosition,
+      onDoubleTap: _handleDoubleTap,
       child: Container(
         color: Colors.black,
         child: Stack(
@@ -3400,6 +4181,83 @@ class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox>
                 ),
               ),
             if (!showVideoLayer) IgnorePointer(child: poster),
+
+            // Animated Double-Tap Heart Burst
+            if (_heartBurstPos != null)
+              Positioned(
+                left: _heartBurstPos!.dx - 46,
+                top: _heartBurstPos!.dy - 46,
+                child: IgnorePointer(
+                  child: TweenAnimationBuilder<double>(
+                    key: ValueKey('heart-$_heartBurstTick'),
+                    tween: Tween<double>(begin: 0.0, end: 1.0),
+                    duration: const Duration(milliseconds: 640),
+                    curve: Curves.easeOutCubic,
+                    builder: (_, t, _) {
+                      final scale = t < 0.35
+                          ? 0.4 + (t / 0.35) * 0.95
+                          : 1.35 - ((t - 0.35) / 0.65) * 0.25;
+                      final opacity = t < 0.65 ? 1.0 : (1.0 - (t - 0.65) / 0.35).clamp(0.0, 1.0);
+                      return Opacity(
+                        opacity: opacity,
+                        child: Transform.translate(
+                          offset: Offset(0, -t * 28),
+                          child: Transform.scale(
+                            scale: scale,
+                            child: SizedBox(
+                              width: 92,
+                              height: 92,
+                              child: Center(
+                                child: Icon(
+                                  XhareIcons.heartSolid,
+                                  size: 72,
+                                  color: XhareColors.primary,
+                                  shadows: [
+                                    Shadow(
+                                      color: XhareColors.primary.withValues(alpha: 0.65),
+                                      blurRadius: 24,
+                                    ),
+                                    const Shadow(color: Colors.black54, blurRadius: 10),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+
+            // Double-Tap ±10s Seek Pill Feedback
+            if (_seekBadgeText != null)
+              Positioned(
+                left: _seekBadgeLeft ? 20 : null,
+                right: _seekBadgeLeft ? null : 20,
+                top: 0,
+                bottom: 0,
+                child: IgnorePointer(
+                  child: Center(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.76),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: Colors.white24),
+                      ),
+                      child: Text(
+                        _seekBadgeText!,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
 
             // Unified Subtitle Caption Overlay (works identically in Portrait, Reels, Watch, and Rotated Fullscreen on Android & Web)
             if (activeCaption.isNotEmpty)
@@ -3782,6 +4640,51 @@ class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox>
                           ),
                         ],
                         const Spacer(),
+                        if (_audioTracks.length > 1) ...[
+                          InkWell(
+                            onTap: _showAudioPickerSheet,
+                            borderRadius: BorderRadius.circular(999),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: _selectedAudioLang == 'si'
+                                    ? XhareColors.accent.withValues(alpha: 0.28)
+                                    : Colors.black.withValues(alpha: 0.72),
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(
+                                  color: _selectedAudioLang == 'si'
+                                      ? XhareColors.accent
+                                      : Colors.white24,
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    XhareIcons.volume,
+                                    size: 11.5,
+                                    color: _selectedAudioLang == 'si'
+                                        ? XhareColors.accent
+                                        : Colors.white,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    (_audioTracks.where((t) => t.lang == _selectedAudioLang).firstOrNull?.shortLabel) ??
+                                        (_selectedAudioLang == 'si' ? 'සිං' : 'EN'),
+                                    style: TextStyle(
+                                      color: _selectedAudioLang == 'si'
+                                          ? XhareColors.accent
+                                          : Colors.white,
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w900,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          if (!widget.reelsMode) const SizedBox(width: 6),
+                        ],
                         if (!widget.reelsMode)
                           InkWell(
                             onTap: _openPlaybackOptionsSheet,
@@ -3912,6 +4815,7 @@ class XhareTheaterPlayerScreen extends StatefulWidget {
   final int initialPositionMs;
   final double initialRate;
   final String initialQuality;
+  final String initialAudioLang;
   final bool initialMuted;
   final XhareSubtitleTrack? initialSubtitleTrack;
   final List<XhareSubtitleCue>? initialSubtitleCues;
@@ -3928,6 +4832,7 @@ class XhareTheaterPlayerScreen extends StatefulWidget {
     this.initialPositionMs = 0,
     this.initialRate = 1.0,
     this.initialQuality = 'Auto',
+    this.initialAudioLang = '',
     this.initialMuted = false,
     this.initialSubtitleTrack,
     this.initialSubtitleCues,
@@ -3950,16 +4855,19 @@ class _XhareTheaterPlayerScreenState extends State<XhareTheaterPlayerScreen> {
       positionMs: widget.initialPositionMs,
       rate: widget.initialRate,
       quality: widget.initialQuality,
+      audioLang: widget.initialAudioLang,
       muted: widget.initialMuted,
       subtitleTrack: widget.initialSubtitleTrack,
       subtitleCues: widget.initialSubtitleCues ?? const [],
     );
-    if (!kIsWeb && _landscape) {
-      SystemChrome.setPreferredOrientations([
-        DeviceOrientation.landscapeLeft,
-        DeviceOrientation.landscapeRight,
-      ]);
+    if (!kIsWeb) {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+      if (_landscape) {
+        SystemChrome.setPreferredOrientations([
+          DeviceOrientation.landscapeLeft,
+          DeviceOrientation.landscapeRight,
+        ]);
+      }
     }
   }
 
@@ -3974,7 +4882,7 @@ class _XhareTheaterPlayerScreenState extends State<XhareTheaterPlayerScreen> {
         SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
       } else {
         SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
-        SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+        SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
       }
     }
   }
@@ -4002,6 +4910,10 @@ class _XhareTheaterPlayerScreenState extends State<XhareTheaterPlayerScreen> {
       child: Scaffold(
         backgroundColor: Colors.black,
         body: SafeArea(
+          left: !_landscape,
+          right: !_landscape,
+          top: !_landscape,
+          bottom: !_landscape,
           child: SizedBox.expand(
             child: RotatedBox(
               quarterTurns: (kIsWeb && _landscape) ? 1 : 0,
@@ -4019,6 +4931,7 @@ class _XhareTheaterPlayerScreenState extends State<XhareTheaterPlayerScreen> {
                 initialPositionMs: widget.initialPositionMs,
                 initialRate: widget.initialRate,
                 initialQuality: widget.initialQuality,
+                initialAudioLang: widget.initialAudioLang,
                 initialMuted: widget.initialMuted,
                 initialSubtitleTrack: widget.initialSubtitleTrack,
                 initialSubtitleCues: widget.initialSubtitleCues,
@@ -4044,6 +4957,419 @@ void showXhareToast(BuildContext context, String message, {bool isError = false}
         backgroundColor: isError ? XhareColors.danger : null,
       ),
     );
+}
+
+int xhareCalculateAge(DateTime dob) {
+  final now = DateTime.now();
+  var years = now.year - dob.year;
+  if (now.month < dob.month || (now.month == dob.month && now.day < dob.day)) {
+    years -= 1;
+  }
+  return years;
+}
+
+String xhareFormatDobIso(DateTime dob) =>
+    '${dob.year.toString().padLeft(4, '0')}-${dob.month.toString().padLeft(2, '0')}-${dob.day.toString().padLeft(2, '0')}';
+
+/// In-app Forgot Password + Optional Reset Token bottom sheet (1-hour link expiry).
+Future<void> showXhareForgotPasswordSheet(
+  BuildContext context, {
+  String initialEmail = '',
+}) async {
+  final emailCtrl = TextEditingController(text: initialEmail.trim());
+  final tokenCtrl = TextEditingController();
+  final newPassCtrl = TextEditingController();
+  var sending = false;
+  var sent = false;
+  var resetMode = false;
+  var obscure = true;
+  String? error;
+
+  await showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setSheet) {
+        final palette = ctx.palette;
+
+        Future<void> submitEmail() async {
+          final email = emailCtrl.text.trim().toLowerCase();
+          if (email.isEmpty || !email.contains('@')) {
+            setSheet(() => error = 'Enter the email address linked to your account.');
+            return;
+          }
+          setSheet(() {
+            sending = true;
+            error = null;
+          });
+          try {
+            await XhareRepository.instance.requestPasswordReset(email);
+            if (ctx.mounted) {
+              setSheet(() {
+                sending = false;
+                sent = true;
+              });
+            }
+          } catch (e) {
+            if (ctx.mounted) {
+              setSheet(() {
+                sending = false;
+                error = ApiClient.extractError(e);
+              });
+            }
+          }
+        }
+
+        Future<void> submitReset() async {
+          final tok = tokenCtrl.text.trim();
+          final pass = newPassCtrl.text;
+          if (tok.length < 10) {
+            setSheet(() => error = 'Paste the reset token from your email.');
+            return;
+          }
+          if (pass.length < 10) {
+            setSheet(() => error = 'New password must be at least 10 characters.');
+            return;
+          }
+          setSheet(() {
+            sending = true;
+            error = null;
+          });
+          try {
+            await XhareRepository.instance.resetPassword(token: tok, password: pass);
+            if (ctx.mounted) {
+              Navigator.of(ctx).pop();
+            }
+            if (context.mounted) {
+              showXhareToast(context, 'Password updated! You can log in now.');
+            }
+          } catch (e) {
+            if (ctx.mounted) {
+              setSheet(() {
+                sending = false;
+                error = ApiClient.extractError(e);
+              });
+            }
+          }
+        }
+
+        return Container(
+          padding: EdgeInsets.fromLTRB(
+            18,
+            12,
+            18,
+            24 + MediaQuery.of(ctx).viewInsets.bottom,
+          ),
+          decoration: BoxDecoration(
+            color: palette.surface1,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+            border: Border.all(color: palette.border),
+          ),
+          child: SafeArea(
+            top: false,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      margin: const EdgeInsets.only(bottom: 12),
+                      decoration: BoxDecoration(
+                        color: palette.border,
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                    ),
+                  ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          resetMode
+                              ? 'Enter Reset Token'
+                              : (sent ? 'Check your email' : 'Forgot password?'),
+                          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(XhareIcons.cross, size: 17),
+                        onPressed: () => Navigator.of(ctx).pop(),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    resetMode
+                        ? 'Paste the token from the reset link we emailed you and choose a new password (10+ characters).'
+                        : (sent
+                            ? 'If an active account matches ${emailCtrl.text.trim()}, we sent a single-use reset link. It expires in 1 hour.'
+                            : 'Enter your XHARE account email and we will send a single-use password reset link valid for 1 hour.'),
+                    style: TextStyle(fontSize: 12.5, height: 1.4, color: palette.textMuted),
+                  ),
+                  const SizedBox(height: 14),
+                  if (error != null)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: XhareColors.danger.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(error!, style: const TextStyle(color: XhareColors.danger, fontSize: 12)),
+                    ),
+                  if (resetMode) ...[
+                    TextField(
+                      controller: tokenCtrl,
+                      decoration: const InputDecoration(
+                        hintText: 'Paste reset token',
+                        prefixIcon: Icon(XhareIcons.lock, size: 16),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: newPassCtrl,
+                      obscureText: obscure,
+                      decoration: InputDecoration(
+                        hintText: 'New password (min 10 chars)',
+                        prefixIcon: const Icon(XhareIcons.lock, size: 16),
+                        suffixIcon: IconButton(
+                          icon: Icon(obscure ? XhareIcons.eye : XhareIcons.eyeCrossed, size: 16),
+                          onPressed: () => setSheet(() => obscure = !obscure),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    FilledButton(
+                      onPressed: sending ? null : submitReset,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: XhareColors.primary,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                        shape: const StadiumBorder(),
+                      ),
+                      child: sending
+                          ? const SizedBox(
+                              width: 17,
+                              height: 17,
+                              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                            )
+                          : const Text('Update Password', style: TextStyle(fontWeight: FontWeight.w800)),
+                    ),
+                    TextButton(
+                      onPressed: sending ? null : () => setSheet(() {
+                        resetMode = false;
+                        error = null;
+                      }),
+                      child: Text('← Back to email link', style: TextStyle(color: palette.textMuted, fontSize: 12.5)),
+                    ),
+                  ] else if (sent) ...[
+                    FilledButton(
+                      onPressed: () => Navigator.of(ctx).pop(),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: XhareColors.primary,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                        shape: const StadiumBorder(),
+                      ),
+                      child: const Text('Done', style: TextStyle(fontWeight: FontWeight.w800)),
+                    ),
+                    const SizedBox(height: 6),
+                    TextButton(
+                      onPressed: () => setSheet(() {
+                        resetMode = true;
+                        error = null;
+                      }),
+                      child: Text(
+                        'Have a reset token? Reset inside app',
+                        style: TextStyle(color: palette.primary, fontWeight: FontWeight.w700, fontSize: 12.5),
+                      ),
+                    ),
+                  ] else ...[
+                    TextField(
+                      controller: emailCtrl,
+                      keyboardType: TextInputType.emailAddress,
+                      autofocus: initialEmail.trim().isEmpty,
+                      onSubmitted: (_) => submitEmail(),
+                      decoration: const InputDecoration(
+                        hintText: 'Email address',
+                        prefixIcon: Icon(XhareIcons.user, size: 16),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    FilledButton(
+                      onPressed: sending ? null : submitEmail,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: XhareColors.primary,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                        shape: const StadiumBorder(),
+                      ),
+                      child: sending
+                          ? const SizedBox(
+                              width: 17,
+                              height: 17,
+                              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                            )
+                          : const Text('Send Reset Link', style: TextStyle(fontWeight: FontWeight.w800)),
+                    ),
+                    const SizedBox(height: 6),
+                    TextButton(
+                      onPressed: sending
+                          ? null
+                          : () => setSheet(() {
+                                resetMode = true;
+                                error = null;
+                              }),
+                      child: Text(
+                        'Already have a reset token?',
+                        style: TextStyle(color: palette.textMuted, fontSize: 12.5),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    ),
+  );
+  emailCtrl.dispose();
+  tokenCtrl.dispose();
+  newPassCtrl.dispose();
+}
+
+/// Interactive 2FA verification dialog (supports TOTP, SMS OTP, and single-use backup codes).
+Future<bool> showXhare2faChallengeDialog(
+  BuildContext context,
+  TwoFactorRequiredException challenge,
+) async {
+  final codeCtrl = TextEditingController();
+  var verifying = false;
+  String? error;
+
+  final ok = await showDialog<bool>(
+    context: context,
+    barrierDismissible: false,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setDlg) {
+        final palette = ctx.palette;
+        Future<void> verify() async {
+          final code = codeCtrl.text.trim();
+          if (code.length < 6) {
+            setDlg(() => error = 'Enter your 6-digit code or backup recovery code.');
+            return;
+          }
+          setDlg(() {
+            verifying = true;
+            error = null;
+          });
+          try {
+            await XhareStateScope.of(context).verifyLogin2fa(
+              challengeToken: challenge.challengeToken,
+              code: code,
+            );
+            if (ctx.mounted) Navigator.of(ctx).pop(true);
+          } catch (e) {
+            if (ctx.mounted) {
+              setDlg(() {
+                verifying = false;
+                error = ApiClient.extractError(e);
+              });
+            }
+          }
+        }
+
+        final isSms = challenge.method == 'sms';
+        return Dialog(
+          backgroundColor: palette.surface1,
+          insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(24),
+            side: BorderSide(color: palette.border),
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 380),
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(XhareIcons.lock, size: 19, color: XhareColors.primary),
+                      const SizedBox(width: 8),
+                      const Expanded(
+                        child: Text(
+                          'Two-Factor Verification',
+                          style: TextStyle(fontSize: 17.5, fontWeight: FontWeight.w900),
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(XhareIcons.cross, size: 16),
+                        onPressed: verifying ? null : () => Navigator.of(ctx).pop(false),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    isSms
+                        ? 'Enter the 6-digit security code sent via SMS to ${challenge.maskedPhone ?? 'your phone'}.'
+                        : 'Enter the 6-digit code from your authenticator app (or a single-use backup code).',
+                    style: TextStyle(fontSize: 12.5, height: 1.4, color: palette.textMuted),
+                  ),
+                  const SizedBox(height: 14),
+                  if (error != null)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: XhareColors.danger.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(error!, style: const TextStyle(color: XhareColors.danger, fontSize: 12)),
+                    ),
+                  TextField(
+                    controller: codeCtrl,
+                    autofocus: true,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, letterSpacing: 4),
+                    onSubmitted: (_) => verify(),
+                    decoration: const InputDecoration(
+                      hintText: '000000',
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  FilledButton(
+                    onPressed: verifying ? null : verify,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: XhareColors.primary,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 13),
+                      shape: const StadiumBorder(),
+                    ),
+                    child: verifying
+                        ? const SizedBox(
+                            width: 17,
+                            height: 17,
+                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                          )
+                        : const Text('Verify & Sign In', style: TextStyle(fontWeight: FontWeight.w800)),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    ),
+  );
+  codeCtrl.dispose();
+  return ok == true;
 }
 
 /// Centered Login / Sign Up Popup Modal matching Web's mid-screen auth dialog,
@@ -4076,8 +5402,10 @@ class _XhareAuthDialogState extends State<_XhareAuthDialog> {
   final _idCtrl = TextEditingController();
   final _passCtrl = TextEditingController();
   final _usernameCtrl = TextEditingController();
-  DateTime _selectedDob = DateTime(2002, 1, 1);
+  DateTime? _selectedDob;
   String _gender = 'PREFER_NOT_TO_SAY';
+  bool _agreeTerms = false;
+  bool _obscurePass = true;
   bool _submitting = false;
   String? _error;
 
@@ -4095,19 +5423,13 @@ class _XhareAuthDialogState extends State<_XhareAuthDialog> {
     super.dispose();
   }
 
-  String get _formattedDob {
-    final y = _selectedDob.year.toString().padLeft(4, '0');
-    final m = _selectedDob.month.toString().padLeft(2, '0');
-    final d = _selectedDob.day.toString().padLeft(2, '0');
-    return '$y-$m-$d';
-  }
-
   Future<void> _pickDob() async {
     final now = DateTime.now();
     final maxDate = DateTime(now.year - 13, now.month, now.day);
+    final initial = _selectedDob ?? DateTime(now.year - 20, now.month, now.day);
     final picked = await showDatePicker(
       context: context,
-      initialDate: _selectedDob.isAfter(maxDate) ? maxDate : _selectedDob,
+      initialDate: initial.isAfter(maxDate) ? maxDate : initial,
       firstDate: DateTime(1925, 1, 1),
       lastDate: maxDate,
       helpText: 'Select Date of Birth (13+)',
@@ -4118,6 +5440,38 @@ class _XhareAuthDialogState extends State<_XhareAuthDialog> {
   }
 
   Future<void> _submit() async {
+    final id = _idCtrl.text.trim();
+    final pass = _passCtrl.text;
+    if (id.isEmpty || pass.isEmpty) {
+      setState(() => _error = 'Please enter your email and password.');
+      return;
+    }
+    if (_signupMode) {
+      if (!id.contains('@')) {
+        setState(() => _error = 'Please enter a valid email address.');
+        return;
+      }
+      if (_usernameCtrl.text.trim().length < 3) {
+        setState(() => _error = 'Username must be at least 3 characters.');
+        return;
+      }
+      if (_selectedDob == null) {
+        setState(() => _error = 'Please select your Date of Birth (13+ required).');
+        return;
+      }
+      if (xhareCalculateAge(_selectedDob!) < 13) {
+        setState(() => _error = 'You must be at least 13 years old to use XHARE.');
+        return;
+      }
+      if (pass.length < 10) {
+        setState(() => _error = 'Password must be at least 10 characters.');
+        return;
+      }
+      if (!_agreeTerms) {
+        setState(() => _error = 'Please agree to the Terms of Service & Privacy Policy.');
+        return;
+      }
+    }
     final state = XhareStateScope.of(context);
     setState(() {
       _submitting = true;
@@ -4126,21 +5480,30 @@ class _XhareAuthDialogState extends State<_XhareAuthDialog> {
     try {
       if (_signupMode) {
         await state.signup(
-          email: _idCtrl.text.trim(),
-          password: _passCtrl.text,
-          username: _usernameCtrl.text.trim(),
-          dob: _formattedDob,
+          email: id.toLowerCase(),
+          password: pass,
+          username: _usernameCtrl.text.trim().toLowerCase(),
+          dob: xhareFormatDobIso(_selectedDob!),
           gender: _gender,
         );
       } else {
-        await state.login(_idCtrl.text.trim(), _passCtrl.text);
+        await state.login(id, pass);
       }
       if (mounted) {
         Navigator.of(context).pop(true);
         showXhareToast(context, _signupMode ? 'Welcome to XHARE!' : 'Signed in!');
       }
+    } on TwoFactorRequiredException catch (challenge) {
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      final verified = await showXhare2faChallengeDialog(context, challenge);
+      if (verified && mounted) {
+        Navigator.of(context).pop(true);
+        showXhareToast(context, 'Signed in!');
+      }
+      return;
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted) setState(() => _error = ApiClient.extractError(e));
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -4232,10 +5595,22 @@ class _XhareAuthDialogState extends State<_XhareAuthDialog> {
                   borderRadius: BorderRadius.circular(24),
                   child: InputDecorator(
                     decoration: const InputDecoration(
-                      labelText: 'Date of Birth (13+)',
+                      labelText: 'Date of Birth (13+ required)',
                       suffixIcon: Icon(XhareIcons.cake, size: 17),
                     ),
-                    child: Text(_formattedDob, style: const TextStyle(fontWeight: FontWeight.w600)),
+                    child: _selectedDob == null
+                        ? Text(
+                            'Tap to select birth date',
+                            style: TextStyle(color: context.palette.textMuted, fontWeight: FontWeight.w500),
+                          )
+                        : Text(
+                            () {
+                              final age = xhareCalculateAge(_selectedDob!);
+                              final tier = age < 18 ? 'Teen 13–17' : '18+';
+                              return '${xhareFormatDobIso(_selectedDob!)}  ·  Age $age ($tier)';
+                            }(),
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -4254,10 +5629,64 @@ class _XhareAuthDialogState extends State<_XhareAuthDialog> {
               const SizedBox(height: 10),
               TextField(
                 controller: _passCtrl,
-                obscureText: true,
+                obscureText: _obscurePass,
                 onSubmitted: (_) => _submit(),
-                decoration: const InputDecoration(hintText: 'Password'),
+                decoration: InputDecoration(
+                  hintText: _signupMode ? 'Password (at least 10 characters)' : 'Password',
+                  suffixIcon: IconButton(
+                    icon: Icon(_obscurePass ? XhareIcons.eye : XhareIcons.eyeCrossed, size: 17),
+                    onPressed: () => setState(() => _obscurePass = !_obscurePass),
+                  ),
+                ),
               ),
+              if (!_signupMode)
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: () => showXhareForgotPasswordSheet(
+                      context,
+                      initialEmail: _idCtrl.text.contains('@') ? _idCtrl.text.trim() : '',
+                    ),
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    child: Text(
+                      'Forgot password?',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: context.palette.primary,
+                      ),
+                    ),
+                  ),
+                )
+              else
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: InkWell(
+                    onTap: () => setState(() => _agreeTerms = !_agreeTerms),
+                    borderRadius: BorderRadius.circular(12),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Checkbox(
+                          value: _agreeTerms,
+                          activeColor: XhareColors.primary,
+                          visualDensity: VisualDensity.compact,
+                          onChanged: (v) => setState(() => _agreeTerms = v == true),
+                        ),
+                        Expanded(
+                          child: Text(
+                            'I am 13+ and agree to the Terms of Service & Privacy Policy.',
+                            style: TextStyle(fontSize: 11.5, color: context.palette.textMuted),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               const SizedBox(height: 16),
               FilledButton(
                 onPressed: _submitting ? null : _submit,
@@ -4543,7 +5972,7 @@ Future<void> showXhareCompleteProfileDialog(BuildContext context) async {
   final me = state.me;
   if (me == null) return;
 
-  DateTime selectedDob = DateTime.tryParse(me.birthday) ?? DateTime(2002, 1, 1);
+  DateTime? selectedDob = DateTime.tryParse(me.birthday);
   String gender = me.gender.trim().toUpperCase().replaceAll('-', '_').replaceAll(' ', '_');
   if (!const ['MALE', 'FEMALE', 'OTHER', 'NON_BINARY', 'PREFER_NOT_TO_SAY'].contains(gender)) {
     gender = 'PREFER_NOT_TO_SAY';
@@ -4609,9 +6038,10 @@ Future<void> showXhareCompleteProfileDialog(BuildContext context) async {
                   onTap: () async {
                     final now = DateTime.now();
                     final maxDate = DateTime(now.year - 13, now.month, now.day);
+                    final initial = selectedDob ?? DateTime(now.year - 20, now.month, now.day);
                     final picked = await showDatePicker(
                       context: ctx,
-                      initialDate: selectedDob.isAfter(maxDate) ? maxDate : selectedDob,
+                      initialDate: initial.isAfter(maxDate) ? maxDate : initial,
                       firstDate: DateTime(1925, 1, 1),
                       lastDate: maxDate,
                       helpText: 'Select Date of Birth (13+)',
@@ -4625,7 +6055,15 @@ Future<void> showXhareCompleteProfileDialog(BuildContext context) async {
                       prefixIcon: Icon(XhareIcons.cake, size: 16),
                       suffixIcon: Icon(XhareIcons.angleDown, size: 14),
                     ),
-                    child: Text(fmtDob(selectedDob), style: const TextStyle(fontWeight: FontWeight.w700)),
+                    child: selectedDob == null
+                        ? Text(
+                            'Tap to select birth date',
+                            style: TextStyle(color: context.palette.textMuted, fontWeight: FontWeight.w500),
+                          )
+                        : Text(
+                            '${fmtDob(selectedDob!)}  ·  Age ${xhareCalculateAge(selectedDob!)}',
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -4653,13 +6091,21 @@ Future<void> showXhareCompleteProfileDialog(BuildContext context) async {
                       onPressed: saving
                           ? null
                           : () async {
+                              if (selectedDob == null) {
+                                setDlg(() => error = 'Please select your Date of Birth (13+ required).');
+                                return;
+                              }
+                              if (xhareCalculateAge(selectedDob!) < 13) {
+                                setDlg(() => error = 'You must be at least 13 years old to use XHARE.');
+                                return;
+                              }
                               setDlg(() {
                                 saving = true;
                                 error = null;
                               });
                               try {
                                 await XhareRepository.instance.updateMe(
-                                  birthday: fmtDob(selectedDob),
+                                  birthday: fmtDob(selectedDob!),
                                   gender: gender,
                                 );
                                 await state.refreshMe();

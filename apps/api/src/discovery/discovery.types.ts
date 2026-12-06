@@ -105,7 +105,7 @@ export const DEFAULT_RANKING_CONFIG: Omit<RankingConfigPayload, "version" | "isA
     freshTrendingRatio: 0.10,
     explorationRatio: 0.10,
     maxConsecutiveSameCreator: 2,
-    maxConsecutiveSameTopic: 3,
+    maxConsecutiveSameTopic: 1,
     maxCreatorPerPage: 4,
   },
   decay: {
@@ -114,7 +114,7 @@ export const DEFAULT_RANKING_CONFIG: Omit<RankingConfigPayload, "version" | "isA
     explicitInterestBoost: 10,
     maxTopicAffinity: 100,
   },
-  candidateLimit: 200,
+  candidateLimit: 260,
 };
 
 export const SIGNAL_WEIGHTS: Record<string, number> = {

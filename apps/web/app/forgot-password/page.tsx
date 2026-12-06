@@ -5,28 +5,53 @@ import type { FormEvent } from 'react';
 import Link from 'next/link';
 
 import { forgotPasswordSchema } from '@xhare/config';
-import { Button, EmptyState, FormField, Icon, controlClass } from '@xhare/ui';
+import { Button, EmptyState, FormField, Icon, controlClass, useToast } from '@xhare/ui';
 
 import { AuthShell } from '@/components/AuthShell';
+import { getApiBase } from '@/lib/api-base';
 
 /**
- * Password reset request. On success (mock) the form is replaced with a
- * confirmation state instructing the user to check their email.
+ * Real password reset request wired to `POST /api/v1/auth/forgot-password`.
  */
 export default function ForgotPasswordPage() {
+  const toast = useToast();
   const [email, setEmail] = useState('');
   const [error, setError] = useState<string | undefined>();
+  const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const parsed = forgotPasswordSchema.safeParse({ email });
+    const clean = email.trim().toLowerCase();
+    const parsed = forgotPasswordSchema.safeParse({ email: clean });
     if (!parsed.success) {
-      setError(parsed.error.flatten().fieldErrors.email?.[0]);
+      setError(parsed.error.flatten().fieldErrors.email?.[0] || 'Enter a valid email address.');
       return;
     }
     setError(undefined);
-    setSubmitted(true);
+    setSubmitting(true);
+    try {
+      const res = await fetch(`${getApiBase()}/auth/forgot-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: clean }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const msg = json?.detail || json?.error?.detail || json?.message || 'Unable to send reset link. Please try again.';
+        setError(msg);
+        toast.error(msg);
+        return;
+      }
+      setEmail(clean);
+      setSubmitted(true);
+    } catch {
+      const msg = 'Network error reaching the server. Please try again.';
+      setError(msg);
+      toast.error(msg);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   if (submitted) {
@@ -35,7 +60,7 @@ export default function ForgotPasswordPage() {
         <EmptyState
           icon="inbox"
           title="Reset link sent"
-          description={`We emailed a password reset link to ${email}. It expires in 30 minutes.`}
+          description={`If an account matches ${email}, we sent a password reset link. It expires in 1 hour.`}
           action={
             <Link
               href="/login"
@@ -52,7 +77,7 @@ export default function ForgotPasswordPage() {
   return (
     <AuthShell
       title="Reset your password"
-      subtitle="Enter your email and we will send you a reset link."
+      subtitle="Enter your email and we will send you a secure reset link."
       footer={
         <>
           Remembered it?{' '}
@@ -76,13 +101,13 @@ export default function ForgotPasswordPage() {
             className={controlClass}
           />
         </FormField>
-        <Button type="submit" fullWidth>
+        <Button type="submit" fullWidth loading={submitting}>
           Send reset link
         </Button>
       </form>
       <p className="mt-4 flex items-start gap-2 text-xs text-muted">
         <Icon name="info" size="sm" className="mt-0.5 shrink-0" />
-        For your protection, we only send reset links to the verified email on file.
+        Reset links are single-use and valid for 1 hour. Check your spam folder if you don&apos;t see it.
       </p>
     </AuthShell>
   );

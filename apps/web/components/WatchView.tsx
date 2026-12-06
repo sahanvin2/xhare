@@ -373,12 +373,13 @@ export function WatchView({ id }: WatchViewProps) {
             ref={playerHostRef}
             className={cn(
               'overflow-hidden rounded-2xl border border-line/70 bg-black shadow-2xl',
-              theaterMode && 'max-h-[78vh]',
+              theaterMode && 'flex items-center justify-center',
             )}
           >
             {canPlay ? (
               <VerticalPlayer
                 mode="watch"
+                className={theaterMode ? 'h-[min(78vh,56.25vw)] max-h-[78vh] w-full aspect-auto' : undefined}
                 src={video.videoUrl}
                 poster={video.thumbUrl}
                 title={video.title}

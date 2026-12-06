@@ -111,13 +111,17 @@ function detectProviderFromUrl(url: string): string {
   return "DIRECT";
 }
 
+function normalizeLegacyXhareUrl(raw: string): string {
+  return raw.replace(/^https?:\/\/a\.xhare\.cc(?=\/|$|\?|#)/i, "https://xhare.cc");
+}
+
 function normalizeAttachments(raw: unknown): PostAttachment[] {
   if (!Array.isArray(raw)) return [];
   const out: PostAttachment[] = [];
   for (const item of raw) {
     if (!item || typeof item !== "object") continue;
     const obj = item as Record<string, unknown>;
-    const url = String(obj.url || "").trim();
+    const url = normalizeLegacyXhareUrl(String(obj.url || "").trim());
     if (!url || !/^https?:\/\//i.test(url)) continue;
     const label = String(obj.label || "External Download").trim().slice(0, 120);
     const provider = String(obj.provider || detectProviderFromUrl(url)).trim().toUpperCase().slice(0, 24);

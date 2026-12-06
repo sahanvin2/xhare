@@ -45,6 +45,57 @@ class XhareRepository {
     return Map<String, dynamic>.from(res as Map);
   }
 
+  Future<Map<String, dynamic>> verifyLogin2fa({
+    required String challengeToken,
+    required String code,
+  }) async {
+    final res = await _api.post(
+      '/auth/login/2fa',
+      data: {'challengeToken': challengeToken, 'code': code.trim()},
+    );
+    return Map<String, dynamic>.from(res as Map);
+  }
+
+  Future<void> requestPasswordReset(String email) async {
+    await _api.post(
+      '/auth/forgot-password',
+      data: {'email': email.trim().toLowerCase()},
+    );
+  }
+
+  Future<void> resetPassword({
+    required String token,
+    required String password,
+  }) async {
+    await _api.post(
+      '/auth/reset-password',
+      data: {
+        'token': token.trim(),
+        'password': password,
+        'confirmPassword': password,
+      },
+    );
+  }
+
+  Future<bool> fetchOnboardingStatus(String fingerprint) async {
+    try {
+      final res = await _api.get(
+        '/telemetry/onboarding-status',
+        query: {'fp': fingerprint},
+      );
+      if (res is Map) {
+        return res['seen'] == true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  Future<void> markOnboardingSeen(String fingerprint) async {
+    try {
+      await _api.post('/telemetry/onboarding-seen', data: {'fp': fingerprint});
+    } catch (_) {}
+  }
+
   Future<Map<String, dynamic>> loginWithGoogle(String idToken) async {
     final res = await _api.post(
       '/auth/oauth/google/token',
@@ -2344,6 +2395,43 @@ class XhareRepository {
   Future<Map<String, dynamic>> fetchVideoRating(String videoId) async {
     final res = await _api.get('/videos/$videoId/rating');
     return res is Map ? Map<String, dynamic>.from(res) : {};
+  }
+
+  Future<Map<String, dynamic>> fetchDownloadOptions(String videoId) async {
+    final res = await _api.get('/videos/${Uri.encodeComponent(videoId)}/download-options');
+    return res is Map ? Map<String, dynamic>.from(res) : {};
+  }
+
+  Future<Map<String, dynamic>> requestVideoDownload(
+    String videoId,
+    String quality, {
+    String? audioLang,
+  }) async {
+    final res = await _api.post(
+      '/videos/${Uri.encodeComponent(videoId)}/downloads',
+      data: {
+        'quality': quality,
+        if (audioLang != null && audioLang.trim().isNotEmpty)
+          'audioLang': audioLang.trim().toLowerCase(),
+      },
+    );
+    return res is Map ? Map<String, dynamic>.from(res) : {};
+  }
+
+  String buildHlsAudioUrl(
+    String videoId,
+    String lang, {
+    String? quality,
+  }) {
+    final cleanQuality = (quality ?? '').trim();
+    final qp = <String, String>{
+      'lang': lang.trim().toLowerCase(),
+      if (cleanQuality.isNotEmpty && cleanQuality.toLowerCase() != 'auto')
+        'quality': cleanQuality,
+    };
+    return Uri.parse('${AppConfig.apiBaseUrl}/videos/${Uri.encodeComponent(videoId)}/hls-audio')
+        .replace(queryParameters: qp)
+        .toString();
   }
 
   // ---------------------------------------------------------------------------

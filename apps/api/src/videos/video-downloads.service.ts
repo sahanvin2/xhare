@@ -231,4 +231,75 @@ export class VideoDownloadsService {
     const langSuffix = grant.audioLang && grant.audioLang !== "en" ? `-${grant.audioLang}` : "";
     await this.media.send(prepared, `${title}-${grant.quality}${langSuffix}.mp4`, res, range);
   }
+
+  /**
+   * Returns a lightweight rewritten HLS v7 master/wrapper playlist (<1 KB) where the
+   * requested `lang` (e.g. `si` or `en`) is flipped to `DEFAULT=YES,AUTOSELECT=YES` and
+   * all URIs are resolved to direct CDN URLs (`https://cdn.xhare.cc/...`) so native
+   * ExoPlayer / AVPlayer switches audio tracks with zero segment traffic on the VPS.
+   */
+  async buildAudioSelectedPlaylist(videoId: string, rawLang: string, rawQuality?: string): Promise<string> {
+    const video = await this.prisma.client.video.findUnique({
+      where: { id: videoId },
+      include: { assets: true },
+    });
+    if (!video || video.deletedAt || video.status !== "PUBLISHED") {
+      throw new NotFoundException("Video not found.");
+    }
+    const cleanQuality = (rawQuality || "").trim().toLowerCase();
+    let baseUrl = this.masterHlsUrl(video);
+    if (cleanQuality && /^\d{3,4}p$/.test(cleanQuality)) {
+      const qAsset = video.assets.find((a) => a.type === `hls_${cleanQuality}`);
+      if (qAsset) {
+        const candidate = qAsset.url?.startsWith("https://") ? qAsset.url : this.storage.publicUrl(qAsset.key);
+        if (candidate.startsWith("https://")) baseUrl = candidate;
+      }
+    }
+    if (!baseUrl) throw new NotFoundException("HLS playlist unavailable.");
+    const text = await this.media.fetchPlaylistText(baseUrl);
+    if (!text) throw new NotFoundException("HLS playlist could not be loaded.");
+
+    const want = (rawLang || "en").trim().toLowerCase();
+    const resolveAbs = (uri: string) => {
+      try {
+        return new URL(uri, baseUrl).toString();
+      } catch {
+        return uri;
+      }
+    };
+
+    const lines = text.split(/\r?\n/);
+    const hasWantLang = lines.some(
+      (ln) =>
+        ln.startsWith("#EXT-X-MEDIA:") &&
+        ln.includes("TYPE=AUDIO") &&
+        new RegExp(`LANGUAGE="${want}(?:-[^"]*)?"`, "i").test(ln),
+    );
+
+    const out = lines.map((raw) => {
+      const ln = raw.trim();
+      if (!ln) return "";
+      if (ln.startsWith("#EXT-X-MEDIA:") && ln.includes("TYPE=AUDIO")) {
+        let updated = ln.replace(/URI="([^"]+)"/g, (_, u: string) => `URI="${resolveAbs(u)}"`);
+        if (hasWantLang) {
+          const isMatch = new RegExp(`LANGUAGE="${want}(?:-[^"]*)?"`, "i").test(updated);
+          if (/DEFAULT=(?:YES|NO)/.test(updated)) {
+            updated = updated.replace(/DEFAULT=(?:YES|NO)/, `DEFAULT=${isMatch ? "YES" : "NO"}`);
+          } else {
+            updated += `,DEFAULT=${isMatch ? "YES" : "NO"}`;
+          }
+          if (/AUTOSELECT=(?:YES|NO)/.test(updated)) {
+            updated = updated.replace(/AUTOSELECT=(?:YES|NO)/, `AUTOSELECT=${isMatch ? "YES" : "NO"}`);
+          }
+        }
+        return updated;
+      }
+      if (ln.startsWith("#EXT-X-MAP:")) {
+        return ln.replace(/URI="([^"]+)"/g, (_, u: string) => `URI="${resolveAbs(u)}"`);
+      }
+      if (ln.startsWith("#")) return ln;
+      return resolveAbs(ln);
+    });
+    return `${out.join("\n").trimEnd()}\n`;
+  }
 }

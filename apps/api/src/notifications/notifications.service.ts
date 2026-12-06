@@ -218,7 +218,9 @@ export class NotificationsService {
   }
 
   validateEmailUnsubscribe(userId: string, token: string): void {
-    const secret = this.config.get<string>("JWT_SECRET", "");
+    const secret =
+      this.config.get<string>("JWT_SECRET", "") ||
+      this.config.get<string>("JWT_ACCESS_SECRET", "");
     const expected = createHmac("sha256", secret).update(`email-unsubscribe:${userId}`).digest("hex");
     if (!secret || typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token) ||
         !timingSafeEqual(Buffer.from(token), Buffer.from(expected))) {

@@ -27,6 +27,15 @@ interface SessionItem {
   current: boolean;
 }
 
+function extractApiError(json: any, fallback: string): string {
+  const detail = json?.error?.detail || json?.detail || json?.error?.message;
+  if (typeof detail === 'string' && detail.trim()) return detail.trim();
+  const msg = json?.message;
+  if (Array.isArray(msg) && typeof msg[0] === 'string' && msg[0].trim()) return msg[0].trim();
+  if (typeof msg === 'string' && msg.trim()) return msg.trim();
+  return fallback;
+}
+
 export default function SecuritySettingsPage() {
   const toast = useToast();
   const accessToken = useAuth((s) => s.accessToken);
@@ -115,7 +124,7 @@ export default function SecuritySettingsPage() {
       const json = await res.json().catch(() => ({}));
       const data = json?.data ?? json;
       if (!res.ok) {
-        toast.error(json?.error?.detail || json?.message || 'Could not send SMS code');
+        toast.error(extractApiError(json, 'Could not send SMS code'));
         return;
       }
       setSmsSentTo(data.maskedPhone || cleanPhone);
@@ -145,7 +154,7 @@ export default function SecuritySettingsPage() {
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
-        toast.error(json?.error?.detail || json?.message || 'Invalid SMS verification code');
+        toast.error(extractApiError(json, 'Invalid SMS verification code'));
         return;
       }
       setPhoneVerified(true);
@@ -167,11 +176,11 @@ export default function SecuritySettingsPage() {
       credentials: 'include',
       headers: { Authorization: `Bearer ${token}` },
     });
+    const json = await res.json().catch(() => ({}));
     if (!res.ok) {
-      toast.error('Could not initialize authenticator setup');
+      toast.error(extractApiError(json, 'Could not initialize authenticator setup'));
       return;
     }
-    const json = await res.json();
     const data = json?.data ?? json;
     setTotpSecret(data.secret || '');
     setTotpUri(data.otpauthUrl || '');
@@ -198,7 +207,7 @@ export default function SecuritySettingsPage() {
     });
     const json = await res.json().catch(() => ({}));
     if (!res.ok) {
-      toast.error(json?.error?.detail || json?.message || 'Invalid TOTP code');
+      toast.error(extractApiError(json, 'Invalid TOTP code'));
       return;
     }
     const data = json?.data ?? json;
@@ -224,6 +233,9 @@ export default function SecuritySettingsPage() {
       setTotpEnabled(false);
       setSms2faEnabled(false);
       toast.info('Two-factor authentication disabled');
+    } else {
+      const json = await res.json().catch(() => ({}));
+      toast.error(extractApiError(json, 'Could not disable two-factor authentication'));
     }
   };
 
@@ -266,7 +278,8 @@ export default function SecuritySettingsPage() {
         body: JSON.stringify({ deviceName, credentialId }),
       });
       if (!res.ok) {
-        toast.error('Could not register passkey');
+        const errJson = await res.json().catch(() => ({}));
+        toast.error(extractApiError(errJson, 'Could not register passkey'));
         return;
       }
       const json = await res.json();
@@ -352,6 +365,16 @@ export default function SecuritySettingsPage() {
               </Badge>
               {sms2faEnabled && <Badge variant="live">SMS 2FA Active</Badge>}
             </div>
+            {sms2faEnabled && (
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                onClick={() => void handleToggle2fa(false)}
+              >
+                Disable SMS 2FA
+              </Button>
+            )}
           </div>
 
           <div className="flex flex-col sm:flex-row gap-2.5">
@@ -542,11 +565,35 @@ export default function SecuritySettingsPage() {
             </div>
           ) : (
             <>
-              <div className="rounded-xl border border-line bg-surface-2 p-3 text-xs space-y-1">
-                <p className="font-semibold text-fg">Authenticator Setup Key:</p>
-                <p className="font-mono text-accent break-all select-all">{totpSecret}</p>
+              <div className="rounded-xl border border-line bg-surface-2 p-3 text-xs space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="font-semibold text-fg">Authenticator Setup Key:</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (totpSecret && navigator.clipboard) {
+                        void navigator.clipboard.writeText(totpSecret);
+                        toast.success('Setup key copied');
+                      }
+                    }}
+                    className="rounded-md border border-line bg-surface-1 px-2 py-0.5 text-[11px] font-semibold text-fg hover:border-accent hover:text-accent transition-colors"
+                  >
+                    Copy key
+                  </button>
+                </div>
+                <p className="font-mono text-accent break-all select-all rounded-lg bg-surface-1/70 px-2.5 py-1.5">
+                  {totpSecret}
+                </p>
+                <p className="text-[11px] text-muted">
+                  In Google Authenticator, Authy, or 1Password choose <strong>Enter a setup key</strong> (Time-based / TOTP).
+                </p>
                 {totpUri && (
-                  <p className="text-[10px] text-muted break-all">{totpUri}</p>
+                  <a
+                    href={totpUri}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-accent hover:underline"
+                  >
+                    Open directly in authenticator app →
+                  </a>
                 )}
               </div>
               <p className="text-xs text-muted">
