@@ -589,7 +589,23 @@ export class DiscoveryEngineService {
 
         ranked.sort((a, b) => b.finalScore - a.finalScore);
         const targetRankedCount = Math.min(300, Math.max(config.candidateLimit, 240));
-        const diverse = assembleDiverseFeed(ranked, config.diversity, targetRankedCount);
+        let diverse = assembleDiverseFeed(ranked, config.diversity, targetRankedCount);
+
+        // On the mixed "All" Home tab, interleave Videos alongside Articles & Community Posts
+        // (~50% videos) so uploaded videos are prominently visible instead of buried by posts.
+        if (format === "all") {
+          const isVideoType = (t: string) => t === "SHORT_VIDEO" || t === "LONG_VIDEO";
+          const vidQ = diverse.filter((d) => isVideoType(d.row.content_type));
+          const nonVidQ = diverse.filter((d) => !isVideoType(d.row.content_type));
+          if (vidQ.length > 0 && nonVidQ.length > 0) {
+            const mixed: RankedCandidate[] = [];
+            while (vidQ.length > 0 || nonVidQ.length > 0) {
+              if (vidQ.length > 0) mixed.push(vidQ.shift()!);
+              if (nonVidQ.length > 0) mixed.push(nonVidQ.shift()!);
+            }
+            diverse = mixed;
+          }
+        }
 
         orderedKeys = diverse.map((d) => d.row.content_key);
         for (const d of diverse) {
@@ -1502,6 +1518,21 @@ export class DiscoveryEngineService {
         )
         .then((rows) => ({ source: "EXPLORATION" as CandidateSource, rows })),
     );
+
+    // 7. Dedicated diverse video pool on unified "All" feed so videos always have strong representation
+    if (params.format === "all") {
+      queries.push(
+        db
+          .$queryRawUnsafe<any[]>(
+            `SELECT cd.* FROM xhare_content_discovery cd
+             WHERE ${baseWhere} AND cd.content_type IN ('SHORT_VIDEO', 'LONG_VIDEO')
+             ORDER BY md5(cd.content_key || to_char(NOW(), 'IYYY-IW-ID-HH24'))
+             LIMIT $1`,
+            Math.max(60, Math.floor(cap * 0.45)),
+          )
+          .then((rows) => ({ source: "FRESH" as CandidateSource, rows })),
+      );
+    }
 
     const results = await Promise.all(queries);
     const dedup = new Map<string, CandidateRow>();
