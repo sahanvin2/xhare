@@ -175,10 +175,18 @@ function contentTypeFor(fileName: string): string {
   switch (extension) {
     case ".m3u8":
       return "application/vnd.apple.mpegurl";
+    case ".m4s":
+      return "video/iso.segment";
     case ".ts":
       return "video/mp2t";
     case ".mp4":
       return "video/mp4";
+    case ".m4a":
+      return "audio/mp4";
+    case ".mp3":
+      return "audio/mpeg";
+    case ".vtt":
+      return "text/vtt; charset=utf-8";
     case ".jpg":
     case ".jpeg":
       return "image/jpeg";
@@ -194,6 +202,9 @@ function contentTypeFor(fileName: string): string {
 function cacheControlFor(fileName: string): string {
   const extension = path.extname(fileName).toLowerCase();
   if (extension === ".m3u8") {
+    return "public, max-age=300";
+  }
+  if (extension === ".vtt") {
     return "public, max-age=3600";
   }
   return "public, max-age=31536000, immutable";

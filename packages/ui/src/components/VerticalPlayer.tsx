@@ -8,7 +8,6 @@ import { useVisibilityPlayback } from '../hooks';
 import { Icon } from '../icons';
 import { findActiveSubtitleCue, parseSubtitleText, type SubtitleCue } from '../utils/subtitles';
 import { adaptiveHlsConfig, attachAdaptiveHls, attachNativeAdaptive, levelAtOrBelow, shortSide, type AdaptiveHls } from '../utils/adaptive-playback';
-import { BottomSheet } from './BottomSheet';
 import { ProgressBar, type ProgressBarChapter } from './ProgressBar';
 
 let globalAudioUnlocked = false;
@@ -38,11 +37,49 @@ function markGlobalAudioUnlocked(): void {
   }
 }
 
+export interface HlsAudioTrackInfo {
+  id: number;
+  name?: string;
+  lang?: string;
+  default?: boolean;
+}
+
 export interface HlsLike extends AdaptiveHls {
   loadSource(url: string): void;
   attachMedia(video: HTMLVideoElement): void;
   detachMedia?(): void;
   destroy(): void;
+  audioTracks?: HlsAudioTrackInfo[];
+  audioTrack?: number;
+  on?(event: string, listener: (...args: unknown[]) => void): void;
+  off?(event: string, listener: (...args: unknown[]) => void): void;
+}
+
+export interface VerticalPlayerAudioTrack {
+  id: number;
+  label: string;
+  shortLabel: string;
+  lang: string;
+}
+
+function formatAudioTrackShort(lang?: string, name?: string): string {
+  const code = (lang || '').toLowerCase().trim();
+  const nm = (name || '').toLowerCase();
+  if (code.startsWith('si') || nm.includes('sinhala') || nm.includes('සිංහල')) return 'සිං';
+  if (code.startsWith('ta') || nm.includes('tamil') || nm.includes('தமிழ்')) return 'தமி';
+  if (code.startsWith('hi') || nm.includes('hindi')) return 'हिं';
+  if (code.startsWith('en') || nm.includes('english') || nm.includes('original')) return 'EN';
+  return (code.slice(0, 2) || name?.slice(0, 3) || 'AUD').toUpperCase();
+}
+
+function formatAudioTrackLabel(lang?: string, name?: string, index = 0): string {
+  if (name && name.trim() && name.trim().toLowerCase() !== 'audio') return name.trim();
+  const code = (lang || '').toLowerCase().trim();
+  if (code.startsWith('si')) return 'සිංහල (AI)';
+  if (code.startsWith('ta')) return 'தமிழ்';
+  if (code.startsWith('hi')) return 'हिन्दी';
+  if (code.startsWith('en')) return 'Original (EN)';
+  return index === 0 ? 'Original' : `Track ${index + 1}`;
 }
 
 export type HlsConstructor = (new (config?: Record<string, unknown>) => HlsLike) & {
@@ -180,7 +217,7 @@ export function VerticalPlayer({
 }: VerticalPlayerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const controlsRef = useRef<HTMLDivElement>(null);
-  const [compactControls, setCompactControls] = useState(true);
+  const [compactControls, setCompactControls] = useState(false);
   const subtitleInputRef = useRef<HTMLInputElement>(null);
   const [muted, setMuted] = useState(initialMuted);
   const [volume, setVolume] = useState<number>(() => {
@@ -228,7 +265,9 @@ export function VerticalPlayer({
   const hlsInstanceRef = useRef<HlsLike | null>(null);
   const [qualityOpen, setQualityOpen] = useState(false);
   const [ccMenuOpen, setCcMenuOpen] = useState(false);
-  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
+  const [audioTracks, setAudioTracks] = useState<VerticalPlayerAudioTrack[]>([]);
+  const [activeAudioTrackId, setActiveAudioTrackId] = useState<number>(0);
+  const [audioMenuOpen, setAudioMenuOpen] = useState(false);
   const savedSeekRef = useRef<{ time: number; resumePlay: boolean } | null>(null);
   const [captionsOn, setCaptionsOn] = useState(false);
   const [localCues, setLocalCues] = useState<SubtitleCue[]>([]);
@@ -244,12 +283,12 @@ export function VerticalPlayer({
   const tapTimerRef = useRef<number | undefined>(undefined);
   const lastTap = useRef<{ time: number; x: number; y: number } | null>(null);
 
-  const anyMenuOpen = qualityOpen || speedOpen || ccMenuOpen || mobileMoreOpen;
+  const anyMenuOpen = qualityOpen || speedOpen || ccMenuOpen || audioMenuOpen;
 
   useEffect(() => {
     const element = controlsRef.current;
     if (!element) return;
-    const update = () => setCompactControls(element.clientWidth < 360 || window.innerWidth < 768);
+    const update = () => setCompactControls(element.clientWidth < 390);
     update();
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
     observer?.observe(element);
@@ -261,7 +300,7 @@ export function VerticalPlayer({
     setQualityOpen(false);
     setSpeedOpen(false);
     setCcMenuOpen(false);
-    setMobileMoreOpen(false);
+    setAudioMenuOpen(false);
   }, []);
 
   const clearPendingTap = useCallback(() => {
@@ -368,6 +407,9 @@ export function VerticalPlayer({
   useEffect(() => {
     setQualityIdx(0);
     setDiscoveredQualities([]);
+    setAudioTracks([]);
+    setActiveAudioTrackId(0);
+    setAudioMenuOpen(false);
   }, [src]);
 
   useEffect(() => {
@@ -390,9 +432,82 @@ export function VerticalPlayer({
 
     video.addEventListener('loadedmetadata', restoreSavedPosition, { once: true });
 
+    const syncNativeAudioTracks = () => {
+      const nativeList = (video as unknown as {
+        audioTracks?: { length: number; [idx: number]: { language?: string; label?: string; enabled?: boolean } };
+      }).audioTracks;
+      if (!nativeList || nativeList.length <= 1) return;
+      const mapped: VerticalPlayerAudioTrack[] = [];
+      let enabledIdx = 0;
+      for (let i = 0; i < nativeList.length; i += 1) {
+        const t = nativeList[i];
+        if (!t) continue;
+        if (t.enabled) enabledIdx = i;
+        mapped.push({
+          id: i,
+          label: formatAudioTrackLabel(t.language, t.label, i),
+          shortLabel: formatAudioTrackShort(t.language, t.label),
+          lang: (t.language || '').toLowerCase(),
+        });
+      }
+      if (mapped.length > 1) {
+        setAudioTracks(mapped);
+        setActiveAudioTrackId(enabledIdx);
+      }
+    };
+
+    const syncHlsAudioTracks = (hlsInst: HlsLike) => {
+      const rawTracks = Array.isArray(hlsInst.audioTracks) ? hlsInst.audioTracks : [];
+      if (rawTracks.length <= 1) {
+        setAudioTracks([]);
+        return;
+      }
+      const mapped: VerticalPlayerAudioTrack[] = rawTracks.map((t, idx) => ({
+        id: typeof t.id === 'number' ? t.id : idx,
+        label: formatAudioTrackLabel(t.lang, t.name, idx),
+        shortLabel: formatAudioTrackShort(t.lang, t.name),
+        lang: (t.lang || '').toLowerCase(),
+      }));
+      setAudioTracks(mapped);
+
+      let preferredLang = '';
+      try {
+        preferredLang = (window.localStorage.getItem('xhare-preferred-audio-lang') || '').toLowerCase();
+      } catch {}
+      if (preferredLang) {
+        const prefMatch = mapped.find((m) => m.lang === preferredLang || m.lang.startsWith(preferredLang));
+        if (prefMatch && hlsInst.audioTrack !== prefMatch.id) {
+          hlsInst.audioTrack = prefMatch.id;
+          setActiveAudioTrackId(prefMatch.id);
+          return;
+        }
+      }
+      if (typeof hlsInst.audioTrack === 'number' && hlsInst.audioTrack >= 0) {
+        setActiveAudioTrackId(hlsInst.audioTrack);
+      } else {
+        setActiveAudioTrackId(mapped[0]?.id ?? 0);
+      }
+    };
+
+    let cleanupAudioEvents: (() => void) | undefined;
+
     if (hls && isHlsSource && hls.isSupported()) {
       instance = new hls(adaptiveHlsConfig({ highBitrate }));
       hlsInstanceRef.current = instance;
+      const inst = instance;
+      const onAudioUpdate = () => syncHlsAudioTracks(inst);
+      const onAudioSwitched = (...args: unknown[]) => {
+        const data = args[1] as { id?: number } | undefined;
+        if (typeof data?.id === 'number') setActiveAudioTrackId(data.id);
+      };
+      inst.on?.('hlsManifestParsed', onAudioUpdate);
+      inst.on?.('hlsAudioTracksUpdated', onAudioUpdate);
+      inst.on?.('hlsAudioTrackSwitched', onAudioSwitched);
+      cleanupAudioEvents = () => {
+        inst.off?.('hlsManifestParsed', onAudioUpdate);
+        inst.off?.('hlsAudioTracksUpdated', onAudioUpdate);
+        inst.off?.('hlsAudioTrackSwitched', onAudioSwitched);
+      };
       cleanupAdaptive = attachAdaptiveHls(
         instance,
         (levels) => {
@@ -402,6 +517,7 @@ export function VerticalPlayer({
               .filter((quality) => quality.label !== '0p')
               .sort((a, b) => parseInt(b.label) - parseInt(a.label)),
           ]);
+          syncHlsAudioTracks(inst);
         },
         maxAutoResolution,
       );
@@ -419,6 +535,8 @@ export function VerticalPlayer({
       instance.loadSource(activeSrc);
       instance.attachMedia(video);
     } else if (isHlsSource && video.canPlayType('application/vnd.apple.mpegurl')) {
+      video.addEventListener('loadedmetadata', syncNativeAudioTracks);
+      cleanupAudioEvents = () => video.removeEventListener('loadedmetadata', syncNativeAudioTracks);
       if (qualityIdx === 0) {
         cleanupAdaptive = attachNativeAdaptive(video, activeSrc, (variants) => {
           if (variants.length) setDiscoveredQualities([
@@ -436,6 +554,7 @@ export function VerticalPlayer({
     return () => {
       video.removeEventListener('loadedmetadata', restoreSavedPosition);
       video.pause();
+      cleanupAudioEvents?.();
       cleanupP2p?.();
       cleanupAdaptive?.();
       hlsInstanceRef.current = null;
@@ -464,6 +583,31 @@ export function VerticalPlayer({
       }
       setQualityIdx(nextIndex);
       setQualityOpen(false);
+    },
+    [videoRef],
+  );
+
+  const switchAudioTrack = useCallback(
+    (track: VerticalPlayerAudioTrack) => {
+      const inst = hlsInstanceRef.current;
+      if (inst && Array.isArray(inst.audioTracks)) {
+        inst.audioTrack = track.id;
+      } else {
+        const nativeList = (videoRef.current as unknown as {
+          audioTracks?: { length: number; [idx: number]: { enabled?: boolean } };
+        } | null)?.audioTracks;
+        if (nativeList) {
+          for (let i = 0; i < nativeList.length; i += 1) {
+            const item = nativeList[i];
+            if (item) item.enabled = i === track.id;
+          }
+        }
+      }
+      setActiveAudioTrackId(track.id);
+      setAudioMenuOpen(false);
+      try {
+        if (track.lang) window.localStorage.setItem('xhare-preferred-audio-lang', track.lang);
+      } catch {}
     },
     [videoRef],
   );
@@ -640,7 +784,6 @@ export function VerticalPlayer({
         setActiveSharedSubId(track.id);
         setCaptionsOn(true);
         setCcMenuOpen(false);
-        setMobileMoreOpen(false);
       }
     } catch {}
   }, []);
@@ -679,7 +822,6 @@ export function VerticalPlayer({
       }
     }
     setCcMenuOpen(false);
-    setMobileMoreOpen(false);
   };
 
   const activeSubtitleText = useMemo(
@@ -1303,23 +1445,33 @@ export function VerticalPlayer({
             </div>
           ) : (
             <div className="relative z-10 flex items-center gap-1">
-              {/* Mobile Hamburger / Player Options button */}
-              <button
-                type="button"
-                onClick={() => {
-                  clearPendingTap();
-                  setMobileMoreOpen(true);
-                }}
-                aria-label="Video quality and options"
-                aria-haspopup="dialog"
-                aria-expanded={mobileMoreOpen}
-                className={cn('h-9 w-9 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-md transition-colors hover:bg-black/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent', compactControls ? 'flex' : 'hidden')}
-              >
-                <Icon name="list" size="sm" />
-              </button>
-
-              {/* Desktop inline Quality / Speed / CC / Clean buttons */}
-              <div className={cn('items-center gap-1', compactControls ? 'hidden' : 'flex')}>
+              {/* Sleek inline Audio / Quality / Speed / CC / Clean buttons on ALL video sizes (no modal popup) */}
+              <div className="flex items-center gap-1">
+                {audioTracks.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      clearPendingTap();
+                      setCcMenuOpen(false);
+                      setSpeedOpen(false);
+                      setQualityOpen(false);
+                      setAudioMenuOpen((prev) => !prev);
+                    }}
+                    aria-label="Audio language"
+                    aria-haspopup="menu"
+                    aria-expanded={audioMenuOpen}
+                    title="Switch audio language"
+                    className={cn(
+                      'flex items-center gap-1 rounded-full bg-black/55 font-semibold text-white backdrop-blur-sm transition-colors hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
+                      compactControls ? 'h-7 px-2 text-[10px]' : 'h-8 px-2.5 text-xs',
+                      audioTracks.find((t) => t.id === activeAudioTrackId)?.lang.startsWith('si') && 'bg-accent/25 text-accent',
+                      audioMenuOpen && 'bg-primary text-white',
+                    )}
+                  >
+                    <Icon name="volume" size={12} />
+                    <span>{audioTracks.find((t) => t.id === activeAudioTrackId)?.shortLabel || 'EN'}</span>
+                  </button>
+                )}
                 {effectiveQualities.length > 1 && (
                   <button
                     type="button"
@@ -1327,14 +1479,16 @@ export function VerticalPlayer({
                       clearPendingTap();
                       setCcMenuOpen(false);
                       setSpeedOpen(false);
+                      setAudioMenuOpen(false);
                       setQualityOpen((prev) => !prev);
                     }}
                     aria-label="Video quality"
                     aria-haspopup="menu"
                     aria-expanded={qualityOpen}
                     className={cn(
-                      'flex h-8 items-center rounded-full bg-black/50 px-2.5 text-xs font-semibold text-white backdrop-blur-sm transition-colors hover:bg-black/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
-                      qualityOpen && 'bg-primary text-white',
+                      'flex items-center rounded-full bg-black/55 font-semibold text-white backdrop-blur-sm transition-colors hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
+                      compactControls ? 'h-7 px-2 text-[10px]' : 'h-8 px-2.5 text-xs',
+                      qualityOpen && 'ring-1 ring-accent bg-black/80 text-white',
                     )}
                   >
                     {effectiveQualities[qualityIdx]?.label || 'Auto'}
@@ -1346,14 +1500,16 @@ export function VerticalPlayer({
                     clearPendingTap();
                     setCcMenuOpen(false);
                     setQualityOpen(false);
+                    setAudioMenuOpen(false);
                     setSpeedOpen((prev) => !prev);
                   }}
                   aria-label="Playback speed"
                   aria-haspopup="menu"
                   aria-expanded={speedOpen}
                   className={cn(
-                    'flex h-8 items-center rounded-full bg-black/50 px-2 text-xs font-semibold text-white backdrop-blur-sm transition-colors hover:bg-black/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
-                    speedOpen && 'bg-primary text-white',
+                    'flex items-center rounded-full bg-black/55 font-semibold text-white backdrop-blur-sm transition-colors hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
+                    compactControls ? 'h-7 px-1.5 text-[10px]' : 'h-8 px-2 text-xs',
+                    speedOpen && 'ring-1 ring-accent bg-black/80 text-white',
                   )}
                 >
                   {speed}x
@@ -1364,18 +1520,20 @@ export function VerticalPlayer({
                     clearPendingTap();
                     setSpeedOpen(false);
                     setQualityOpen(false);
+                    setAudioMenuOpen(false);
                     setCcMenuOpen((prev) => !prev);
                   }}
                   aria-label="Subtitles and captions"
                   aria-haspopup="menu"
                   aria-expanded={ccMenuOpen}
                   className={cn(
-                    'flex h-8 items-center justify-center rounded-full bg-black/50 px-2.5 text-white backdrop-blur-sm transition-colors hover:bg-black/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
+                    'flex items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm transition-colors hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
+                    compactControls ? 'h-7 px-2' : 'h-8 px-2.5',
                     captionsOn && (localCues.length > 0 || (captions && captions.length > 0)) && 'bg-accent/25 text-accent',
-                    ccMenuOpen && 'ring-1 ring-white/40',
+                    ccMenuOpen && 'ring-1 ring-accent bg-black/80',
                   )}
                 >
-                  <span className="text-[11px] font-bold leading-none">CC</span>
+                  <span className={cn('font-bold leading-none', compactControls ? 'text-[10px]' : 'text-[11px]')}>CC</span>
                 </button>
                 <button
                   type="button"
@@ -1387,7 +1545,10 @@ export function VerticalPlayer({
                   aria-label={clearDisplay ? 'Restore controls' : 'Clear display'}
                   aria-pressed={clearDisplay}
                   title="Hide player overlays"
-                  className="flex h-8 w-8 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur-sm transition-colors hover:bg-black/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  className={cn(
+                    'flex items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm transition-colors hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
+                    compactControls ? 'h-7 w-7' : 'h-8 w-8',
+                  )}
                 >
                   <Icon name={clearDisplay ? 'eye' : 'eyeOff'} size="sm" />
                 </button>
@@ -1396,7 +1557,52 @@ export function VerticalPlayer({
           )}
         </div>
 
-        {/* Desktop Shared Subtitles + .srt/.vtt Upload Menu (NO Bunny auto-translation) */}
+        {/* Inline Audio Language menu */}
+        <AnimatePresence>
+          {audioMenuOpen && !clearDisplay && audioTracks.length > 1 && (
+            <motion.div
+              role="menu"
+              data-player-control="true"
+              onPointerDown={(e) => e.stopPropagation()}
+              aria-label="Audio language"
+              style={{
+                backgroundColor: 'var(--menu-bg, #0a0a0a)',
+                color: 'var(--menu-text, #ffffff)',
+                borderColor: 'var(--menu-border, rgba(255,255,255,0.2))',
+              }}
+              className="absolute bottom-14 right-3 z-50 min-w-[168px] overflow-hidden rounded-2xl border py-1 shadow-2xl"
+              initial={reduced ? { opacity: 0 } : { opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 6 }}
+              transition={{ duration: reduced ? 0 : 0.14 }}
+            >
+              <p className="px-3.5 pb-1 pt-1.5 text-[10px] font-bold uppercase tracking-wider text-muted">
+                Audio Track
+              </p>
+              {audioTracks.map((track) => {
+                const active = activeAudioTrackId === track.id;
+                return (
+                  <button
+                    key={`${track.id}-${track.lang}`}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={active}
+                    onClick={() => switchAudioTrack(track)}
+                    className={cn(
+                      'flex w-full items-center justify-between gap-3 px-3.5 py-2 text-left text-xs font-semibold hover:bg-surface-2',
+                      active && 'text-primary',
+                    )}
+                  >
+                    <span className="truncate">{track.label}</span>
+                    {active && <Icon name="check" size="sm" />}
+                  </button>
+                );
+              })}
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Inline Shared Subtitles + .srt/.vtt Upload Menu */}
         <AnimatePresence>
           {ccMenuOpen && !clearDisplay && (
             <motion.div
@@ -1409,7 +1615,7 @@ export function VerticalPlayer({
                 color: 'var(--menu-text, #ffffff)',
                 borderColor: 'var(--menu-border, rgba(255,255,255,0.2))',
               }}
-              className="absolute bottom-14 right-3 z-50 w-72 overflow-hidden rounded-2xl border p-2 shadow-2xl"
+              className="absolute bottom-14 right-2 sm:right-3 z-50 w-64 sm:w-72 max-w-[calc(100%-16px)] overflow-hidden rounded-2xl border p-2 shadow-2xl"
               initial={reduced ? { opacity: 0 } : { opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 6 }}
@@ -1526,7 +1732,7 @@ export function VerticalPlayer({
                 color: 'var(--menu-text, #ffffff)',
                 borderColor: 'var(--menu-border, rgba(255,255,255,0.2))',
               }}
-              className="absolute bottom-14 right-24 z-50 min-w-[128px] overflow-hidden rounded-2xl border py-1 shadow-2xl"
+              className="absolute bottom-14 right-16 sm:right-24 z-50 min-w-[124px] overflow-hidden rounded-2xl border py-1 shadow-2xl"
               initial={reduced ? { opacity: 0 } : { opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 6 }}
@@ -1565,7 +1771,7 @@ export function VerticalPlayer({
                 color: 'var(--menu-text, #ffffff)',
                 borderColor: 'var(--menu-border, rgba(255,255,255,0.2))',
               }}
-              className="absolute bottom-14 right-14 z-50 min-w-[110px] overflow-hidden rounded-2xl border py-1 shadow-2xl"
+              className="absolute bottom-14 right-10 sm:right-14 z-50 min-w-[104px] overflow-hidden rounded-2xl border py-1 shadow-2xl"
               initial={reduced ? { opacity: 0 } : { opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 6 }}
@@ -1595,175 +1801,6 @@ export function VerticalPlayer({
         </AnimatePresence>
       </div>
 
-      {/* Mobile Premium Curved Bottom Sheet for Quality, Speed, Subtitles & Clean Mode */}
-      <BottomSheet
-        open={mobileMoreOpen}
-        onClose={() => setMobileMoreOpen(false)}
-        title="Playback Options"
-      >
-        <div className="space-y-5 pb-2">
-          {/* Quality Selector */}
-          {effectiveQualities.length > 1 && (
-            <div>
-              <p className="mb-2 text-xs font-bold uppercase tracking-wider text-muted">
-                Video Quality
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {effectiveQualities.map((q, idx) => (
-                  <button
-                    key={q.label + q.src}
-                    type="button"
-                    onClick={() => {
-                      switchQuality(idx);
-                      setMobileMoreOpen(false);
-                    }}
-                    className={cn(
-                      'rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors',
-                      qualityIdx === idx
-                        ? 'border-primary bg-primary text-white shadow-sm'
-                        : 'border-line bg-surface-2 text-fg hover:bg-surface-3',
-                    )}
-                  >
-                    {q.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Speed Selector */}
-          <div>
-            <p className="mb-2 text-xs font-bold uppercase tracking-wider text-muted">
-              Playback Speed
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {SPEEDS.map((option) => (
-                <button
-                  key={option}
-                  type="button"
-                  onClick={() => {
-                    setSpeed(option);
-                    setMobileMoreOpen(false);
-                  }}
-                  className={cn(
-                    'rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors',
-                    speed === option
-                      ? 'border-primary bg-primary text-white shadow-sm'
-                      : 'border-line bg-surface-2 text-fg hover:bg-surface-3',
-                  )}
-                >
-                  {option}x
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Community Subtitles & Upload */}
-          <div>
-            <p className="mb-2 text-xs font-bold uppercase tracking-wider text-muted">
-              Subtitles (CC)
-            </p>
-            {sharedSubtitles && sharedSubtitles.length > 0 && (
-              <div className="mb-3 space-y-1.5">
-                {sharedSubtitles.map((track) => {
-                  const active = captionsOn && activeSharedSubId === track.id;
-                  return (
-                    <button
-                      key={track.id}
-                      type="button"
-                      onClick={() => void selectSharedSubtitle(track)}
-                      className={cn(
-                        'flex w-full items-center justify-between rounded-2xl border px-3.5 py-2.5 text-left text-xs font-semibold transition-colors',
-                        active
-                          ? 'border-primary bg-primary/15 text-primary'
-                          : 'border-line bg-surface-2 text-fg hover:bg-surface-3',
-                      )}
-                    >
-                      <span className="truncate">
-                        {track.label}{' '}
-                        {track.uploaderName && (
-                          <span className="font-normal text-muted">· {track.uploaderName}</span>
-                        )}
-                      </span>
-                      {active && <Icon name="check" size="sm" />}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            <div className="rounded-2xl border border-line bg-surface-2/80 p-3 space-y-2.5">
-              <div className="flex flex-wrap gap-1.5">
-                {SUBTITLE_LANGUAGES.slice(0, 4).map((l) => (
-                  <button
-                    key={l.code}
-                    type="button"
-                    onClick={() => setUploadSubLang(l.code)}
-                    className={cn(
-                      'rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors',
-                      uploadSubLang === l.code
-                        ? 'bg-primary text-white'
-                        : 'bg-surface-1 text-muted hover:text-fg',
-                    )}
-                  >
-                    {l.label}
-                  </button>
-                ))}
-              </div>
-              <button
-                type="button"
-                disabled={uploadingSub}
-                onClick={() => subtitleInputRef.current?.click()}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-surface-1 px-3 py-2.5 text-xs font-semibold text-fg transition-colors hover:bg-primary hover:text-white disabled:opacity-50"
-              >
-                <Icon name="upload" size="sm" />
-                <span>
-                  {uploadingSub ? 'Saving & sharing...' : 'Upload & Share .srt / .vtt'}
-                </span>
-              </button>
-              {(localCues.length > 0 || (captions && captions.length > 0)) && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    toggleCaptions();
-                    setMobileMoreOpen(false);
-                  }}
-                  className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-xs font-semibold text-muted hover:bg-surface-1 hover:text-fg"
-                >
-                  <span>{captionsOn ? 'Turn subtitles off' : 'Show subtitles'}</span>
-                  <Icon name={captionsOn ? 'check' : 'eyeOff'} size="sm" />
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Display & Orientation Quick Controls */}
-          <div className="grid grid-cols-2 gap-2.5 border-t border-line pt-3">
-            <button
-              type="button"
-              onClick={() => {
-                setClearDisplay((prev) => !prev);
-                setMobileMoreOpen(false);
-              }}
-              className="flex items-center justify-center gap-2 rounded-2xl border border-line bg-surface-2 px-3 py-2.5 text-xs font-semibold text-fg hover:bg-surface-3"
-            >
-              <Icon name={clearDisplay ? 'eye' : 'eyeOff'} size="sm" />
-              <span>{clearDisplay ? 'Show Controls' : 'Clean Mode'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMobileMoreOpen(false);
-                void (isLandscapeVideo ? toggleRotate() : toggleFullscreen());
-              }}
-              className="flex items-center justify-center gap-2 rounded-2xl border border-line bg-surface-2 px-3 py-2.5 text-xs font-semibold text-fg hover:bg-surface-3"
-            >
-              <Icon name={isLandscapeVideo ? 'rotate' : 'fullscreen'} size="sm" />
-              <span>{isLandscapeVideo ? (rotatedTheater ? 'Exit Rotate' : 'Rotate Full') : 'Fullscreen'}</span>
-            </button>
-          </div>
-        </div>
-      </BottomSheet>
     </div>
   );
 }

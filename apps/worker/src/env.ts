@@ -131,4 +131,52 @@ export const env = {
   get vapidSubject() {
     return readString("VAPID_SUBJECT", "mailto:noreply@xhare.cc");
   },
+
+  // OpenRouter AI Transcription + Sinhala Translation + Dubbing (single key).
+  get openrouterApiKey() {
+    return readString("OPENROUTER_API_KEY", "").trim();
+  },
+  get aiDubbingEnabled() {
+    return readBoolean("AI_DUBBING_ENABLED", Boolean(readString("OPENROUTER_API_KEY", "").trim()));
+  },
+  get aiDubbingSttModel() {
+    return readString(
+      "AI_DUBBING_STT_MODEL",
+      readString("STT_MODEL", "nvidia/nemotron-3.5-asr-streaming-multilingual-0.6b"),
+    );
+  },
+  get aiDubbingTranslateModel() {
+    return readString(
+      "AI_DUBBING_TRANSLATE_MODEL",
+      readString("TRANSLATE_MODEL", "google/gemini-3.1-flash-lite"),
+    );
+  },
+  get aiDubbingTranslateTier() {
+    return readString("AI_DUBBING_TRANSLATE_TIER", readString("TRANSLATE_SERVICE_TIER", "flex"));
+  },
+  get aiDubbingTtsModel() {
+    return readString("AI_DUBBING_TTS_MODEL", readString("TTS_MODEL", "qwen/qwen-audio-3.1-tts-flash"));
+  },
+  get aiDubbingTtsVoice() {
+    return readString(
+      "AI_DUBBING_TTS_VOICE",
+      readString("TTS_VOICE", "qwen-audio-3.1-tts-flash-aruna_si"),
+    );
+  },
+  get aiDubbingTtsProvider() {
+    return readString("AI_DUBBING_TTS_PROVIDER", readString("TTS_PROVIDER", "alibaba"));
+  },
+  get aiDubbingTtsFallbacks(): string[] {
+    const raw = readString(
+      "AI_DUBBING_TTS_FALLBACKS",
+      readString("TTS_FALLBACK_MODELS", "fish-audio/s3-pro:free,fish-audio/s2.1-pro-free:free"),
+    );
+    return raw
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+  },
+  get aiDubbingMaxDurationSec() {
+    return readNumber("AI_DUBBING_MAX_DURATION_SEC", 600);
+  },
 };

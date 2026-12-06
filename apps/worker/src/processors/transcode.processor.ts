@@ -5,6 +5,7 @@ import { VideoStatus } from "@prisma/client";
 import type { Job } from "bullmq";
 import { prisma } from "../db";
 import { env } from "../env";
+import { maybeAutoDubVideo } from "../lib/ai-dubbing";
 import { binaryAvailable, probeMedia, runFfmpeg } from "../lib/media";
 import { logger } from "../logger";
 import { getStorage } from "../providers/storage.provider";
@@ -281,6 +282,30 @@ export async function transcodeProcessor(job: Job<TranscodeJob>): Promise<void> 
 
     await enqueueModeration(videoId);
     await enqueueFingerprint(videoId);
+    await job.updateProgress(92);
+
+    // Best-effort auto English transcription + Sinhala dubbing + EN/SI subtitles
+    // using local already-encoded renditions before scratch cleanup (never blocks upload).
+    try {
+      await maybeAutoDubVideo({
+        videoId,
+        title: video.title ?? video.caption ?? videoId,
+        inputPath,
+        outDir,
+        workDir,
+        hlsPrefix,
+        durationMs: probe.durationMs,
+        hasAudio: probe.hasAudio,
+        variantEntries,
+        storage: getStorage(),
+      });
+    } catch (dubErr) {
+      logger.warn(
+        { videoId, err: dubErr instanceof Error ? dubErr.message : String(dubErr) },
+        "ai-dubbing: non-fatal error (original multi-quality HLS remains live)",
+      );
+    }
+
     await job.updateProgress(100);
     logger.info(
       {
