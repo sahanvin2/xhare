@@ -24,8 +24,15 @@ interface QualityMeta {
   available: boolean;
 }
 
+interface DownloadAudioOption {
+  lang: string;
+  label: string;
+  isDefault: boolean;
+}
+
 interface DownloadOptions {
   balanceCoins: number;
+  audioTracks?: DownloadAudioOption[];
   qualities: Array<{ quality: string; costCoins: number | null; unlocked: boolean; available: boolean }>;
 }
 
@@ -62,6 +69,7 @@ export function VideoDownloaderView({ id }: { id: string }) {
   const [retry, setRetry] = useState(0);
   const [probing, setProbing] = useState(false);
   const [activeQuality, setActiveQuality] = useState<string | null>(null);
+  const [selectedAudioLang, setSelectedAudioLang] = useState<string>('');
   const [copiedLink, setCopiedLink] = useState(false);
 
   useEffect(() => {
@@ -81,9 +89,21 @@ export function VideoDownloaderView({ id }: { id: string }) {
         if (!res.ok) throw new Error(body.detail || body.message || 'Downloads are unavailable for this video.');
         return body.data ?? body;
       })
-      .then((data) => {
+      .then((data: DownloadOptions) => {
         if (!alive) return;
         setDownloadOptions(data);
+        const tracks = data.audioTracks || [];
+        if (tracks.length > 0) {
+          let pref = '';
+          try {
+            pref = (window.localStorage.getItem('xhare-preferred-audio-lang') || '').toLowerCase();
+          } catch {}
+          const matched = pref ? tracks.find((t) => t.lang.toLowerCase() === pref) : undefined;
+          const fallback = tracks.find((t) => t.isDefault) ?? tracks[0];
+          setSelectedAudioLang((matched ?? fallback)?.lang ?? '');
+        } else {
+          setSelectedAudioLang('');
+        }
       })
       .catch((error: Error) => {
         if (alive) setDownloadError(error.message || 'Unable to check download availability.');
@@ -177,7 +197,10 @@ export function VideoDownloaderView({ id }: { id: string }) {
       const res = await fetch(`${getApiBase()}/videos/${encodeURIComponent(video.id)}/downloads`, {
         method: 'POST', credentials: 'include',
         headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-        body: JSON.stringify({ quality: qualityId }),
+        body: JSON.stringify({
+          quality: qualityId,
+          ...(selectedAudioLang && (downloadOptions?.audioTracks?.length ?? 0) > 1 ? { audioLang: selectedAudioLang } : {}),
+        }),
       });
       const body = await res.json();
       if (!res.ok) throw new Error(body.detail || body.message || 'Unable to start download.');
@@ -189,7 +212,8 @@ export function VideoDownloaderView({ id }: { id: string }) {
       }));
       const a = document.createElement('a');
       a.href = `/api/download?videoId=${encodeURIComponent(video.id)}&ticket=${encodeURIComponent(grant.ticket)}`;
-      a.download = `${video.id}-${qualityId}.mp4`;
+      const langTag = selectedAudioLang && selectedAudioLang !== 'en' ? `-${selectedAudioLang}` : '';
+      a.download = `${video.id}-${qualityId}${langTag}.mp4`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -329,8 +353,36 @@ export function VideoDownloaderView({ id }: { id: string }) {
 
         <p className="mb-4 text-xs text-muted">
           {isLoggedIn ? `Your balance: ${downloadOptions?.balanceCoins ?? 0} coins.` : 'Log in to unlock 720p downloads.'}
-          {' '}30–60 minutes: 1 coin · over 60–120 minutes: 2 coins. Higher playback quality remains free.
+          {' '}30–60 minutes: 1 coin · over 60–120 minutes: 2 coins. Higher playback quality remains free. All MP4 downloads include audio.
         </p>
+        {(downloadOptions?.audioTracks?.length ?? 0) > 1 && (
+          <div className="mb-4 flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-surface-2/60 px-3.5 py-2.5">
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-fg">
+              <Icon name="volume" size={14} className="text-accent" />
+              Audio Track:
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {downloadOptions!.audioTracks!.map((track) => {
+                const active = selectedAudioLang === track.lang;
+                return (
+                  <button
+                    key={track.lang}
+                    type="button"
+                    onClick={() => setSelectedAudioLang(track.lang)}
+                    className={cn(
+                      'rounded-full px-3 py-1 text-xs font-bold transition-colors',
+                      active
+                        ? 'bg-accent text-black shadow-sm'
+                        : 'border border-line bg-surface-1 text-fg hover:border-fg/30',
+                    )}
+                  >
+                    {track.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
         {!isLoggedIn && <Link href="/login" className="mb-4 inline-block text-sm font-semibold text-primary">Log in</Link>}
         {downloadError && (
           <div role="alert" className="mb-4 rounded-xl border border-line bg-surface-2 p-4 text-sm">

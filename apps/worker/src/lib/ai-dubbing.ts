@@ -74,44 +74,128 @@ const GENRE_VOICE_INSTRUCTIONS: Record<string, string> = {
 const BAD_SCRIPT_RE = /[\u0400-\u04FF\u0900-\u097F\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF]/g;
 const SINHALA_CHAR_RE = /[\u0D80-\u0DFF]/;
 
+interface LoadedVoiceProfile {
+  id: string;
+  dataUrl: string;
+  text: string;
+  targetF0: number;
+  minF0: number;
+  maxF0: number;
+}
+
+const VOICE_CAST_META: Array<{
+  id: string;
+  file: string;
+  targetF0: number;
+  minF0: number;
+  maxF0: number;
+  defaultText: string;
+}> = [
+  {
+    id: "aruna",
+    file: "aruna_male_si.mp3",
+    targetF0: 136,
+    minF0: 78,
+    maxF0: 176,
+    defaultText:
+      "අදටත් මේ පුරාණ නගරය ඉතා ශක්තිමත්ව පවතිනවා. දැන් ඒක කපලා ඇතුලේ තියෙන ඇට සහ මදය අයින් කරලා, පොත්තත් එක්කම සමාන ප්‍රමාණයේ කෑලිවලට කපාගන්න.",
+  },
+  {
+    id: "kavindu",
+    file: "kavindu_male_si.mp3",
+    targetF0: 164,
+    minF0: 112,
+    maxF0: 198,
+    defaultText:
+      "නවීන විද්‍යාව සහ ඉංජිනේරු තාක්ෂණය භාවිතයෙන් අද ලෝකයේ විශ්මිත නිර්මාණ බොහොමයක් ඉදි වෙනවා. ඒ හැම දෙයක් පිටුපසම තියෙන්නේ සරල ඒත් හරිම දක්ෂ සැලසුමක්.",
+  },
+  {
+    id: "nimali",
+    file: "nimali_female_si.mp3",
+    targetF0: 252,
+    minF0: 188,
+    maxF0: 318,
+    defaultText:
+      "හොඳට පැහුණු පුහුල් ගෙඩියක් ලුණු වතුරට දාලා, පිට පොත්තේ තියෙන ඉටි සහ සියුම් බූව හොඳට සෝදලා අරින්න.",
+  },
+];
+
 // Shared process-level cooldowns so free-tier RPM limits are respected and Qwen 3.1
 // automatically activates within 15 minutes once OpenRouter balance is topped up.
 let qwen402CooldownUntilMs = 0;
 let lastFreeTtsCallMs = 0;
-let cachedRefVoice: { dataUrl: string; text: string } | null | undefined;
+let cachedVoiceCast: Map<string, LoadedVoiceProfile> | null = null;
 
-async function loadReferenceVoice(): Promise<{ dataUrl: string; text: string } | null> {
-  if (cachedRefVoice !== undefined) return cachedRefVoice;
-  const candidates = [
-    env.aiDubbingTtsRefAudio,
-    path.resolve(__dirname, "..", "..", "assets", "narrator_male_si.mp3"),
-    path.resolve(process.cwd(), "assets", "narrator_male_si.mp3"),
-  ].filter(Boolean);
-
-  for (const fp of candidates) {
-    try {
-      const bytes = await fs.readFile(fp);
-      if (bytes.length < 2000) continue;
-      let text = env.aiDubbingTtsRefText;
-      if (!text) {
+async function loadVoiceCast(): Promise<Map<string, LoadedVoiceProfile>> {
+  if (cachedVoiceCast) return cachedVoiceCast;
+  const cast = new Map<string, LoadedVoiceProfile>();
+  const assetDirs = [
+    path.resolve(__dirname, "..", "..", "assets"),
+    path.resolve(process.cwd(), "assets"),
+  ];
+  for (const meta of VOICE_CAST_META) {
+    for (const dir of assetDirs) {
+      const fp = path.join(dir, meta.file);
+      try {
+        const bytes = await fs.readFile(fp);
+        if (bytes.length < 4000) continue;
+        let text = meta.defaultText;
         try {
-          text = (await fs.readFile(fp.replace(/\.mp3$/i, ".txt"), "utf8")).trim();
-        } catch {
-          text = "";
-        }
-      }
-      cachedRefVoice = {
-        dataUrl: `data:audio/mpeg;base64,${bytes.toString("base64")}`,
-        text,
-      };
-      logger.info({ refPath: fp, bytes: bytes.length }, "ai-dubbing: loaded locked male narrator reference");
-      return cachedRefVoice;
-    } catch {
-      // Try next candidate
+          const t = (await fs.readFile(fp.replace(/\.mp3$/i, ".txt"), "utf8")).trim();
+          if (t) text = t;
+        } catch {}
+        cast.set(meta.id, {
+          id: meta.id,
+          dataUrl: `data:audio/mpeg;base64,${bytes.toString("base64")}`,
+          text,
+          targetF0: meta.targetF0,
+          minF0: meta.minF0,
+          maxF0: meta.maxF0,
+        });
+        break;
+      } catch {}
     }
   }
-  cachedRefVoice = null;
-  return null;
+  if (cast.size === 0 && env.aiDubbingTtsRefAudio) {
+    try {
+      const bytes = await fs.readFile(env.aiDubbingTtsRefAudio);
+      if (bytes.length >= 2000) {
+        cast.set("aruna", {
+          id: "aruna",
+          dataUrl: `data:audio/mpeg;base64,${bytes.toString("base64")}`,
+          text: env.aiDubbingTtsRefText,
+          targetF0: 136,
+          minF0: 78,
+          maxF0: env.aiDubbingMaxF0Hz,
+        });
+      }
+    } catch {}
+  }
+  logger.info({ voices: Array.from(cast.keys()) }, "ai-dubbing: loaded curated Sinhala voice cast");
+  cachedVoiceCast = cast;
+  return cast;
+}
+
+function pickVoiceProfile(
+  videoId: string,
+  genre: string,
+  cast: Map<string, LoadedVoiceProfile>,
+): LoadedVoiceProfile | null {
+  const keys = Array.from(cast.keys()).sort();
+  if (keys.length === 0) return null;
+  const hashHex = crypto.createHash("sha1").update(videoId, "utf8").digest("hex").slice(0, 8);
+  const bucket = parseInt(hashHex, 16) % 20;
+  let want: string;
+  if (genre === "cooking_craft") {
+    want = bucket < 15 ? "nimali" : bucket < 18 ? "aruna" : "kavindu";
+  } else if (genre === "science_tech" || genre === "entertainment_comedy") {
+    want = bucket < 13 ? "kavindu" : bucket < 17 ? "aruna" : "nimali";
+  } else if (genre === "travel_nature") {
+    want = bucket < 8 ? "aruna" : bucket < 15 ? "nimali" : "kavindu";
+  } else {
+    want = bucket < 10 ? "aruna" : bucket < 16 ? "kavindu" : "nimali";
+  }
+  return cast.get(want) ?? cast.get(keys[bucket % keys.length]) ?? null;
 }
 
 /** Fast autocorrelation median F0 estimator (Hz) to prevent random female/child voice drift. */
@@ -478,14 +562,16 @@ async function synthesizeSegment(
   instructions: string,
   outMp3: string,
   speedHint?: number,
+  voiceProfile?: LoadedVoiceProfile | null,
 ): Promise<{ model: string; f0Hz: number }> {
   const primary = env.aiDubbingTtsModel;
   const voice = env.aiDubbingTtsVoice;
   const provider = env.aiDubbingTtsProvider;
   const fallbacks = env.aiDubbingTtsFallbacks;
-  const refVoice = await loadReferenceVoice();
   const baseSpeed = Math.max(0.85, Math.min(1.3, speedHint ?? env.aiDubbingFishSpeed));
-  const maxF0Hz = env.aiDubbingMaxF0Hz;
+  const minF0 = voiceProfile?.minF0 ?? 0;
+  const maxF0 = voiceProfile?.maxF0 ?? env.aiDubbingMaxF0Hz;
+  const targetF0 = voiceProfile?.targetF0 ?? 136;
 
   const candidates: string[] = [];
   if (Date.now() >= qwen402CooldownUntilMs) {
@@ -497,7 +583,7 @@ async function synthesizeSegment(
   for (const model of candidates) {
     const isFree = model.endsWith(":free");
     const isFish = model.startsWith("fish-audio/");
-    const maxVoiceTries = isFish && refVoice && maxF0Hz > 0 ? 3 : 1;
+    const maxVoiceTries = isFish && voiceProfile && maxF0 > 0 ? 3 : 1;
     let bestBody: Buffer | null = null;
     let bestF0 = 999;
 
@@ -525,13 +611,13 @@ async function synthesizeSegment(
               input: text,
               response_format: "mp3",
               speed: Number(baseSpeed.toFixed(2)),
-              ...(isFish && refVoice
+              ...(isFish && voiceProfile
                 ? {
                     input_references: [
                       {
                         type: "input_audio",
-                        input_audio: { data: refVoice.dataUrl, format: "mp3" },
-                        ...(refVoice.text ? { text: refVoice.text } : {}),
+                        input_audio: { data: voiceProfile.dataUrl, format: "mp3" },
+                        ...(voiceProfile.text ? { text: voiceProfile.text } : {}),
                       },
                     ],
                   }
@@ -546,12 +632,13 @@ async function synthesizeSegment(
           await fs.unlink(tmpPath).catch(() => undefined);
           gotAudio = true;
 
-          if (!bestBody || (f0 > 0 && Math.abs(f0 - 130) < Math.abs(bestF0 - 130))) {
+          if (!bestBody || (f0 > 0 && Math.abs(f0 - targetF0) < Math.abs(bestF0 - targetF0))) {
             bestBody = res.body;
             bestF0 = f0;
           }
 
-          if (!isFree || f0 === 0 || f0 <= maxF0Hz || voiceTry === maxVoiceTries - 1) {
+          const inBand = f0 === 0 || (f0 >= minF0 && f0 <= maxF0);
+          if (!isFree || inBand || voiceTry === maxVoiceTries - 1) {
             await fs.writeFile(outMp3, bestBody);
             return { model, f0Hz: bestF0 };
           }
@@ -564,7 +651,7 @@ async function synthesizeSegment(
         if (res.status === 402 && model === primary) {
           qwen402CooldownUntilMs = Date.now() + 15 * 60 * 1000;
           logger.info(
-            { primary, fallback: fallbacks[0] ?? "none", voiceLocked: Boolean(refVoice) },
+            { primary, fallback: fallbacks[0] ?? "none", voiceId: voiceProfile?.id ?? "none" },
             "ai-dubbing: primary TTS returned HTTP 402 (wallet reserve too low) — cooling down 15m and falling back",
           );
           break;
@@ -649,7 +736,8 @@ async function buildSyncedSinhalaAudio(
   videoDurationSec: number,
   syncDir: string,
   outM4a: string,
-): Promise<{ placed: number; tempoAdjusted: number }> {
+  sourceMediaPath?: string,
+): Promise<{ placed: number; tempoAdjusted: number; bgmPreserved: boolean }> {
   await fs.mkdir(syncDir, { recursive: true });
   const placed: Array<{ wav: string; delayMs: number }> = [];
   let tempoAdjusted = 0;
@@ -747,28 +835,57 @@ async function buildSyncedSinhalaAudio(
     await mixWavBatch(stems, finalWav, videoDurationSec);
   }
 
-  await runFfmpeg([
-    "-y",
-    "-v",
-    "error",
-    "-i",
-    finalWav,
-    "-t",
-    videoDurationSec.toFixed(3),
-    "-af",
-    "loudnorm=I=-16:TP=-1.5:LRA=11",
-    "-c:a",
-    "aac",
-    "-b:a",
-    "64k",
-    "-ar",
-    "48000",
-    "-ac",
-    "1",
-    outM4a,
-  ]);
+  let bgmPreserved = false;
+  if (sourceMediaPath) {
+    try {
+      // Lightweight VPS-friendly stereo background music / SFX preservation:
+      // attenuate center-panned English speech & speech frequencies, then duck under Sinhala voice!
+      const voiceNorm = path.join(syncDir, "voice_norm.wav");
+      await runFfmpeg([
+        "-y", "-v", "error",
+        "-i", finalWav,
+        "-t", videoDurationSec.toFixed(3),
+        "-af", "loudnorm=I=-15.5:TP=-1.5:LRA=11",
+        "-ac", "2", "-ar", "48000", "-c:a", "pcm_s16le",
+        voiceNorm,
+      ]);
+      const durStr = videoDurationSec.toFixed(3);
+      const fc =
+        `[0:a]aresample=48000,aformat=channel_layouts=stereo,` +
+        `stereotools=mlev=0.18:slev=1.15,` +
+        `equalizer=f=1800:t=q:w=1.1:g=-9,equalizer=f=3200:t=q:w=1.2:g=-7,` +
+        `apad=whole_dur=${durStr},volume=0.34[bgm];` +
+        `[1:a]aresample=48000,aformat=channel_layouts=stereo,apad=whole_dur=${durStr},asplit=2[vox][sc];` +
+        `[bgm][sc]sidechaincompress=threshold=0.015:ratio=5:attack=15:release=260:makeup=1[bgm_duck];` +
+        `[bgm_duck][vox]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[out]`;
+      await runFfmpeg([
+        "-y", "-v", "error",
+        "-i", sourceMediaPath,
+        "-i", voiceNorm,
+        "-filter_complex", fc,
+        "-map", "[out]",
+        "-t", durStr,
+        "-c:a", "aac", "-b:a", "96k", "-ar", "48000", "-ac", "2",
+        outM4a,
+      ]);
+      bgmPreserved = true;
+    } catch {
+      bgmPreserved = false;
+    }
+  }
 
-  return { placed: placed.length, tempoAdjusted };
+  if (!bgmPreserved) {
+    await runFfmpeg([
+      "-y", "-v", "error",
+      "-i", finalWav,
+      "-t", videoDurationSec.toFixed(3),
+      "-af", "loudnorm=I=-16:TP=-1.5:LRA=11",
+      "-c:a", "aac", "-b:a", "64k", "-ar", "48000", "-ac", "1",
+      outM4a,
+    ]);
+  }
+
+  return { placed: placed.length, tempoAdjusted, bgmPreserved };
 }
 
 async function packageAudioHlsFmp4(srcAudio: string, outDir: string): Promise<void> {
@@ -934,7 +1051,9 @@ export async function maybeAutoDubVideo(input: AutoDubInput): Promise<void> {
   const siVtt = buildVtt(tr.segments, "si");
   await saveSubtitleAssets(input.videoId, enVtt, siVtt, dubDir, input.storage);
 
-  // 5) Synthesize Sinhala narrator audio segments (Qwen 3.1 primary -> locked-voice Fish S3 Pro fallback).
+  // 5) Synthesize Sinhala narrator audio segments (Qwen 3.1 primary -> 3-voice cast Fish S3 Pro fallback).
+  const cast = await loadVoiceCast();
+  const voiceProfile = pickVoiceProfile(input.videoId, tr.genre, cast);
   const instructions =
     GENRE_VOICE_INSTRUCTIONS[tr.genre] ?? GENRE_VOICE_INSTRUCTIONS.history_documentary;
   const modelsUsed = new Set<string>();
@@ -950,7 +1069,14 @@ export async function maybeAutoDubVideo(input: AutoDubInput): Promise<void> {
     const wps = siText.split(/\s+/).filter(Boolean).length / slotS;
     const speedHint = wps <= 2.3 ? env.aiDubbingFishSpeed : Math.min(1.26, env.aiDubbingFishSpeed + 0.08);
     const outMp3 = path.join(ttsDir, `seg_${String(seg.id).padStart(4, "0")}.mp3`);
-    const { model: used, f0Hz } = await synthesizeSegment(apiKey, siText, instructions, outMp3, speedHint);
+    const { model: used, f0Hz } = await synthesizeSegment(
+      apiKey,
+      siText,
+      instructions,
+      outMp3,
+      speedHint,
+      voiceProfile,
+    );
     modelsUsed.add(used);
     if (f0Hz > 0) f0Values.push(f0Hz);
   }
@@ -963,9 +1089,16 @@ export async function maybeAutoDubVideo(input: AutoDubInput): Promise<void> {
     return;
   }
 
-  // 6) Sync Sinhala audio at exact absolute source timestamps + -16 LUFS loudnorm.
+  // 6) Sync Sinhala audio at exact absolute source timestamps + preserve ducked stereo BGM/SFX.
   const syncedSiM4a = path.join(dubDir, "sinhala_synced.m4a");
-  const syncInfo = await buildSyncedSinhalaAudio(tr.segments, ttsDir, actualDurSec, syncDir, syncedSiM4a);
+  const syncInfo = await buildSyncedSinhalaAudio(
+    tr.segments,
+    ttsDir,
+    actualDurSec,
+    syncDir,
+    syncedSiM4a,
+    input.inputPath,
+  );
 
   // 7) Package split fMP4 audio tracks (`audio/original` + `audio/si`) and lossless-copy
   //    already-encoded video renditions into `v7_<name>/` (ZERO video re-encoding!).
@@ -1069,6 +1202,8 @@ export async function maybeAutoDubVideo(input: AutoDubInput): Promise<void> {
     {
       videoId: input.videoId,
       genre: tr.genre,
+      voiceId: voiceProfile?.id ?? "default",
+      bgmPreserved: syncInfo.bgmPreserved,
       tier: tr.serviceTier,
       segments: tr.segments.length,
       placed: syncInfo.placed,

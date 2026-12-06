@@ -401,13 +401,23 @@ export class AuthService {
       { sub: user.id, typ: "reset", jti } satisfies JwtPayload,
       { secret, expiresIn: "1h" },
     );
-    const siteUrl = this.config.get<string>("NEXT_PUBLIC_SITE_URL", "https://xhare.cc");
-    await this.email.send({
-      to: user.email,
-      subject: "Reset your Xhare password",
-      text: `Reset your Xhare password: ${siteUrl}/reset-password?token=${token}`,
-      html: `<p>Use this link to reset your <strong>Xhare</strong> password (expires in 1 hour):</p><p><a href="${siteUrl}/reset-password?token=${token}">Reset Password</a></p>`,
-    });
+    const siteUrl = this.config.get<string>("NEXT_PUBLIC_SITE_URL", "https://xhare.cc").replace(/\/+$/, "");
+    const resetUrl = `${siteUrl}/reset-password?token=${token}`;
+    if (this.mail.isConfigured) {
+      await this.mail.sendPasswordResetEmail({
+        to: user.email,
+        displayName: user.displayName,
+        username: user.username,
+        resetUrl,
+      });
+    } else {
+      await this.email.send({
+        to: user.email,
+        subject: "Reset your XHARE password",
+        text: `Reset your XHARE password: ${resetUrl}`,
+        html: `<p>Use this link to reset your <strong>XHARE</strong> password (expires in 1 hour):</p><p><a href="${resetUrl}">Reset Password</a></p>`,
+      });
+    }
     return { ok: true };
   }
 

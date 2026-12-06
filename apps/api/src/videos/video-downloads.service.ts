@@ -13,7 +13,10 @@ import {
   type DownloadQuality,
 } from "./download-policy";
 
-const requestSchema = z.object({ quality: z.enum(DOWNLOAD_QUALITIES).default("480p") }).strict();
+const requestSchema = z.object({
+  quality: z.enum(DOWNLOAD_QUALITIES).default("480p"),
+  audioLang: z.string().regex(/^[a-z]{2,5}$/i).optional(),
+}).strict();
 
 @Injectable()
 export class VideoDownloadsService {
@@ -95,17 +98,49 @@ export class VideoDownloadsService {
     return result;
   }
 
+  private masterHlsUrl(video: Awaited<ReturnType<VideoDownloadsService["video"]>>): string | undefined {
+    const hlsAsset = video.assets.find((a) => a.type === "hls");
+    if (hlsAsset) {
+      const candidate = hlsAsset.url?.startsWith("https://") ? hlsAsset.url : this.storage.publicUrl(hlsAsset.key);
+      if (candidate.startsWith("https://")) return candidate;
+    }
+    if (video.hlsKey?.startsWith("https://")) return video.hlsKey;
+    return undefined;
+  }
+
+  private async resolveFallbackAudioUrl(
+    video: Awaited<ReturnType<VideoDownloadsService["video"]>>,
+    sourceHls: string | undefined,
+    audioLang?: string,
+  ): Promise<string | undefined> {
+    if (!sourceHls) return undefined;
+    const masterUrl = this.masterHlsUrl(video);
+    if (!masterUrl) return undefined;
+    const tracks = await this.media.listAudioTracks(masterUrl);
+    if (tracks.length === 0) return undefined;
+    if (audioLang) {
+      const want = audioLang.toLowerCase();
+      const matched = tracks.find((t) => t.lang === want || t.lang.startsWith(`${want}-`));
+      if (matched) return matched.uri;
+    }
+    return (tracks.find((t) => t.isDefault) ?? tracks[0])?.uri;
+  }
+
   async options(videoId: string, userId?: string) {
     const video = await this.video(videoId, userId);
-    const [wallet, receipt] = userId ? await Promise.all([
-      this.prisma.client.wallet.findUnique({ where: { userId } }),
-      this.prisma.client.coinLedgerEntry.findUnique({ where: { id: downloadReceiptId(userId, videoId) } }),
-    ]) : [null, null];
+    const sourcesMap = this.sources(video);
+    const sampleHls = this.masterHlsUrl(video) ?? [...sourcesMap.values()].find((s) => s.hls)?.hls;
+    const [wallet, receipt, audioTracks] = await Promise.all([
+      userId ? this.prisma.client.wallet.findUnique({ where: { userId } }) : Promise.resolve(null),
+      userId ? this.prisma.client.coinLedgerEntry.findUnique({ where: { id: downloadReceiptId(userId, videoId) } }) : Promise.resolve(null),
+      typeof this.media.listAudioTracks === "function" ? this.media.listAudioTracks(sampleHls) : Promise.resolve([]),
+    ]);
     const validDuration = Number.isSafeInteger(video.durationMs) && video.durationMs > 0;
     return {
       videoId, durationMs: video.durationMs, balanceCoins: wallet?.balanceCoins ?? 0,
       pricing: "1 coin per started hour; 480p and below are free",
-      qualities: [...this.sources(video).keys()].sort((a, b) => parseInt(b) - parseInt(a)).map((quality) => ({
+      audioTracks: audioTracks.map((t) => ({ lang: t.lang, label: t.label, isDefault: t.isDefault })),
+      qualities: [...sourcesMap.keys()].sort((a, b) => parseInt(b) - parseInt(a)).map((quality) => ({
         quality, costCoins: quality === "720p" ? (validDuration ? downloadCoinCost(video.durationMs) : null) : 0,
         unlocked: quality === "720p" && Boolean(receipt),
         available: quality !== "720p" || validDuration,
@@ -116,7 +151,8 @@ export class VideoDownloadsService {
   async create(videoId: string, userId: string | undefined, raw: unknown) {
     const parsed = requestSchema.safeParse(raw);
     if (!parsed.success) throw new BadRequestException("Choose 240p, 360p, 480p, or 720p.");
-    const { quality } = parsed.data;
+    const { quality, audioLang: rawLang } = parsed.data;
+    const audioLang = rawLang?.toLowerCase();
     const video = await this.video(videoId, userId);
     const source = this.sources(video).get(quality);
     if (!source) throw new NotFoundException("This resolution is not available for download yet.");
@@ -133,11 +169,15 @@ export class VideoDownloadsService {
       }
     }
     // No debit until the actual rendition and its delivery path have been checked.
-    await this.media.prepare(source.mp4, source.hls);
+    const prepareOpts = audioLang ? { audioLang } : undefined;
+    await (prepareOpts ? this.media.prepare(source.mp4, source.hls, prepareOpts) : this.media.prepare(source.mp4, source.hls));
     const chargedCoins = quality === "720p" ? await this.unlock(userId!, videoId, costCoins) : 0;
     const expiresAt = Date.now() + 10 * 60_000;
-    const ticket = signDownloadTicket({ videoId, quality, userId, expiresAt }, secret);
-    return { videoId, quality, chargedCoins, expiresAt, ticket };
+    const ticket = signDownloadTicket(
+      audioLang ? { videoId, quality, audioLang, userId, expiresAt } : { videoId, quality, userId, expiresAt },
+      secret,
+    );
+    return { videoId, quality, ...(audioLang ? { audioLang } : {}), chargedCoins, expiresAt, ticket };
   }
 
   private async unlock(userId: string, videoId: string, costCoins: number): Promise<number> {
@@ -178,8 +218,17 @@ export class VideoDownloadsService {
     })) throw new ForbiddenException("Unlock this download first.");
     const source = this.sources(video).get(grant.quality);
     if (!source) throw new NotFoundException("This download is no longer available.");
-    const prepared = await this.media.prepare(source.mp4, source.hls);
+    const fallbackAudioUrl =
+      typeof this.media.listAudioTracks === "function"
+        ? await this.resolveFallbackAudioUrl(video, source.hls, grant.audioLang)
+        : undefined;
+    const prepared = await this.media.prepare(
+      source.mp4,
+      source.hls,
+      grant.audioLang || fallbackAudioUrl ? { audioLang: grant.audioLang, fallbackAudioUrl } : undefined,
+    );
     const title = (video.title || `xhare-${video.id}`).replace(/[^a-zA-Z0-9._-]+/g, "-").slice(0, 60);
-    await this.media.send(prepared, `${title}-${grant.quality}.mp4`, res, range);
+    const langSuffix = grant.audioLang && grant.audioLang !== "en" ? `-${grant.audioLang}` : "";
+    await this.media.send(prepared, `${title}-${grant.quality}${langSuffix}.mp4`, res, range);
   }
 }

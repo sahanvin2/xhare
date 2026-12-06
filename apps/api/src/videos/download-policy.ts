@@ -18,6 +18,7 @@ export function downloadReceiptId(userId: string, videoId: string): string {
 export interface DownloadTicket {
   videoId: string;
   quality: DownloadQuality;
+  audioLang?: string;
   userId?: string;
   expiresAt: number;
 }
@@ -40,6 +41,7 @@ export function verifyDownloadTicket(value: string, secret: string, now = Date.n
   if (!ticket || typeof ticket.videoId !== "string" || !ticket.videoId ||
       !DOWNLOAD_QUALITIES.includes(ticket.quality) || !Number.isSafeInteger(ticket.expiresAt) ||
       ticket.expiresAt <= now || (ticket.userId !== undefined && typeof ticket.userId !== "string") ||
+      (ticket.audioLang !== undefined && (typeof ticket.audioLang !== "string" || !/^[a-z]{2,5}$/i.test(ticket.audioLang))) ||
       (ticket.quality === "720p" && !ticket.userId)) {
     throw new Error("Invalid or expired download ticket.");
   }

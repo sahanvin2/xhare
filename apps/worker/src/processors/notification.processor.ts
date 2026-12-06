@@ -2,6 +2,7 @@ import { NotificationType, Prisma } from "@prisma/client";
 import type { Job } from "bullmq";
 import { prisma } from "../db";
 import { logger } from "../logger";
+import type { EmailVideoHighlight } from "../lib/email-template";
 import {
   FcmPushProvider,
   StubEmailDigestProvider,
@@ -151,10 +152,25 @@ export async function notificationProcessor(job: Job<NotificationJob>): Promise<
     if (await redis.set(capKey, marker, "EX", 86400, "NX")) {
       try {
         await once("email", async () => {
-          await email.sendDigest(user.email, notificationTitle, notificationBody, userId);
+          const site = (process.env.NEXT_PUBLIC_SITE_URL || "https://xhare.cc").replace(/\/+$/, "");
+          const rawTarget = typeof data?.targetUrl === "string" ? data.targetUrl : "/";
+          const ctaUrl = rawTarget.startsWith("http")
+            ? rawTarget
+            : `${site}${rawTarget.startsWith("/") ? rawTarget : `/${rawTarget}`}`;
+          const highlights =
+            type === "INACTIVITY_REMINDER" || type === "ANNOUNCEMENT"
+              ? await fetchEmailVideoHighlights(site)
+              : [];
+          await email.sendDigest(user.email, notificationTitle, notificationBody, userId, {
+            recipientName: user.displayName || user.username,
+            eventType: type,
+            ctaUrl,
+            ctaLabel: type === "CREATOR_UPDATE" ? "Watch Now" : type === "INACTIVITY_REMINDER" ? "Open XHARE" : "View Update",
+            highlights,
+          });
           await prisma.emailLog.create({ data: {
             toEmail: user.email, subject: notificationTitle, template: "ALERT", status: "SENT",
-            provider: "smtp", previewText: notificationBody.slice(0, 500), metadata: { userId, jobId: job.id, type },
+            provider: "smtp", previewText: notificationBody.slice(0, 500), metadata: { userId, jobId: job.id, type, highlightCount: highlights.length },
           } }).catch(() => { logger.warn("Could not persist activity email delivery log"); });
         });
       } catch (error) {
@@ -190,5 +206,69 @@ function defaultBody(type: NotificationType): string {
       return "Your video was removed or restricted.";
     default:
       return "You have a new notification on Xhare.";
+  }
+}
+
+function formatDurationShort(durationMs: number | null | undefined): string {
+  if (!durationMs || durationMs <= 0) return "";
+  const totalSec = Math.round(durationMs / 1000);
+  const m = Math.floor(totalSec / 60);
+  const s = totalSec % 60;
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
+
+async function fetchEmailVideoHighlights(site: string): Promise<EmailVideoHighlight[]> {
+  try {
+    const cdnBase = (process.env.S3_PUBLIC_URL || "https://cdn.xhare.cc").replace(/\/+$/, "");
+    // Prefer fresh Sinhala AI-dubbed / subtitled videos first, then most recent popular public videos.
+    const rows = await prisma.video.findMany({
+      where: {
+        status: "PUBLISHED",
+        visibility: "PUBLIC",
+        deletedAt: null,
+        thumbKey: { not: null },
+        author: { isSuspended: false, deletedAt: null },
+      },
+      select: {
+        id: true,
+        title: true,
+        thumbKey: true,
+        durationMs: true,
+        author: { select: { username: true } },
+        assets: {
+          where: { type: "subtitle", key: { endsWith: "si-ai.vtt" } },
+          select: { id: true },
+          take: 1,
+        },
+      },
+      orderBy: [{ publishedAt: "desc" }, { id: "desc" }],
+      take: 24,
+    });
+
+    const sorted = [
+      ...rows.filter((r) => r.assets.length > 0),
+      ...rows.filter((r) => r.assets.length === 0),
+    ].slice(0, 3);
+
+    return sorted.map((v) => {
+      const tk = (v.thumbKey || "").trim();
+      const thumbUrl = !tk
+        ? null
+        : tk.startsWith("http://") || tk.startsWith("https://")
+          ? tk
+          : `${cdnBase}/${tk.replace(/^\/+/, "")}`;
+      return {
+        id: v.id,
+        title: v.title || "Watch on XHARE",
+        authorHandle: v.author.username,
+        thumbUrl,
+        durationLabel: formatDurationShort(v.durationMs),
+        hasSinhalaAi: v.assets.length > 0,
+        url: `${site}/watch/${v.id}`,
+      };
+    });
+  } catch (err) {
+    logger.warn({ err }, "notification: failed loading email video highlights");
+    return [];
   }
 }
