@@ -18,7 +18,7 @@ import {
 import { ARCADE_RANKS, GAME_LEVELS, SNAKE_SKINS, snakeSkinById, type SnakeSkinId } from '@/components/games/ArcadeMeta';
 import { GameResultOverlay } from '@/components/games/GameResultOverlay';
 import { getApiBase } from '@/lib/api-base';
-import { useAuth } from '@/lib/store';
+import { useAuth, useUI } from '@/lib/store';
 import { cn, formatCount } from '@/lib/utils';
 
 interface CatalogGame {
@@ -400,7 +400,12 @@ export default function GamesArcadePage() {
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const code = new URLSearchParams(window.location.search).get('room')?.trim().toUpperCase();
+    const params = new URLSearchParams(window.location.search);
+    const gameParam = params.get('game')?.trim().toLowerCase();
+    if (gameParam && CATALOG_FALLBACK.some((g) => g.id === gameParam)) {
+      setActiveGameId(gameParam);
+    }
+    const code = params.get('room')?.trim().toUpperCase();
     if (code && code.length >= 4) {
       setJoinCodeInput(code);
       void joinRoomByCode(code);
@@ -747,7 +752,22 @@ export default function GamesArcadePage() {
                     </button>
                     <button
                       onClick={() => {
-                        const inviteUrl = `${window.location.origin}/games?room=${encodeURIComponent(room.code)}`;
+                        const inviteUrl = `${window.location.origin}/games?room=${encodeURIComponent(room.code)}&game=${encodeURIComponent(activeGameMeta.id)}`;
+                        useUI.getState().openShareSheet({
+                          kind: 'game',
+                          id: room.code,
+                          url: inviteUrl,
+                          title: `Join my ${activeGameMeta.name} match on XHARE! Code: ${room.code}`,
+                        });
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary px-3 py-1 text-xs font-black text-white shadow-sm hover:brightness-110"
+                    >
+                      <Icon name="send" size={12} />
+                      <span>Send in Chat</span>
+                    </button>
+                    <button
+                      onClick={() => {
+                        const inviteUrl = `${window.location.origin}/games?room=${encodeURIComponent(room.code)}&game=${encodeURIComponent(activeGameMeta.id)}`;
                         navigator.clipboard?.writeText(inviteUrl).catch(() => {});
                         if (typeof navigator !== 'undefined' && navigator.share) {
                           void navigator.share({

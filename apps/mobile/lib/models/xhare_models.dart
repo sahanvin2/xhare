@@ -1181,10 +1181,12 @@ class XhareConversation {
     final last = msgs.isNotEmpty && msgs.first is Map
         ? msgs.first as Map
         : null;
+    final preview = (json['lastMessagePreview'] ?? last?['previewText'] ?? last?['body'] ?? 'Start a conversation')
+        .toString();
     return XhareConversation(
       id: (json['id'] ?? '').toString(),
       peer: peerAuthor,
-      lastMessageBody: (last?['body'] ?? 'Start a conversation').toString(),
+      lastMessageBody: preview.isNotEmpty ? preview : 'Start a conversation',
       lastMessageAt:
           (json['lastMessageAt'] ??
                   last?['createdAt'] ??
@@ -1196,34 +1198,197 @@ class XhareConversation {
   }
 }
 
+class XhareChatSharedCard {
+  final String kind; // video | post | game | music | live | community | profile
+  final String id;
+  final String url;
+  final String title;
+  final String subtitle;
+  final String thumbUrl;
+  final String avatarUrl;
+  final int durationMs;
+  final String badge;
+  final Map<String, dynamic> meta;
+
+  const XhareChatSharedCard({
+    required this.kind,
+    required this.id,
+    required this.url,
+    required this.title,
+    this.subtitle = '',
+    this.thumbUrl = '',
+    this.avatarUrl = '',
+    this.durationMs = 0,
+    this.badge = '',
+    this.meta = const {},
+  });
+
+  factory XhareChatSharedCard.fromJson(Map<String, dynamic> json) =>
+      XhareChatSharedCard(
+        kind: (json['kind'] ?? 'video').toString().toLowerCase(),
+        id: (json['id'] ?? '').toString(),
+        url: AppConfig.normalizeXhareUrl(json['url']?.toString()),
+        title: (json['title'] ?? '').toString(),
+        subtitle: (json['subtitle'] ?? '').toString(),
+        thumbUrl: json['thumbUrl'] != null && json['thumbUrl'].toString().isNotEmpty
+            ? AppConfig.resolveMediaUrl(json['thumbUrl'].toString())
+            : '',
+        avatarUrl: json['avatarUrl'] != null && json['avatarUrl'].toString().isNotEmpty
+            ? AppConfig.resolveMediaUrl(json['avatarUrl'].toString())
+            : '',
+        durationMs: _asInt(json['durationMs']),
+        badge: (json['badge'] ?? '').toString(),
+        meta: json['meta'] is Map
+            ? Map<String, dynamic>.from(json['meta'] as Map)
+            : const {},
+      );
+
+  Map<String, dynamic> toJson() => {
+        'kind': kind,
+        'id': id,
+        'url': url,
+        'title': title,
+        if (subtitle.isNotEmpty) 'subtitle': subtitle,
+        if (thumbUrl.isNotEmpty) 'thumbUrl': thumbUrl,
+        if (avatarUrl.isNotEmpty) 'avatarUrl': avatarUrl,
+        if (durationMs > 0) 'durationMs': durationMs,
+        if (badge.isNotEmpty) 'badge': badge,
+        if (meta.isNotEmpty) 'meta': meta,
+      };
+}
+
+class XhareMessageReaction {
+  final String emoji;
+  final int count;
+  final List<String> userIds;
+
+  const XhareMessageReaction({
+    required this.emoji,
+    required this.count,
+    required this.userIds,
+  });
+
+  factory XhareMessageReaction.fromJson(Map<String, dynamic> json) {
+    final ids = (json['userIds'] is List)
+        ? (json['userIds'] as List).map((e) => e.toString()).toList()
+        : const <String>[];
+    final cnt = _asInt(json['count']);
+    return XhareMessageReaction(
+      emoji: (json['emoji'] ?? '❤️').toString(),
+      count: cnt > 0 ? cnt : ids.length,
+      userIds: ids,
+    );
+  }
+}
+
+class XhareReplyPreview {
+  final String id;
+  final String senderId;
+  final String senderName;
+  final String senderUsername;
+  final String body;
+  final String? sharedCardKind;
+  final String? sharedCardTitle;
+
+  const XhareReplyPreview({
+    required this.id,
+    required this.senderId,
+    required this.senderName,
+    required this.senderUsername,
+    required this.body,
+    this.sharedCardKind,
+    this.sharedCardTitle,
+  });
+
+  factory XhareReplyPreview.fromJson(Map<String, dynamic> json) =>
+      XhareReplyPreview(
+        id: (json['id'] ?? '').toString(),
+        senderId: (json['senderId'] ?? '').toString(),
+        senderName: (json['senderName'] ?? json['senderUsername'] ?? 'User').toString(),
+        senderUsername: (json['senderUsername'] ?? 'user').toString(),
+        body: (json['body'] ?? '').toString(),
+        sharedCardKind: json['sharedCardKind']?.toString(),
+        sharedCardTitle: json['sharedCardTitle']?.toString(),
+      );
+}
+
 class XhareMessage {
   final String id;
   final String conversationId;
   final String senderId;
   final String body;
+  final String? cleanBody;
+  final String type;
   final String createdAt;
   final XhareAuthor? sender;
+  final String? replyToId;
+  final XhareReplyPreview? replyTo;
+  final XhareChatSharedCard? sharedCard;
+  final List<XhareMessageReaction> reactions;
 
   const XhareMessage({
     required this.id,
     required this.conversationId,
     required this.senderId,
     required this.body,
+    this.cleanBody,
+    this.type = 'TEXT',
     required this.createdAt,
     this.sender,
+    this.replyToId,
+    this.replyTo,
+    this.sharedCard,
+    this.reactions = const [],
   });
 
-  factory XhareMessage.fromJson(Map<String, dynamic> json) => XhareMessage(
-    id: (json['id'] ?? '').toString(),
-    conversationId: (json['conversationId'] ?? '').toString(),
-    senderId: (json['senderId'] ?? '').toString(),
-    body: (json['body'] ?? '').toString(),
-    createdAt: (json['createdAt'] ?? DateTime.now().toIso8601String())
-        .toString(),
-    sender: json['sender'] is Map
-        ? XhareAuthor.fromJson(Map<String, dynamic>.from(json['sender'] as Map))
-        : null,
-  );
+  XhareMessage copyWith({
+    List<XhareMessageReaction>? reactions,
+  }) =>
+      XhareMessage(
+        id: id,
+        conversationId: conversationId,
+        senderId: senderId,
+        body: body,
+        cleanBody: cleanBody,
+        type: type,
+        createdAt: createdAt,
+        sender: sender,
+        replyToId: replyToId,
+        replyTo: replyTo,
+        sharedCard: sharedCard,
+        reactions: reactions ?? this.reactions,
+      );
+
+  factory XhareMessage.fromJson(Map<String, dynamic> json) {
+    final rawCard = json['sharedCard'] ?? json['shared_card'];
+    final rawReply = json['replyTo'];
+    final rawReactions = json['reactions'];
+    return XhareMessage(
+      id: (json['id'] ?? '').toString(),
+      conversationId: (json['conversationId'] ?? '').toString(),
+      senderId: (json['senderId'] ?? '').toString(),
+      body: (json['body'] ?? '').toString(),
+      cleanBody: json['cleanBody'] is String ? json['cleanBody'] as String : null,
+      type: (json['type'] ?? 'TEXT').toString(),
+      createdAt: (json['createdAt'] ?? DateTime.now().toIso8601String()).toString(),
+      sender: json['sender'] is Map
+          ? XhareAuthor.fromJson(Map<String, dynamic>.from(json['sender'] as Map))
+          : null,
+      replyToId: (json['replyToId'] ?? json['reply_to_id'])?.toString(),
+      replyTo: rawReply is Map
+          ? XhareReplyPreview.fromJson(Map<String, dynamic>.from(rawReply))
+          : null,
+      sharedCard: rawCard is Map && (rawCard['url'] ?? '').toString().isNotEmpty
+          ? XhareChatSharedCard.fromJson(Map<String, dynamic>.from(rawCard))
+          : null,
+      reactions: rawReactions is List
+          ? rawReactions
+              .whereType<Map>()
+              .map((e) => XhareMessageReaction.fromJson(Map<String, dynamic>.from(e)))
+              .toList()
+          : const [],
+    );
+  }
 }
 
 const Set<String> _systemNotificationTypes = <String>{

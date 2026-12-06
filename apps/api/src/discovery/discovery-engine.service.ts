@@ -648,9 +648,63 @@ export class DiscoveryEngineService {
         const targetRankedCount = Math.min(300, Math.max(config.candidateLimit, 240));
         let diverse = assembleDiverseFeed(ranked, config.diversity, targetRankedCount);
 
-        // On the mixed "All" Home tab, interleave Videos alongside Articles & Community Posts
-        // (~50% videos) so uploaded videos are prominently visible instead of buried by posts.
-        if (format === "all") {
+        // Enrich diverse pool with authoritative DB category slugs so consecutive videos
+        // never clump under the same category even when discovery topic metadata lags behind.
+        if (!topicFilter || topicFilter === "all") {
+          const videoIds = diverse
+            .filter((d) => d.row.content_key.startsWith("video:"))
+            .map((d) => d.row.content_key.slice(6));
+          const catByVideoId = new Map<string, string>();
+          if (videoIds.length > 0) {
+            const catRows = await this.prisma.client
+              .$queryRawUnsafe<Array<{ id: string; slug: string | null }>>(
+                `SELECT v.id, c.slug
+                 FROM videos v
+                 LEFT JOIN categories c ON c.id = v.category_id
+                 WHERE v.id = ANY($1::text[])`,
+                videoIds,
+              )
+              .catch(() => [] as Array<{ id: string; slug: string | null }>);
+            for (const cr of catRows) {
+              if (cr.slug) catByVideoId.set(cr.id, cr.slug.toLowerCase());
+            }
+          }
+          const getCat = (d: RankedCandidate) => {
+            if (d.row.content_key.startsWith("video:")) {
+              return (
+                catByVideoId.get(d.row.content_key.slice(6)) ||
+                (d.row.primary_topic_slug ? String(d.row.primary_topic_slug).toLowerCase() : null)
+              );
+            }
+            return d.row.primary_topic_slug ? String(d.row.primary_topic_slug).toLowerCase() : null;
+          };
+
+          if (format === "all") {
+            const isVideoType = (t: string) => t === "SHORT_VIDEO" || t === "LONG_VIDEO";
+            const vidQ = deClumpByCategory(
+              diverse.filter((d) => isVideoType(d.row.content_type)),
+              getCat,
+              36,
+            );
+            const nonVidQ = deClumpByCategory(
+              diverse.filter((d) => !isVideoType(d.row.content_type)),
+              getCat,
+              24,
+            );
+            if (vidQ.length > 0 && nonVidQ.length > 0) {
+              const mixed: RankedCandidate[] = [];
+              while (vidQ.length > 0 || nonVidQ.length > 0) {
+                if (vidQ.length > 0) mixed.push(vidQ.shift()!);
+                if (nonVidQ.length > 0) mixed.push(nonVidQ.shift()!);
+              }
+              diverse = mixed;
+            } else {
+              diverse = [...vidQ, ...nonVidQ];
+            }
+          } else {
+            diverse = deClumpByCategory(diverse, getCat, 36);
+          }
+        } else if (format === "all") {
           const isVideoType = (t: string) => t === "SHORT_VIDEO" || t === "LONG_VIDEO";
           const vidQ = diverse.filter((d) => isVideoType(d.row.content_type));
           const nonVidQ = diverse.filter((d) => !isVideoType(d.row.content_type));
@@ -765,7 +819,18 @@ export class DiscoveryEngineService {
       }
     }
 
-    const hydrated = await this.hydrateContentKeys(pageKeys, opts.viewerId, exclusions, reasonByKey);
+    const rawHydrated = await this.hydrateContentKeys(pageKeys, opts.viewerId, exclusions, reasonByKey);
+    const hydrated =
+      format === "video" && (!topicFilter || topicFilter === "all")
+        ? deClumpByCategory(
+            rawHydrated,
+            (item) => {
+              const slug = item?.video?.category?.slug || item?.primaryTopic || null;
+              return slug ? String(slug).toLowerCase() : null;
+            },
+            rawHydrated.length,
+          )
+        : rawHydrated;
     const nextOffset = decodedOffset + limit;
     const latencyMs = Date.now() - t0;
 
@@ -1889,4 +1954,65 @@ function prettySlug(slug: string): string {
 
 function round3(n: number): number {
   return Math.round(n * 1000) / 1000;
+}
+
+/**
+ * Greedy windowed category anti-clump pass: preserves top relevance ordering while
+ * rotating across distinct categories (never 2 consecutive identical slugs when another
+ * category exists within the lookahead window).
+ */
+function deClumpByCategory<T>(
+  items: T[],
+  getCat: (item: T) => string | null,
+  lookahead = 36,
+): T[] {
+  if (items.length <= 2) return items;
+  const remaining = items.slice();
+  const out: T[] = [];
+  let lastCat: string | null = null;
+  let prevCat: string | null = null;
+
+  while (remaining.length > 0) {
+    const scanEnd = Math.min(remaining.length, Math.max(8, lookahead));
+    let pick = -1;
+
+    // 1. Prefer an item whose category differs from BOTH the previous two slots (A -> B -> C).
+    if (lastCat !== null && prevCat !== null) {
+      for (let i = 0; i < scanEnd; i++) {
+        const c = getCat(remaining[i]!);
+        if (c !== null && c !== lastCat && c !== prevCat) {
+          pick = i;
+          break;
+        }
+      }
+    }
+
+    // 2. Fallback: guarantee zero back-to-back identical categories (within lookahead, then anywhere left).
+    if (pick === -1 && lastCat !== null) {
+      for (let i = 0; i < scanEnd; i++) {
+        const c = getCat(remaining[i]!);
+        if (c === null || c !== lastCat) {
+          pick = i;
+          break;
+        }
+      }
+    }
+    if (pick === -1 && lastCat !== null && scanEnd < remaining.length) {
+      for (let i = scanEnd; i < remaining.length; i++) {
+        const c = getCat(remaining[i]!);
+        if (c === null || c !== lastCat) {
+          pick = i;
+          break;
+        }
+      }
+    }
+
+    if (pick === -1) pick = 0;
+    const [chosen] = remaining.splice(pick, 1);
+    if (!chosen) break;
+    out.push(chosen);
+    prevCat = lastCat;
+    lastCat = getCat(chosen);
+  }
+  return out;
 }

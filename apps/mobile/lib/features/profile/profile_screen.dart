@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
@@ -6,6 +7,7 @@ import '../../core/theme/xhare_icons.dart';
 import '../../core/theme/xhare_theme.dart';
 import '../../l10n/app_strings.dart';
 import '../../models/xhare_models.dart';
+import '../../services/xhare_offline_downloads.dart';
 import '../../services/xhare_repository.dart';
 import '../../state/app_state.dart';
 import '../../widgets/xhare_dropdown.dart';
@@ -18,6 +20,7 @@ import '../videos/video_watch_screen.dart';
 import 'content_preferences_screen.dart';
 import 'help_wallet_screens.dart';
 import 'notifications_screen.dart';
+import 'offline_downloads_screen.dart';
 import 'public_profile_screen.dart';
 import 'settings_activity_screen.dart';
 
@@ -48,6 +51,7 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
   void initState() {
     super.initState();
     _tabs = TabController(length: 8, vsync: this);
+    unawaited(XhareOfflineDownloadManager.instance.ensureLoaded());
   }
 
   @override
@@ -222,6 +226,31 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                 onTap: () {
                   Navigator.of(ctx).pop();
                   Navigator.of(context).push(MaterialPageRoute(builder: (_) => const WalletScreen()));
+                },
+              ),
+              AnimatedBuilder(
+                animation: XhareOfflineDownloadManager.instance,
+                builder: (_, _) {
+                  final mgr = XhareOfflineDownloadManager.instance;
+                  final activeCount = mgr.activeDownloads.where((d) => d.status != 'failed').length;
+                  final savedCount = mgr.savedCount;
+                  final subtitle = activeCount > 0
+                      ? 'Downloading $activeCount · $savedCount saved (${formatBytesCompact(mgr.totalBytes)})'
+                      : savedCount > 0
+                          ? '$savedCount ${savedCount == 1 ? 'video' : 'videos'} saved · ${formatBytesCompact(mgr.totalBytes)} (offline ready)'
+                          : 'Watch saved HD videos without internet';
+                  return _MenuRow(
+                    icon: XhareIcons.download,
+                    iconColor: const Color(0xFF34D399),
+                    title: savedCount > 0 || activeCount > 0
+                        ? 'Offline Downloads ($savedCount)'
+                        : 'Offline Downloads',
+                    subtitle: subtitle,
+                    onTap: () {
+                      Navigator.of(ctx).pop();
+                      Navigator.of(context).push(MaterialPageRoute(builder: (_) => const OfflineDownloadsScreen()));
+                    },
+                  );
                 },
               ),
               if (canAdmin)
@@ -1496,6 +1525,60 @@ class _AuthFormViewState extends State<_AuthFormView> {
       padding: const EdgeInsets.fromLTRB(24, 24, 24, 100),
       children: [
         const SizedBox(height: 8),
+        AnimatedBuilder(
+          animation: XhareOfflineDownloadManager.instance,
+          builder: (context, _) {
+            final mgr = XhareOfflineDownloadManager.instance;
+            if (!mgr.supportsInAppOffline && mgr.savedCount == 0) {
+              return const SizedBox.shrink();
+            }
+            final active = mgr.activeDownloads.where((d) => d.status != 'failed').length;
+            if (mgr.savedCount == 0 && active == 0) {
+              return const SizedBox.shrink();
+            }
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 14),
+              child: InkWell(
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const OfflineDownloadsScreen()),
+                ),
+                borderRadius: BorderRadius.circular(14),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF0E2920).withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: const Color(0xFF34D399).withValues(alpha: 0.45)),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(XhareIcons.download, size: 17, color: Color(0xFF34D399)),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Offline Downloads (${mgr.savedCount})',
+                              style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13),
+                            ),
+                            Text(
+                              active > 0
+                                  ? 'Downloading $active · ${formatBytesCompact(mgr.totalBytes)} saved'
+                                  : '${formatBytesCompact(mgr.totalBytes)} · Watch without internet',
+                              style: TextStyle(fontSize: 11, color: context.palette.textMuted),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Icon(XhareIcons.arrowRight, size: 14, color: Color(0xFF34D399)),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
         const Center(child: XhareBrandLogo(height: 32)),
         const SizedBox(height: 14),
         Center(

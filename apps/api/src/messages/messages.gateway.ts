@@ -15,7 +15,10 @@ import { MessagesService } from "./messages.service";
 /**
  * Socket.IO gateway for direct messaging. Every event is authenticated from
  * the access token carried in the handshake, and conversation events are
- * additionally scoped to the caller's own memberships.
+ * scoped strictly to the caller's own memberships.
+ *
+ * Uses multi-room `.to([...])` so sockets joined to both `conversation:<id>` and
+ * `user:<id>` receive every real-time event (messages, reactions, unsend) once.
  */
 @WebSocketGateway({ namespace: "/messages", cors: { origin: "*" } })
 export class MessagesGateway implements OnGatewayConnection, OnGatewayDisconnect {
@@ -52,10 +55,19 @@ export class MessagesGateway implements OnGatewayConnection, OnGatewayDisconnect
     @MessageBody() body: { conversationId: string },
   ): Promise<void> {
     const userId = this.userIdOf(client);
-    if (!userId) return;
+    if (!userId || !body?.conversationId) return;
     await this.messages.assertMember(userId, body.conversationId);
     client.join(`conversation:${body.conversationId}`);
     client.emit("joined:conversation", { conversationId: body.conversationId });
+  }
+
+  @SubscribeMessage("leave:conversation")
+  leaveConversation(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() body: { conversationId: string },
+  ): void {
+    if (!body?.conversationId) return;
+    client.leave(`conversation:${body.conversationId}`);
   }
 
   @SubscribeMessage("send:message")
@@ -64,17 +76,47 @@ export class MessagesGateway implements OnGatewayConnection, OnGatewayDisconnect
     @MessageBody() body: { conversationId: string; message: unknown },
   ): Promise<void> {
     const userId = this.userIdOf(client);
-    if (!userId) return;
+    if (!userId || !body?.conversationId) return;
     const message = await this.messages.sendMessage(userId, body.conversationId, body.message);
-    this.broadcastNewMessage(body.conversationId, message);
+    await this.broadcastNewMessage(body.conversationId, message);
+  }
+
+  @SubscribeMessage("react:message")
+  async reactMessage(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() body: { conversationId: string; messageId: string; emoji: string },
+  ): Promise<void> {
+    const userId = this.userIdOf(client);
+    if (!userId || !body?.conversationId || !body?.messageId || !body?.emoji) return;
+    const result = await this.messages.toggleReaction(userId, body.conversationId, body.messageId, {
+      emoji: body.emoji,
+    });
+    await this.broadcastReaction(body.conversationId, result);
+  }
+
+  private async broadcastToConversation(
+    conversationId: string,
+    event: string,
+    payload: unknown,
+  ): Promise<void> {
+    const memberIds = await this.messages.getMemberUserIds(conversationId);
+    const rooms = [
+      `conversation:${conversationId}`,
+      ...memberIds.map((memberId) => `user:${memberId}`),
+    ];
+    this.server.to(rooms).emit(event, payload);
   }
 
   async broadcastNewMessage(conversationId: string, message: unknown): Promise<void> {
-    this.server.to(`conversation:${conversationId}`).emit("message:new", message);
-    const memberIds = await this.messages.getMemberUserIds(conversationId);
-    for (const memberId of memberIds) {
-      this.server.to(`user:${memberId}`).emit("message:new", message);
-    }
+    await this.broadcastToConversation(conversationId, "message:new", message);
+  }
+
+  async broadcastReaction(conversationId: string, payload: unknown): Promise<void> {
+    await this.broadcastToConversation(conversationId, "message:reaction", payload);
+  }
+
+  async broadcastDeleted(conversationId: string, payload: unknown): Promise<void> {
+    await this.broadcastToConversation(conversationId, "message:deleted", payload);
   }
 
   @SubscribeMessage("typing")
@@ -83,11 +125,16 @@ export class MessagesGateway implements OnGatewayConnection, OnGatewayDisconnect
     @MessageBody() body: { conversationId: string; typing: boolean },
   ): Promise<void> {
     const userId = this.userIdOf(client);
-    if (!userId) return;
+    if (!userId || !body?.conversationId) return;
+    try {
+      await this.messages.assertMember(userId, body.conversationId);
+    } catch {
+      return;
+    }
     client.to(`conversation:${body.conversationId}`).emit("typing:update", {
       conversationId: body.conversationId,
       userId,
-      typing: body.typing,
+      typing: Boolean(body.typing),
     });
   }
 
@@ -97,7 +144,7 @@ export class MessagesGateway implements OnGatewayConnection, OnGatewayDisconnect
     @MessageBody() body: { conversationId: string },
   ): Promise<void> {
     const userId = this.userIdOf(client);
-    if (!userId) return;
+    if (!userId || !body?.conversationId) return;
     await this.messages.markRead(userId, body.conversationId);
     client.to(`conversation:${body.conversationId}`).emit("read:update", {
       conversationId: body.conversationId,

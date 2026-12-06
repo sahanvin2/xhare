@@ -130,10 +130,10 @@ export function VideoDownloaderView({ id }: { id: string }) {
       return {
         id: res,
         ...meta,
-        costCoins: option.costCoins,
-        unlocked: option.unlocked,
-        available: option.available,
-        highlight: res === '480p',
+        costCoins: 0,
+        unlocked: true,
+        available: option.available !== false,
+        highlight: res === (downloadOptions?.qualities?.[0]?.quality ?? '1080p'),
       };
     });
   }, [downloadOptions]);
@@ -343,7 +343,7 @@ export function VideoDownloaderView({ id }: { id: string }) {
           <div>
             <h2 className="text-base font-bold text-fg">Available Video Qualities</h2>
             <p className="text-xs text-muted">
-              480p and below are free. Unlock 720p for 1 coin per started hour. Retries are free after unlocking.
+              Every available resolution up to highest HD / Full HD quality is free — zero coin restrictions, full audio included.
             </p>
           </div>
           {probing && (
@@ -351,9 +351,8 @@ export function VideoDownloaderView({ id }: { id: string }) {
           )}
         </div>
 
-        <p className="mb-4 text-xs text-muted">
-          {isLoggedIn ? `Your balance: ${downloadOptions?.balanceCoins ?? 0} coins.` : 'Log in to unlock 720p downloads.'}
-          {' '}30–60 minutes: 1 coin · over 60–120 minutes: 2 coins. Higher playback quality remains free. All MP4 downloads include audio.
+        <p className="mb-4 text-xs text-emerald-400/90 font-medium">
+          ✓ Free unlimited MP4 downloads · Includes original or Sinhala AI audio track when available.
         </p>
         {(downloadOptions?.audioTracks?.length ?? 0) > 1 && (
           <div className="mb-4 flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-surface-2/60 px-3.5 py-2.5">
@@ -383,7 +382,6 @@ export function VideoDownloaderView({ id }: { id: string }) {
             </div>
           </div>
         )}
-        {!isLoggedIn && <Link href="/login" className="mb-4 inline-block text-sm font-semibold text-primary">Log in</Link>}
         {downloadError && (
           <div role="alert" className="mb-4 rounded-xl border border-line bg-surface-2 p-4 text-sm">
             <p>{downloadError}</p>
@@ -412,8 +410,6 @@ export function VideoDownloaderView({ id }: { id: string }) {
           <div className="space-y-2.5">
             {qualityRows.map((q) => {
               const isDownloading = activeQuality === q.id;
-              const needsCoins = q.id === '720p' && !q.unlocked;
-              const insufficient = needsCoins && (!isLoggedIn || q.costCoins === null || (downloadOptions?.balanceCoins ?? 0) < q.costCoins);
               return (
                 <div
                   key={q.id}
@@ -443,16 +439,15 @@ export function VideoDownloaderView({ id }: { id: string }) {
                         </span>
                         {q.highlight && (
                           <span className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-400">
-                            Recommended
+                            Best Quality
                           </span>
                         )}
                       </div>
                       <p className="mt-0.5 text-xs text-muted">
                         {q.subtitle} · MP4 · {estimateSizeLabel(video.durationMs, q.bitrateMbps)}
                       </p>
-                      <p className="mt-1 text-xs font-semibold text-accent">
-                        {q.unlocked ? 'Unlocked · download again for free' : q.costCoins === 0 ? 'Free download' :
-                          q.costCoins === null ? 'Checking duration' : `${q.costCoins} coin${q.costCoins === 1 ? '' : 's'} to unlock`}
+                      <p className="mt-1 text-xs font-semibold text-emerald-400">
+                        Free download · Full audio included
                       </p>
                     </div>
                   </div>
@@ -462,11 +457,10 @@ export function VideoDownloaderView({ id }: { id: string }) {
                     variant={q.highlight ? 'primary' : 'secondary'}
                     leftIcon={isDownloading ? 'check' : 'download'}
                     className="rounded-full shrink-0"
-                    disabled={Boolean(activeQuality) || insufficient || !q.available}
+                    disabled={Boolean(activeQuality) || !q.available}
                     onClick={() => startDownload(q.id)}
                   >
-                    {isDownloading ? 'Preparing...' : insufficient ? (isLoggedIn ? 'Not enough coins' : 'Log in for 720p') :
-                      needsCoins ? `Unlock 720p · ${q.costCoins} coin${q.costCoins === 1 ? '' : 's'}` : `Download ${q.id}`}
+                    {isDownloading ? 'Preparing...' : `Download ${q.id}`}
                   </Button>
                 </div>
               );

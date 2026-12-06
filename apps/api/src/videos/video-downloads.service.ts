@@ -34,7 +34,13 @@ export class VideoDownloadsService {
   }
 
   private async video(videoId: string, userId?: string) {
-    const video = await this.prisma.client.video.findUnique({ where: { id: videoId }, include: { assets: true } });
+    const video = await this.prisma.client.video.findUnique({
+      where: { id: videoId },
+      include: {
+        assets: true,
+        author: { select: { displayName: true, username: true } },
+      },
+    });
     if (!video || video.deletedAt || video.status !== "PUBLISHED") throw new NotFoundException("Video is not available for download.");
     if (!video.allowSave) throw new ForbiddenException("Downloads are disabled by the creator.");
     if (video.visibility === "PRIVATE" && video.authorId !== userId) throw new NotFoundException("Video not found.");
@@ -70,9 +76,9 @@ export class VideoDownloadsService {
       }
       catch { return false; }
     };
-    // Only use measured/encoded assets belonging to this database video.
+    // Include every encoded rendition from 144p up to 4K 2160p.
     for (const asset of video.assets) {
-      const match = /^(hls|mp4)_(240p|360p|480p|720p)$/.exec(asset.type);
+      const match = /^(hls|mp4)_(144p|240p|360p|480p|720p|1080p|1440p|2160p)$/.exec(asset.type);
       if (!match) continue;
       const quality = match[2] as DownloadQuality;
       const url = asset.url?.startsWith("https://") ? asset.url : this.storage.publicUrl(asset.key);
@@ -85,20 +91,35 @@ export class VideoDownloadsService {
         result.set(quality, { mp4: result.get(quality)?.mp4 || mp4, hls: url });
       }
     }
-    // Older progressive videos are free only when their stored dimensions prove SD quality.
-    const shortSide = Math.min(video.width || 0, video.height || 0);
-    if (shortSide > 0 && shortSide <= 480) {
-      const raw = video.assets.find((a) => a.type === "raw" || a.type === "mp4");
-      if (raw) {
-        const quality: DownloadQuality = shortSide <= 240 ? "240p" : shortSide <= 360 ? "360p" : "480p";
-        const url = this.storage.publicUrl(raw.key);
-        if (trusted(url) && /\.mp4(?:$|\?)/i.test(url) && !result.has(quality)) result.set(quality, { mp4: url });
+    // Progressive / raw MP4 uploads are always downloadable in their full native resolution.
+    const raw = video.assets.find((a) => a.type === "raw" || a.type === "mp4");
+    if (raw) {
+      const shortSide = Math.min(video.width || 0, video.height || 0);
+      const quality: DownloadQuality =
+        shortSide >= 2160
+          ? "2160p"
+          : shortSide >= 1440
+            ? "1440p"
+            : shortSide >= 1080
+              ? "1080p"
+              : shortSide >= 720
+                ? "720p"
+                : shortSide >= 480
+                  ? "480p"
+                  : shortSide >= 360
+                    ? "360p"
+                    : shortSide > 0
+                      ? "240p"
+                      : "original";
+      const url = raw.url?.startsWith("https://") ? raw.url : this.storage.publicUrl(raw.key);
+      if (trusted(url) && /\.mp4(?:$|\?)/i.test(url) && !result.has(quality)) {
+        result.set(quality, { mp4: url });
       }
     }
     return result;
   }
 
-  private masterHlsUrl(video: Awaited<ReturnType<VideoDownloadsService["video"]>>): string | undefined {
+  private masterHlsUrl(video: { hlsKey: string | null; assets: Array<{ type: string; key: string; url: string | null }> }): string | undefined {
     const hlsAsset = video.assets.find((a) => a.type === "hls");
     if (hlsAsset) {
       const candidate = hlsAsset.url?.startsWith("https://") ? hlsAsset.url : this.storage.publicUrl(hlsAsset.key);
@@ -130,54 +151,56 @@ export class VideoDownloadsService {
     const video = await this.video(videoId, userId);
     const sourcesMap = this.sources(video);
     const sampleHls = this.masterHlsUrl(video) ?? [...sourcesMap.values()].find((s) => s.hls)?.hls;
-    const [wallet, receipt, audioTracks] = await Promise.all([
+    const [wallet, audioTracks] = await Promise.all([
       userId ? this.prisma.client.wallet.findUnique({ where: { userId } }) : Promise.resolve(null),
-      userId ? this.prisma.client.coinLedgerEntry.findUnique({ where: { id: downloadReceiptId(userId, videoId) } }) : Promise.resolve(null),
       typeof this.media.listAudioTracks === "function" ? this.media.listAudioTracks(sampleHls) : Promise.resolve([]),
     ]);
-    const validDuration = Number.isSafeInteger(video.durationMs) && video.durationMs > 0;
+    const rank = (q: DownloadQuality) => (q === "original" ? 9999 : parseInt(q, 10) || 0);
+    const thumbAsset = video.assets.find((a) => a.type === "thumbnail" || a.type === "poster" || a.type === "thumb");
+    const thumbUrl = thumbAsset?.url?.startsWith("https://")
+      ? thumbAsset.url
+      : thumbAsset?.key
+        ? this.storage.publicUrl(thumbAsset.key)
+        : video.thumbKey
+          ? (video.thumbKey.startsWith("https://") ? video.thumbKey : this.storage.publicUrl(video.thumbKey))
+          : "";
     return {
-      videoId, durationMs: video.durationMs, balanceCoins: wallet?.balanceCoins ?? 0,
-      pricing: "1 coin per started hour; 480p and below are free",
+      videoId,
+      title: video.title || video.caption || "XHARE Video",
+      authorName: video.author?.displayName || video.author?.username || "XHARE",
+      thumbUrl,
+      durationMs: video.durationMs,
+      balanceCoins: wallet?.balanceCoins ?? 0,
+      pricing: "All resolutions up to highest quality are free with full audio",
       audioTracks: audioTracks.map((t) => ({ lang: t.lang, label: t.label, isDefault: t.isDefault })),
-      qualities: [...sourcesMap.keys()].sort((a, b) => parseInt(b) - parseInt(a)).map((quality) => ({
-        quality, costCoins: quality === "720p" ? (validDuration ? downloadCoinCost(video.durationMs) : null) : 0,
-        unlocked: quality === "720p" && Boolean(receipt),
-        available: quality !== "720p" || validDuration,
-      })),
+      qualities: [...sourcesMap.keys()]
+        .sort((a, b) => rank(b) - rank(a))
+        .map((quality) => ({
+          quality,
+          costCoins: 0,
+          unlocked: true,
+          available: true,
+        })),
     };
   }
 
   async create(videoId: string, userId: string | undefined, raw: unknown) {
     const parsed = requestSchema.safeParse(raw);
-    if (!parsed.success) throw new BadRequestException("Choose 240p, 360p, 480p, or 720p.");
+    if (!parsed.success) throw new BadRequestException("Choose an available video quality.");
     const { quality, audioLang: rawLang } = parsed.data;
     const audioLang = rawLang?.toLowerCase();
     const video = await this.video(videoId, userId);
     const source = this.sources(video).get(quality);
     if (!source) throw new NotFoundException("This resolution is not available for download yet.");
     const secret = this.secret();
-    let costCoins = 0;
-    if (quality === "720p") {
-      if (!userId) throw new UnauthorizedException("Log in to unlock a 720p download.");
-      try { costCoins = downloadCoinCost(video.durationMs); }
-      catch { throw new ServiceUnavailableException("Video duration is still being checked. Please try again later."); }
-      const receipt = await this.prisma.client.coinLedgerEntry.findUnique({ where: { id: downloadReceiptId(userId, videoId) } });
-      const wallet = await this.prisma.client.wallet.findUnique({ where: { userId } });
-      if (!receipt && (wallet?.balanceCoins ?? 0) < costCoins) {
-        throw new ForbiddenException(`720p requires ${costCoins} coin${costCoins === 1 ? "" : "s"}. Your balance is too low. You can download 480p for free.`);
-      }
-    }
-    // No debit until the actual rendition and its delivery path have been checked.
     const prepareOpts = audioLang ? { audioLang } : undefined;
     await (prepareOpts ? this.media.prepare(source.mp4, source.hls, prepareOpts) : this.media.prepare(source.mp4, source.hls));
-    const chargedCoins = quality === "720p" ? await this.unlock(userId!, videoId, costCoins) : 0;
-    const expiresAt = Date.now() + 10 * 60_000;
+    const expiresAt = Date.now() + 30 * 60_000;
     const ticket = signDownloadTicket(
       audioLang ? { videoId, quality, audioLang, userId, expiresAt } : { videoId, quality, userId, expiresAt },
       secret,
     );
-    return { videoId, quality, ...(audioLang ? { audioLang } : {}), chargedCoins, expiresAt, ticket };
+    return { videoId, quality, ...(audioLang ? { audioLang } : {}), chargedCoins: 0, expiresAt, ticket };
   }
 
   private async unlock(userId: string, videoId: string, costCoins: number): Promise<number> {
@@ -213,9 +236,6 @@ export class VideoDownloadsService {
     catch { throw new UnauthorizedException("Download link expired or invalid. Please request another download."); }
     if (grant.videoId !== videoId) throw new UnauthorizedException("Invalid download link.");
     const video = await this.video(videoId, grant.userId);
-    if (grant.quality === "720p" && !await this.prisma.client.coinLedgerEntry.findUnique({
-      where: { id: downloadReceiptId(grant.userId!, videoId) },
-    })) throw new ForbiddenException("Unlock this download first.");
     const source = this.sources(video).get(grant.quality);
     if (!source) throw new NotFoundException("This download is no longer available.");
     const fallbackAudioUrl =

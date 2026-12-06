@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Query } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Param, Post, Query } from "@nestjs/common";
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
 import { CurrentUser } from "../common/decorators";
 import { MessagesGateway } from "./messages.gateway";
@@ -18,9 +18,19 @@ export class MessagesController {
     return this.messages.listContacts(userId, q);
   }
 
+  @Get("quick-share")
+  @ApiBearerAuth()
+  quickShare(@Query("q") q?: string) {
+    return this.messages.quickShareCatalog(q);
+  }
+
   @Get("conversations")
   @ApiBearerAuth()
-  listConversations(@CurrentUser("id") userId: string, @Query("cursor") cursor?: string, @Query("limit") limit?: string) {
+  listConversations(
+    @CurrentUser("id") userId: string,
+    @Query("cursor") cursor?: string,
+    @Query("limit") limit?: string,
+  ) {
     return this.messages.listConversations(userId, cursor, limit ? Number(limit) : 20);
   }
 
@@ -38,15 +48,44 @@ export class MessagesController {
     @Query("cursor") cursor?: string,
     @Query("limit") limit?: string,
   ) {
-    return this.messages.listMessages(userId, conversationId, cursor, limit ? Number(limit) : 20);
+    return this.messages.listMessages(userId, conversationId, cursor, limit ? Number(limit) : 30);
   }
 
   @Post("conversations/:id/messages")
   @ApiBearerAuth()
-  async sendMessage(@CurrentUser("id") userId: string, @Param("id") conversationId: string, @Body() body: unknown) {
+  async sendMessage(
+    @CurrentUser("id") userId: string,
+    @Param("id") conversationId: string,
+    @Body() body: unknown,
+  ) {
     const message = await this.messages.sendMessage(userId, conversationId, body);
     await this.gateway.broadcastNewMessage(conversationId, message);
     return message;
+  }
+
+  @Post("conversations/:id/messages/:messageId/reactions")
+  @ApiBearerAuth()
+  async toggleReaction(
+    @CurrentUser("id") userId: string,
+    @Param("id") conversationId: string,
+    @Param("messageId") messageId: string,
+    @Body() body: unknown,
+  ) {
+    const result = await this.messages.toggleReaction(userId, conversationId, messageId, body);
+    await this.gateway.broadcastReaction(conversationId, result);
+    return result;
+  }
+
+  @Delete("conversations/:id/messages/:messageId")
+  @ApiBearerAuth()
+  async deleteMessage(
+    @CurrentUser("id") userId: string,
+    @Param("id") conversationId: string,
+    @Param("messageId") messageId: string,
+  ) {
+    const result = await this.messages.deleteMessage(userId, conversationId, messageId);
+    await this.gateway.broadcastDeleted(conversationId, result);
+    return result;
   }
 
   @Post("conversations/:id/read")

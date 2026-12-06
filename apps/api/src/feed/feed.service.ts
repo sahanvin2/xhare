@@ -405,14 +405,45 @@ export class FeedService {
     });
     const byId = new Map(videos.map((v) => [v.id, v]));
 
-    // Preserve the score ordering of the ranked SQL result.
-    const items = slice.flatMap((r) => {
+    // Preserve the score ordering of the ranked SQL result, then prevent consecutive identical categories.
+    const ordered = slice.flatMap((r) => {
       const video = byId.get(r.id);
       return video ? [{ ...video, score: scoreById.get(r.id) ?? 0 }] : [];
     });
+    const items = deClumpFeedVideos(ordered);
 
     return { items, hasMore };
   }
+}
+
+function deClumpFeedVideos<T extends { category?: { slug?: string | null } | null }>(items: T[]): T[] {
+  if (items.length <= 2) return items;
+  const remaining = items.slice();
+  const out: T[] = [];
+  let lastCat: string | null = null;
+  let prevCat: string | null = null;
+  while (remaining.length > 0) {
+    let pick = -1;
+    if (lastCat !== null && prevCat !== null) {
+      pick = remaining.findIndex((it) => {
+        const c = it.category?.slug?.toLowerCase() || null;
+        return c !== null && c !== lastCat && c !== prevCat;
+      });
+    }
+    if (pick === -1 && lastCat !== null) {
+      pick = remaining.findIndex((it) => {
+        const c = it.category?.slug?.toLowerCase() || null;
+        return c === null || c !== lastCat;
+      });
+    }
+    if (pick === -1) pick = 0;
+    const [chosen] = remaining.splice(pick, 1);
+    if (!chosen) break;
+    out.push(chosen);
+    prevCat = lastCat;
+    lastCat = chosen.category?.slug?.toLowerCase() || null;
+  }
+  return out;
 }
 
 function publicAuthor() {

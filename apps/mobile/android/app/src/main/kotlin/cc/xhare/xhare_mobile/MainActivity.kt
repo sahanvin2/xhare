@@ -5,12 +5,17 @@ import android.app.ActivityManager
 import android.Manifest
 import android.app.NotificationManager
 import android.content.pm.PackageManager
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.os.BatteryManager
 import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.util.Base64
+import java.io.File
+import java.io.FileInputStream
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -201,6 +206,61 @@ class MainActivity : FlutterActivity() {
                 }
                 "stopP2p" -> {
                     result.success(true)
+                }
+                "getOfflineDownloadsDir" -> {
+                    try {
+                        val base = getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: filesDir
+                        val dir = File(base, "XHARE_Offline")
+                        if (!dir.exists()) dir.mkdirs()
+                        result.success(dir.absolutePath)
+                    } catch (e: Exception) {
+                        result.success(null)
+                    }
+                }
+                "exportVideoToDownloads" -> {
+                    val srcPath = call.argument<String>("filePath")?.trim().orEmpty()
+                    val displayNameRaw = call.argument<String>("displayName")?.trim().orEmpty()
+                    val safeName = (if (displayNameRaw.isNotEmpty()) displayNameRaw else "xhare-video.mp4")
+                        .replace(Regex("[^a-zA-Z0-9._ -]+"), "_")
+                        .let { if (it.lowercase().endsWith(".mp4")) it else "$it.mp4" }
+                    try {
+                        val src = File(srcPath)
+                        if (!src.exists() || !src.isFile) {
+                            result.success(false)
+                        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            val values = ContentValues().apply {
+                                put(MediaStore.Downloads.DISPLAY_NAME, safeName)
+                                put(MediaStore.Downloads.MIME_TYPE, "video/mp4")
+                                put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/XHARE")
+                                put(MediaStore.Downloads.IS_PENDING, 1)
+                            }
+                            val resolver = contentResolver
+                            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                            if (uri == null) {
+                                result.success(false)
+                            } else {
+                                resolver.openOutputStream(uri)?.use { out ->
+                                    FileInputStream(src).use { input -> input.copyTo(out) }
+                                }
+                                values.clear()
+                                values.put(MediaStore.Downloads.IS_PENDING, 0)
+                                resolver.update(uri, values, null, null)
+                                result.success(true)
+                            }
+                        } else {
+                            @Suppress("DEPRECATION")
+                            val pubDir = File(
+                                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                                "XHARE"
+                            )
+                            if (!pubDir.exists()) pubDir.mkdirs()
+                            val dst = File(pubDir, safeName)
+                            src.copyTo(dst, overwrite = true)
+                            result.success(true)
+                        }
+                    } catch (e: Exception) {
+                        result.success(false)
+                    }
                 }
                 else -> result.notImplemented()
             }

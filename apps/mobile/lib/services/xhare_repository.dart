@@ -1668,12 +1668,64 @@ class XhareRepository {
         .toList();
   }
 
-  Future<XhareMessage> sendMessage(String conversationId, String body) async {
+  Future<XhareMessage> sendMessage(
+    String conversationId,
+    String body, {
+    String? replyToId,
+    XhareChatSharedCard? sharedCard,
+    String? type,
+  }) async {
     final res = await _api.post(
       '/messages/conversations/$conversationId/messages',
-      data: {'body': body},
+      data: {
+        'body': body,
+        if (type != null && type.isNotEmpty) 'type': type,
+        if (replyToId != null && replyToId.isNotEmpty) 'replyToId': replyToId,
+        if (sharedCard != null) 'sharedCard': sharedCard.toJson(),
+      },
     );
     return XhareMessage.fromJson(Map<String, dynamic>.from(res as Map));
+  }
+
+  Future<List<XhareMessageReaction>> toggleMessageReaction(
+    String conversationId,
+    String messageId,
+    String emoji,
+  ) async {
+    final res = await _api.post(
+      '/messages/conversations/$conversationId/messages/$messageId/reactions',
+      data: {'emoji': emoji},
+    );
+    final raw = (res is Map && res['reactions'] is List) ? res['reactions'] as List : const [];
+    return raw
+        .whereType<Map>()
+        .map((e) => XhareMessageReaction.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  Future<void> deleteMessage(String conversationId, String messageId) async {
+    await _api.delete('/messages/conversations/$conversationId/messages/$messageId');
+  }
+
+  Future<({List<XhareChatSharedCard> videos, List<XhareChatSharedCard> games})>
+      fetchChatQuickShare({String? q}) async {
+    final res = await _api.get(
+      '/messages/quick-share',
+      query: {if (q != null && q.trim().isNotEmpty) 'q': q.trim()},
+    );
+    final map = res is Map ? Map<String, dynamic>.from(res) : const <String, dynamic>{};
+    final rawVideos = map['videos'] is List ? map['videos'] as List : const [];
+    final rawGames = map['games'] is List ? map['games'] as List : const [];
+    return (
+      videos: rawVideos
+          .whereType<Map>()
+          .map((e) => XhareChatSharedCard.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
+      games: rawGames
+          .whereType<Map>()
+          .map((e) => XhareChatSharedCard.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
+    );
   }
 
   Future<void> markConversationRead(String conversationId) async {

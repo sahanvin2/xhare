@@ -13,9 +13,11 @@ import '../core/config/app_config.dart';
 import '../core/theme/xhare_icons.dart';
 import '../core/theme/xhare_theme.dart';
 import '../features/profile/help_wallet_screens.dart';
+import '../features/profile/offline_downloads_screen.dart';
 import '../models/xhare_models.dart';
 import '../services/xhare_audio_bridge.dart';
 import '../services/xhare_native_bridge.dart';
+import '../services/xhare_offline_downloads.dart';
 import '../services/xhare_p2p_router.dart';
 import '../services/xhare_google_auth.dart';
 import '../core/network/api_client.dart';
@@ -818,6 +820,9 @@ Future<void> showXhareShareSheet(
   String heading = 'Share post',
   String? videoId,
   String? postId,
+  String thumbUrl = '',
+  String authorName = '',
+  int durationMs = 0,
   VoidCallback? onShared,
 }) {
   return showModalBottomSheet<void>(
@@ -830,6 +835,9 @@ Future<void> showXhareShareSheet(
       heading: heading,
       videoId: videoId,
       postId: postId,
+      thumbUrl: thumbUrl,
+      authorName: authorName,
+      durationMs: durationMs,
       onShared: onShared,
     ),
   );
@@ -841,6 +849,9 @@ class _XhareShareSheetBody extends StatefulWidget {
   final String heading;
   final String? videoId;
   final String? postId;
+  final String thumbUrl;
+  final String authorName;
+  final int durationMs;
   final VoidCallback? onShared;
 
   const _XhareShareSheetBody({
@@ -849,6 +860,9 @@ class _XhareShareSheetBody extends StatefulWidget {
     required this.heading,
     this.videoId,
     this.postId,
+    this.thumbUrl = '',
+    this.authorName = '',
+    this.durationMs = 0,
     this.onShared,
   });
 
@@ -1389,8 +1403,18 @@ class _XhareShareSheetBodyState extends State<_XhareShareSheetBody> {
                       final rootCtx = Navigator.of(context, rootNavigator: true).context;
                       final vid = widget.videoId!;
                       final title = widget.title;
+                      final thumbUrl = widget.thumbUrl;
+                      final authorName = widget.authorName;
+                      final durationMs = widget.durationMs;
                       Navigator.of(context).pop();
-                      showXhareDownloadSheet(rootCtx, videoId: vid, title: title);
+                      showXhareDownloadSheet(
+                        rootCtx,
+                        videoId: vid,
+                        title: title,
+                        thumbUrl: thumbUrl,
+                        authorName: authorName,
+                        durationMs: durationMs,
+                      );
                     },
                   ),
                 if (hasVideo)
@@ -1804,43 +1828,98 @@ List<_XhareAudioTrackOption> _parseHlsAudioTracks(String manifest) {
   return out;
 }
 
-/// In-app Video Downloader modal with Sinhala/English Audio Track selector
-/// and server-signed MP4 downloads (supports free SD + 720p coin unlock).
+/// YouTube / VK-style In-App Offline Video Downloader modal with Sinhala/English
+/// Audio Track selector, live progress bar, and unrestricted FREE downloads up to
+/// highest available resolution (1080p / 1440p / 2160p / original).
 Future<void> showXhareDownloadSheet(
   BuildContext context, {
   required String videoId,
   required String title,
+  String thumbUrl = '',
+  String authorName = '',
+  int durationMs = 0,
 }) async {
   await showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
-    builder: (ctx) => _XhareDownloadSheet(videoId: videoId, title: title),
+    builder: (ctx) => _XhareDownloadSheet(
+      videoId: videoId,
+      title: title,
+      thumbUrl: thumbUrl,
+      authorName: authorName,
+      durationMs: durationMs,
+    ),
   );
 }
 
 class _XhareDownloadSheet extends StatefulWidget {
   final String videoId;
   final String title;
-  const _XhareDownloadSheet({required this.videoId, required this.title});
+  final String thumbUrl;
+  final String authorName;
+  final int durationMs;
+  const _XhareDownloadSheet({
+    required this.videoId,
+    required this.title,
+    this.thumbUrl = '',
+    this.authorName = '',
+    this.durationMs = 0,
+  });
 
   @override
   State<_XhareDownloadSheet> createState() => _XhareDownloadSheetState();
 }
 
 class _XhareDownloadSheetState extends State<_XhareDownloadSheet> {
+  final _mgr = XhareOfflineDownloadManager.instance;
   bool _loading = true;
   String? _error;
   String? _busyQuality;
-  int _balanceCoins = 0;
-  String _selectedAudioLang = '';
+  String _selectedAudioLang = 'en';
+  String _resolvedTitle = '';
+  String _resolvedThumb = '';
+  String _resolvedAuthor = '';
+  int _resolvedDurationMs = 0;
   List<Map<String, dynamic>> _audioTracks = const [];
   List<Map<String, dynamic>> _qualities = const [];
 
   @override
   void initState() {
     super.initState();
+    _resolvedTitle = widget.title;
+    _resolvedThumb = widget.thumbUrl;
+    _resolvedAuthor = widget.authorName;
+    _resolvedDurationMs = widget.durationMs;
+    unawaited(_mgr.ensureLoaded());
     _load();
+  }
+
+  String _selectedAudioLabel() {
+    for (final t in _audioTracks) {
+      final lang = (t['lang'] ?? '').toString().toLowerCase();
+      if (lang == _selectedAudioLang) {
+        return (t['label'] ?? (lang == 'si' ? 'සිංහල (AI)' : 'Original (EN)')).toString();
+      }
+    }
+    return _selectedAudioLang == 'si' ? 'සිංහල (AI)' : 'Original (EN)';
+  }
+
+  String _qualitySubtitle(String quality) {
+    switch (quality.toLowerCase()) {
+      case 'original':
+        return 'Original MP4';
+      case '2160p':
+        return '4K UHD MP4';
+      case '1440p':
+        return '2K QHD MP4';
+      case '1080p':
+        return 'Full HD MP4';
+      case '720p':
+        return 'HD MP4';
+      default:
+        return 'SD MP4';
+    }
   }
 
   Future<void> _load() async {
@@ -1858,7 +1937,7 @@ class _XhareDownloadSheetState extends State<_XhareDownloadSheet> {
       final rawQualities = data['qualities'] is List
           ? (data['qualities'] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
           : <Map<String, dynamic>>[];
-      String initialLang = '';
+      String initialLang = 'en';
       if (rawTracks.isNotEmpty) {
         final hasPref = prefLang.isNotEmpty &&
             rawTracks.any((t) => (t['lang'] ?? '').toString().toLowerCase() == prefLang);
@@ -1869,13 +1948,20 @@ class _XhareDownloadSheetState extends State<_XhareDownloadSheet> {
           initialLang = (def['lang'] ?? 'en').toString().toLowerCase();
         }
       }
+      final apiTitle = (data['title'] ?? '').toString().trim();
+      final apiThumb = (data['thumbUrl'] ?? '').toString().trim();
+      final apiAuthor = (data['authorName'] ?? '').toString().trim();
+      final apiDuration = (data['durationMs'] is num) ? (data['durationMs'] as num).toInt() : 0;
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _balanceCoins = (data['balanceCoins'] is num) ? (data['balanceCoins'] as num).toInt() : 0;
         _audioTracks = rawTracks;
         _qualities = rawQualities;
         _selectedAudioLang = initialLang;
+        if (_resolvedTitle.isEmpty && apiTitle.isNotEmpty) _resolvedTitle = apiTitle;
+        if (_resolvedThumb.isEmpty && apiThumb.isNotEmpty) _resolvedThumb = apiThumb;
+        if (_resolvedAuthor.isEmpty && apiAuthor.isNotEmpty) _resolvedAuthor = apiAuthor;
+        if (_resolvedDurationMs <= 0 && apiDuration > 0) _resolvedDurationMs = apiDuration;
       });
     } catch (e) {
       if (!mounted) return;
@@ -1886,312 +1972,503 @@ class _XhareDownloadSheetState extends State<_XhareDownloadSheet> {
     }
   }
 
-  Future<void> _startDownload(String quality) async {
+  Future<void> _startDownload(String quality, {bool forceBrowser = false}) async {
     setState(() {
       _busyQuality = quality;
       _error = null;
     });
-    try {
-      final res = await XhareRepository.instance.requestVideoDownload(
-        widget.videoId,
-        quality,
-        audioLang: _audioTracks.length > 1 && _selectedAudioLang.isNotEmpty
-            ? _selectedAudioLang
-            : null,
-      );
-      final ticket = (res['ticket'] ?? '').toString();
-      if (ticket.isEmpty) {
-        throw const ApiException(502, 'Could not generate a download link.');
-      }
-      final url =
-          '${AppConfig.apiBaseUrl}/videos/${Uri.encodeComponent(widget.videoId)}/download?ticket=${Uri.encodeComponent(ticket)}';
-      final uri = Uri.parse(url);
-      final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
-      if (!ok) {
-        await launchUrl(uri, mode: LaunchMode.inAppBrowserView);
-      }
-      if (mounted) {
-        Navigator.of(context).pop();
-        final langNote = _audioTracks.length > 1 && _selectedAudioLang == 'si'
-            ? ' (සිංහල AI audio)'
-            : '';
-        showXhareToast(context, 'Downloading $quality MP4$langNote...');
-      }
-    } catch (e) {
-      if (!mounted) return;
+    final lang = _selectedAudioLang.isEmpty ? 'en' : _selectedAudioLang;
+    final label = _selectedAudioLabel();
+    final res = await _mgr.startDownload(
+      videoId: widget.videoId,
+      title: _resolvedTitle.isNotEmpty ? _resolvedTitle : 'XHARE Video',
+      quality: quality,
+      audioLang: lang,
+      audioLabel: label,
+      thumbUrl: _resolvedThumb,
+      authorName: _resolvedAuthor.isNotEmpty ? _resolvedAuthor : 'XHARE',
+      durationMs: _resolvedDurationMs,
+      forceBrowser: forceBrowser,
+    );
+    if (!mounted) return;
+    if (!res.started || res.error != null) {
       setState(() {
         _busyQuality = null;
-        _error = ApiClient.extractError(e);
+        _error = res.error ?? 'Could not start download.';
       });
+      return;
     }
+    setState(() => _busyQuality = null);
+    final langNote = _audioTracks.length > 1 && lang == 'si' ? ' (සිංහල AI audio)' : '';
+    if (res.browserFallback) {
+      Navigator.of(context).pop();
+      showXhareToast(context, 'Downloading $quality MP4$langNote in browser...');
+    } else {
+      showXhareToast(context, 'Saving $quality offline$langNote · Watch anytime without internet!');
+    }
+  }
+
+  void _openOfflineLibrary() {
+    final nav = Navigator.of(context, rootNavigator: true);
+    Navigator.of(context).pop();
+    nav.push(MaterialPageRoute(builder: (_) => const OfflineDownloadsScreen()));
+  }
+
+  void _playSaved(XhareOfflineVideo item) {
+    final nav = Navigator.of(context, rootNavigator: true);
+    Navigator.of(context).pop();
+    nav.push(MaterialPageRoute(builder: (_) => OfflineVideoPlayerScreen(video: item)));
   }
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(18, 10, 18, 24),
-      decoration: BoxDecoration(
-        color: palette.surface1,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-        border: Border.all(color: palette.border),
-      ),
-      child: SafeArea(
-        top: false,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Center(
-                child: Container(
-                  width: 42,
-                  height: 4,
-                  margin: const EdgeInsets.only(bottom: 12),
-                  decoration: BoxDecoration(
-                    color: palette.border,
-                    borderRadius: BorderRadius.circular(99),
-                  ),
-                ),
-              ),
-              Row(
+    return AnimatedBuilder(
+      animation: _mgr,
+      builder: (context, _) {
+        final activeForThis = _mgr.findActiveForVideo(widget.videoId);
+        final savedCount = _mgr.savedCount;
+        final activeCount = _mgr.activeDownloads.where((d) => d.status != 'failed').length;
+        final totalBadge = savedCount + activeCount;
+        final lang = _selectedAudioLang.isEmpty ? 'en' : _selectedAudioLang;
+
+        return Container(
+          padding: const EdgeInsets.fromLTRB(18, 10, 18, 24),
+          decoration: BoxDecoration(
+            color: palette.surface1,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+            border: Border.all(color: palette.border),
+          ),
+          child: SafeArea(
+            top: false,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Container(
-                    width: 34,
-                    height: 34,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF0E2920),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: const Icon(XhareIcons.download, size: 17, color: Color(0xFF34D399)),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Download Video (MP4)',
-                          style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w900),
-                        ),
-                        if (widget.title.isNotEmpty)
-                          Text(
-                            widget.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 11.5, color: palette.textMuted),
-                          ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(XhareIcons.cross, size: 17),
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              if (_loading)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 28),
-                  child: Center(child: CircularProgressIndicator(strokeWidth: 2.4)),
-                )
-              else ...[
-                if (_error != null)
-                  Container(
-                    margin: const EdgeInsets.only(bottom: 12),
-                    padding: const EdgeInsets.all(11),
-                    decoration: BoxDecoration(
-                      color: XhareColors.danger.withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: XhareColors.danger.withValues(alpha: 0.35)),
-                    ),
-                    child: Text(_error!, style: const TextStyle(color: XhareColors.danger, fontSize: 12)),
-                  ),
-                if (_audioTracks.length > 1) ...[
-                  Text(
-                    'AUDIO TRACK',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 0.7,
-                      color: palette.textMuted,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: _audioTracks.map((t) {
-                      final lang = (t['lang'] ?? 'en').toString().toLowerCase();
-                      final label = (t['label'] ?? (lang == 'si' ? 'සිංහල (AI)' : 'Original (EN)')).toString();
-                      final active = _selectedAudioLang == lang;
-                      return InkWell(
-                        onTap: _busyQuality != null
-                            ? null
-                            : () => setState(() => _selectedAudioLang = lang),
-                        borderRadius: BorderRadius.circular(999),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: active
-                                ? (lang == 'si' ? XhareColors.accent : XhareColors.primary)
-                                : palette.surface2,
-                            borderRadius: BorderRadius.circular(999),
-                            border: Border.all(
-                              color: active
-                                  ? (lang == 'si' ? XhareColors.accent : XhareColors.primary)
-                                  : palette.border,
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                XhareIcons.volume,
-                                size: 13,
-                                color: active
-                                    ? (lang == 'si' ? Colors.black : Colors.white)
-                                    : palette.textMuted,
-                              ),
-                              const SizedBox(width: 6),
-                              Text(
-                                label,
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w800,
-                                  color: active
-                                      ? (lang == 'si' ? Colors.black : Colors.white)
-                                      : palette.text,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                  const SizedBox(height: 16),
-                ],
-                Row(
-                  children: [
-                    Text(
-                      'QUALITY (WITH AUDIO)',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 0.7,
-                        color: palette.textMuted,
+                  Center(
+                    child: Container(
+                      width: 42,
+                      height: 4,
+                      margin: const EdgeInsets.only(bottom: 12),
+                      decoration: BoxDecoration(
+                        color: palette.border,
+                        borderRadius: BorderRadius.circular(99),
                       ),
                     ),
-                    const Spacer(),
-                    if (XhareStateScope.of(context).isLoggedIn)
-                      Text(
-                        'Balance: $_balanceCoins coins',
-                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: palette.textMuted),
+                  ),
+                  Row(
+                    children: [
+                      Container(
+                        width: 34,
+                        height: 34,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF0E2920),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Icon(XhareIcons.download, size: 17, color: Color(0xFF34D399)),
                       ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                if (_qualities.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    child: Text(
-                      'No downloadable qualities are available for this video yet.',
-                      style: TextStyle(fontSize: 12.5, color: palette.textMuted),
-                    ),
-                  )
-                else
-                  ..._qualities.map((q) {
-                    final quality = (q['quality'] ?? '').toString();
-                    final costCoins = (q['costCoins'] is num) ? (q['costCoins'] as num).toInt() : 0;
-                    final unlocked = q['unlocked'] == true;
-                    final available = q['available'] != false;
-                    final isFree = costCoins == 0 || unlocked;
-                    final busy = _busyQuality == quality;
-                    final badgeText = unlocked
-                        ? 'Unlocked'
-                        : (isFree ? 'Free' : '$costCoins coin${costCoins == 1 ? '' : 's'}');
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: InkWell(
-                        onTap: (!available || _busyQuality != null)
-                            ? null
-                            : () async {
-                                if (!isFree && !XhareStateScope.of(context).isLoggedIn) {
-                                  final ok = await showXhareAuthDialog(context);
-                                  if (!ok || !mounted) return;
-                                  await _load();
-                                  return;
-                                }
-                                await _startDownload(quality);
-                              },
-                        borderRadius: BorderRadius.circular(14),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                          decoration: BoxDecoration(
-                            color: palette.surface2,
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(
-                              color: quality == '480p'
-                                  ? XhareColors.primary.withValues(alpha: 0.45)
-                                  : palette.border,
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _mgr.supportsInAppOffline ? 'Save Video Offline' : 'Download Video (MP4)',
+                              style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w900),
                             ),
-                          ),
-                          child: Row(
-                            children: [
+                            if (_resolvedTitle.isNotEmpty)
                               Text(
-                                quality,
-                                style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w900),
-                              ),
-                              const SizedBox(width: 8),
-                              Text(
-                                quality == '720p' ? 'HD MP4' : 'SD MP4',
+                                _resolvedTitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                                 style: TextStyle(fontSize: 11.5, color: palette.textMuted),
                               ),
-                              const Spacer(),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-                                decoration: BoxDecoration(
-                                  color: isFree
-                                      ? const Color(0xFF0E2920)
-                                      : XhareColors.primary.withValues(alpha: 0.16),
-                                  borderRadius: BorderRadius.circular(999),
+                          ],
+                        ),
+                      ),
+                      if (_mgr.supportsInAppOffline)
+                        InkWell(
+                          onTap: _openOfflineLibrary,
+                          borderRadius: BorderRadius.circular(999),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: palette.surface2,
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(color: palette.border),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(XhareIcons.folder, size: 12, color: Color(0xFF34D399)),
+                                const SizedBox(width: 5),
+                                Text(
+                                  totalBadge > 0 ? 'Library ($totalBadge)' : 'Library',
+                                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
                                 ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      const SizedBox(width: 4),
+                      IconButton(
+                        icon: const Icon(XhareIcons.cross, size: 17),
+                        onPressed: () => Navigator.of(context).pop(),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  if (activeForThis != null) ...[
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF0E2920).withValues(alpha: 0.45),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: const Color(0xFF34D399).withValues(alpha: 0.45)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              const Icon(XhareIcons.download, size: 14, color: Color(0xFF34D399)),
+                              const SizedBox(width: 6),
+                              Expanded(
                                 child: Text(
-                                  badgeText,
-                                  style: TextStyle(
-                                    fontSize: 11,
+                                  activeForThis.status == 'preparing'
+                                      ? 'Preparing ${activeForThis.quality} (${activeForThis.audioLabel})...'
+                                      : activeForThis.totalBytes > 0
+                                          ? 'Saving ${activeForThis.quality} · ${formatBytesCompact(activeForThis.receivedBytes)} / ${formatBytesCompact(activeForThis.totalBytes)} (${((activeForThis.progress ?? 0) * 100).round()}%)'
+                                          : 'Saving ${activeForThis.quality} · ${formatBytesCompact(activeForThis.receivedBytes)} downloaded...',
+                                  style: const TextStyle(
+                                    fontSize: 12,
                                     fontWeight: FontWeight.w800,
-                                    color: isFree ? const Color(0xFF34D399) : XhareColors.primary,
+                                    color: Color(0xFF34D399),
                                   ),
                                 ),
                               ),
-                              const SizedBox(width: 10),
-                              if (busy)
-                                const SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child: CircularProgressIndicator(strokeWidth: 2),
-                                )
-                              else
-                                const Icon(XhareIcons.download, size: 16),
+                              TextButton(
+                                style: TextButton.styleFrom(
+                                  visualDensity: VisualDensity.compact,
+                                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                                ),
+                                onPressed: () => _mgr.cancelDownload(activeForThis.key),
+                                child: const Text('Cancel', style: TextStyle(fontSize: 11.5, color: XhareColors.danger)),
+                              ),
                             ],
                           ),
+                          const SizedBox(height: 6),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(99),
+                            child: LinearProgressIndicator(
+                              value: activeForThis.progress,
+                              minHeight: 5,
+                              backgroundColor: palette.surface2,
+                              color: const Color(0xFF34D399),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  'You can close this sheet — download keeps running inside XHARE.',
+                                  style: TextStyle(fontSize: 10.5, color: palette.textMuted),
+                                ),
+                              ),
+                              InkWell(
+                                onTap: _openOfflineLibrary,
+                                child: const Text(
+                                  'Open Library →',
+                                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFF34D399)),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  if (_loading)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 28),
+                      child: Center(child: CircularProgressIndicator(strokeWidth: 2.4)),
+                    )
+                  else ...[
+                    if (_error != null)
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 12),
+                        padding: const EdgeInsets.all(11),
+                        decoration: BoxDecoration(
+                          color: XhareColors.danger.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: XhareColors.danger.withValues(alpha: 0.35)),
+                        ),
+                        child: Text(_error!, style: const TextStyle(color: XhareColors.danger, fontSize: 12)),
+                      ),
+                    if (_audioTracks.length > 1) ...[
+                      Text(
+                        'AUDIO TRACK',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.7,
+                          color: palette.textMuted,
                         ),
                       ),
-                    );
-                  }),
-                const SizedBox(height: 4),
-                Text(
-                  '480p and below are always free with full audio included. Audio track takes a few seconds to mux when downloading.',
-                  style: TextStyle(fontSize: 11, color: palette.textMuted),
-                ),
-              ],
-            ],
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: _audioTracks.map((t) {
+                          final tLang = (t['lang'] ?? 'en').toString().toLowerCase();
+                          final label = (t['label'] ?? (tLang == 'si' ? 'සිංහල (AI)' : 'Original (EN)')).toString();
+                          final active = _selectedAudioLang == tLang;
+                          return InkWell(
+                            onTap: _busyQuality != null
+                                ? null
+                                : () => setState(() => _selectedAudioLang = tLang),
+                            borderRadius: BorderRadius.circular(999),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                              decoration: BoxDecoration(
+                                color: active
+                                    ? (tLang == 'si' ? XhareColors.accent : XhareColors.primary)
+                                    : palette.surface2,
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(
+                                  color: active
+                                      ? (tLang == 'si' ? XhareColors.accent : XhareColors.primary)
+                                      : palette.border,
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    XhareIcons.volume,
+                                    size: 13,
+                                    color: active
+                                        ? (tLang == 'si' ? Colors.black : Colors.white)
+                                        : palette.textMuted,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    label,
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: active
+                                          ? (tLang == 'si' ? Colors.black : Colors.white)
+                                          : palette.text,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                      const SizedBox(height: 16),
+                    ],
+                    Row(
+                      children: [
+                        Text(
+                          'QUALITY (FREE · FULL AUDIO)',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.7,
+                            color: palette.textMuted,
+                          ),
+                        ),
+                        const Spacer(),
+                        const Text(
+                          'No limits',
+                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFF34D399)),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    if (_qualities.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        child: Text(
+                          'No downloadable qualities are available for this video yet.',
+                          style: TextStyle(fontSize: 12.5, color: palette.textMuted),
+                        ),
+                      )
+                    else
+                      ..._qualities.asMap().entries.map((entry) {
+                        final idx = entry.key;
+                        final q = entry.value;
+                        final quality = (q['quality'] ?? '').toString();
+                        final available = q['available'] != false;
+                        final isBest = idx == 0;
+                        final savedItem = _mgr.findSaved(
+                          widget.videoId,
+                          quality: quality,
+                          audioLang: lang,
+                        );
+                        final rowKey = _mgr.makeKey(widget.videoId, quality, lang);
+                        final isRowActive = activeForThis != null && activeForThis.key == rowKey;
+                        final busy = _busyQuality == quality || isRowActive;
+
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: InkWell(
+                            onTap: !available
+                                ? null
+                                : savedItem != null
+                                    ? () => _playSaved(savedItem)
+                                    : busy
+                                        ? _openOfflineLibrary
+                                        : () => _startDownload(quality),
+                            borderRadius: BorderRadius.circular(14),
+                            child: Container(
+                              padding: const EdgeInsets.fromLTRB(14, 11, 8, 11),
+                              decoration: BoxDecoration(
+                                color: savedItem != null
+                                    ? const Color(0xFF0E2920).withValues(alpha: 0.35)
+                                    : palette.surface2,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: savedItem != null
+                                      ? const Color(0xFF34D399).withValues(alpha: 0.65)
+                                      : isBest
+                                          ? const Color(0xFF34D399).withValues(alpha: 0.45)
+                                          : palette.border,
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Text(
+                                    quality.toLowerCase() == 'original' ? 'Original' : quality,
+                                    style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w900),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Flexible(
+                                    child: Text(
+                                      _qualitySubtitle(quality),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(fontSize: 11.5, color: palette.textMuted),
+                                    ),
+                                  ),
+                                  if (isBest && savedItem == null) ...[
+                                    const SizedBox(width: 6),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFF34D399).withValues(alpha: 0.16),
+                                        borderRadius: BorderRadius.circular(999),
+                                      ),
+                                      child: const Text(
+                                        'Best',
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w900,
+                                          color: Color(0xFF34D399),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                  const Spacer(),
+                                  if (savedItem != null)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFF0E2920),
+                                        borderRadius: BorderRadius.circular(999),
+                                        border: Border.all(color: const Color(0xFF34D399).withValues(alpha: 0.5)),
+                                      ),
+                                      child: const Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(XhareIcons.playSolid, size: 10, color: Color(0xFF34D399)),
+                                          SizedBox(width: 5),
+                                          Text(
+                                            'Saved · Play',
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w800,
+                                              color: Color(0xFF34D399),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    )
+                                  else
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFF0E2920),
+                                        borderRadius: BorderRadius.circular(999),
+                                      ),
+                                      child: Text(
+                                        isRowActive
+                                            ? (activeForThis.progress != null
+                                                ? '${(activeForThis.progress! * 100).round()}%'
+                                                : 'Saving...')
+                                            : 'Free',
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w800,
+                                          color: Color(0xFF34D399),
+                                        ),
+                                      ),
+                                    ),
+                                  const SizedBox(width: 6),
+                                  if (busy)
+                                    const Padding(
+                                      padding: EdgeInsets.symmetric(horizontal: 6),
+                                      child: SizedBox(
+                                        width: 16,
+                                        height: 16,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          color: Color(0xFF34D399),
+                                        ),
+                                      ),
+                                    )
+                                  else if (savedItem == null)
+                                    const Padding(
+                                      padding: EdgeInsets.symmetric(horizontal: 4),
+                                      child: Icon(XhareIcons.download, size: 16),
+                                    ),
+                                  if (_mgr.supportsInAppOffline && available)
+                                    IconButton(
+                                      visualDensity: VisualDensity.compact,
+                                      constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+                                      padding: EdgeInsets.zero,
+                                      tooltip: 'Download via browser',
+                                      icon: Icon(XhareIcons.globe, size: 14, color: palette.textMuted),
+                                      onPressed: _busyQuality != null
+                                          ? null
+                                          : () => _startDownload(quality, forceBrowser: true),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        );
+                      }),
+                    const SizedBox(height: 4),
+                    Text(
+                      _mgr.supportsInAppOffline
+                          ? 'Every quality is 100% free with full audio. Saved videos play offline inside Profile → Offline Downloads, or export to phone Downloads anytime.'
+                          : 'Every quality is 100% free with full audio included. Audio track takes a few seconds to mux when downloading.',
+                      style: TextStyle(fontSize: 11, color: palette.textMuted),
+                    ),
+                  ],
+                ],
+              ),
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }

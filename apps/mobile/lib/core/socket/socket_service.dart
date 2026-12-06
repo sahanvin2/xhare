@@ -19,10 +19,16 @@ class SocketService {
   bool _lastConnectionState = false;
 
   final _messageCtrl = StreamController<Map<String, dynamic>>.broadcast();
+  final _reactionCtrl = StreamController<Map<String, dynamic>>.broadcast();
+  final _deletedCtrl = StreamController<Map<String, dynamic>>.broadcast();
+  final _typingCtrl = StreamController<Map<String, dynamic>>.broadcast();
   final _notificationCtrl = StreamController<Map<String, dynamic>>.broadcast();
   final _connectionCtrl = StreamController<bool>.broadcast();
 
   Stream<Map<String, dynamic>> get messageEvents => _messageCtrl.stream;
+  Stream<Map<String, dynamic>> get reactionEvents => _reactionCtrl.stream;
+  Stream<Map<String, dynamic>> get deletedMessageEvents => _deletedCtrl.stream;
+  Stream<Map<String, dynamic>> get typingEvents => _typingCtrl.stream;
   Stream<Map<String, dynamic>> get notificationEvents =>
       _notificationCtrl.stream;
   Stream<bool> get connectionState => _connectionCtrl.stream;
@@ -68,6 +74,21 @@ class SocketService {
     _messagesSocket!.on('message:new', (data) {
       if (data is Map) {
         _messageCtrl.add(Map<String, dynamic>.from(data));
+      }
+    });
+    _messagesSocket!.on('message:reaction', (data) {
+      if (data is Map) {
+        _reactionCtrl.add(Map<String, dynamic>.from(data));
+      }
+    });
+    _messagesSocket!.on('message:deleted', (data) {
+      if (data is Map) {
+        _deletedCtrl.add(Map<String, dynamic>.from(data));
+      }
+    });
+    _messagesSocket!.on('typing:update', (data) {
+      if (data is Map) {
+        _typingCtrl.add(Map<String, dynamic>.from(data));
       }
     });
     _messagesSocket!.connect();
@@ -127,8 +148,28 @@ class SocketService {
   }
 
   void leaveConversation(String conversationId) {
+    if (_messagesSocket?.connected == true) {
+      _messagesSocket?.emit('leave:conversation', {
+        'conversationId': conversationId,
+      });
+    }
     if (_activeConversationId == conversationId) {
       _activeConversationId = null;
+    }
+  }
+
+  void sendTyping(String conversationId, bool typing) {
+    if (_messagesSocket?.connected == true) {
+      _messagesSocket?.emit('typing', {
+        'conversationId': conversationId,
+        'typing': typing,
+      });
+    }
+  }
+
+  void markReadSocket(String conversationId) {
+    if (_messagesSocket?.connected == true) {
+      _messagesSocket?.emit('read', {'conversationId': conversationId});
     }
   }
 

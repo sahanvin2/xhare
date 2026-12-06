@@ -426,6 +426,28 @@ class _VideoWatchScreenState extends State<VideoWatchScreen> {
                   ),
                 ],
                 const SizedBox(width: 7),
+                InkWell(
+                  onTap: () => showXhareDownloadSheet(
+                    context,
+                    videoId: _video.id,
+                    title: _video.title,
+                    thumbUrl: _video.thumbUrl,
+                    authorName: _video.author.displayName,
+                    durationMs: _video.durationMs,
+                  ),
+                  borderRadius: BorderRadius.circular(12),
+                  child: Container(
+                    height: 38,
+                    padding: const EdgeInsets.symmetric(horizontal: 11),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0E2920).withValues(alpha: 0.55),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xFF34D399).withValues(alpha: 0.4)),
+                    ),
+                    child: const Icon(XhareIcons.download, size: 16, color: Color(0xFF34D399)),
+                  ),
+                ),
+                const SizedBox(width: 7),
                 Expanded(
                   child: _WatchActionChip(
                     icon: XhareIcons.share,
@@ -437,6 +459,9 @@ class _VideoWatchScreenState extends State<VideoWatchScreen> {
                       url: shareLink,
                       heading: 'Share video',
                       videoId: _video.id,
+                      thumbUrl: _video.thumbUrl,
+                      authorName: _video.author.displayName,
+                      durationMs: _video.durationMs,
                       onShared: () {
                         if (mounted) setState(() => _video = _video.copyWith(shareCount: _video.shareCount + 1));
                       },

@@ -99,4 +99,29 @@ class XhareNativeBridgeImpl {
       await _channel.invokeMethod<void>('stopP2p');
     } catch (_) {}
   }
+
+  static Future<String?> getOfflineDownloadsDir() async {
+    if (defaultTargetPlatform != TargetPlatform.android) return null;
+    try {
+      return await _channel.invokeMethod<String>('getOfflineDownloadsDir');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<bool> exportVideoToDownloads({
+    required String filePath,
+    required String displayName,
+  }) async {
+    if (defaultTargetPlatform != TargetPlatform.android) return false;
+    try {
+      final ok = await _channel.invokeMethod<bool>('exportVideoToDownloads', {
+        'filePath': filePath,
+        'displayName': displayName,
+      });
+      return ok == true;
+    } catch (_) {
+      return false;
+    }
+  }
 }

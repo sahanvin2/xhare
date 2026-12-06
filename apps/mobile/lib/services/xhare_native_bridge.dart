@@ -24,4 +24,16 @@ class XhareNativeBridge {
       XhareNativeBridgeImpl.parseP2pStreamUrl(url, isLive: isLive);
 
   static Future<void> stopP2p() => XhareNativeBridgeImpl.stopP2p();
+
+  static Future<String?> getOfflineDownloadsDir() =>
+      XhareNativeBridgeImpl.getOfflineDownloadsDir();
+
+  static Future<bool> exportVideoToDownloads({
+    required String filePath,
+    required String displayName,
+  }) =>
+      XhareNativeBridgeImpl.exportVideoToDownloads(
+        filePath: filePath,
+        displayName: displayName,
+      );
 }

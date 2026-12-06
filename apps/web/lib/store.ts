@@ -562,7 +562,7 @@ export async function fetchWithAuth(url: string, init: RequestInit = {}): Promis
 export type MobileTab = 'home' | 'discover' | 'inbox' | 'profile';
 
 export interface ShareSheetPayload {
-  kind: 'video' | 'playlist' | 'profile' | 'live' | 'post' | 'community';
+  kind: 'video' | 'playlist' | 'profile' | 'live' | 'post' | 'community' | 'game' | 'music';
   id: string;
   url: string;
   title?: string;
@@ -1259,14 +1259,59 @@ export const useWallet = create<WalletState>()((set, get) => ({
  * useMessagesStore — direct messages + in-app Share Video to Friends
  * ------------------------------------------------------------------------- */
 
+export type ChatSharedCardKind =
+  | 'video'
+  | 'post'
+  | 'game'
+  | 'music'
+  | 'live'
+  | 'community'
+  | 'profile';
+
+export interface ChatSharedCard {
+  kind: ChatSharedCardKind;
+  id: string;
+  url: string;
+  title: string;
+  subtitle?: string;
+  thumbUrl?: string;
+  avatarUrl?: string;
+  durationMs?: number;
+  badge?: string;
+  meta?: Record<string, string | number | boolean>;
+}
+
+export interface ChatMessageReaction {
+  emoji: string;
+  count: number;
+  userIds: string[];
+}
+
+export interface ChatReplyPreview {
+  id: string;
+  senderId: string;
+  senderName: string;
+  senderUsername: string;
+  body: string;
+  sharedCardKind?: ChatSharedCardKind;
+  sharedCardTitle?: string;
+}
+
 export interface DirectThreadMessage {
   id: string;
   conversationId: string;
   senderId: string;
   body: string;
+  cleanBody?: string;
+  type?: string;
   videoId?: string;
   videoTitle?: string;
   videoUrl?: string;
+  replyToId?: string | null;
+  replyTo?: ChatReplyPreview | null;
+  sharedCard?: ChatSharedCard | null;
+  reactions?: ChatMessageReaction[];
+  sender?: DirectThreadUser;
   createdAt: string;
 }
 
@@ -1283,8 +1328,72 @@ export interface DirectThread {
   otherUserId: string;
   otherUser?: DirectThreadUser;
   lastMessageAt: string;
+  lastMessagePreview?: string;
   unreadCount: number;
   messages: DirectThreadMessage[];
+}
+
+function mapApiMessage(m: any, fallbackConvId?: string): DirectThreadMessage {
+  const reactions: ChatMessageReaction[] = Array.isArray(m?.reactions)
+    ? m.reactions
+        .filter((r: any) => r && typeof r.emoji === 'string')
+        .map((r: any) => ({
+          emoji: r.emoji,
+          count: Number(r.count ?? (Array.isArray(r.userIds) ? r.userIds.length : 1)),
+          userIds: Array.isArray(r.userIds) ? r.userIds.map(String) : [],
+        }))
+    : [];
+  const rawCard = m?.sharedCard ?? m?.shared_card ?? null;
+  const sharedCard: ChatSharedCard | null =
+    rawCard && typeof rawCard === 'object' && rawCard.kind && rawCard.url
+      ? {
+          kind: rawCard.kind,
+          id: String(rawCard.id ?? ''),
+          url: String(rawCard.url),
+          title: String(rawCard.title ?? ''),
+          subtitle: rawCard.subtitle ? String(rawCard.subtitle) : undefined,
+          thumbUrl: rawCard.thumbUrl ? String(rawCard.thumbUrl) : undefined,
+          avatarUrl: rawCard.avatarUrl ? String(rawCard.avatarUrl) : undefined,
+          durationMs: typeof rawCard.durationMs === 'number' ? rawCard.durationMs : undefined,
+          badge: rawCard.badge ? String(rawCard.badge) : undefined,
+          meta: rawCard.meta && typeof rawCard.meta === 'object' ? rawCard.meta : undefined,
+        }
+      : null;
+  const rawReply = m?.replyTo ?? null;
+  const replyTo: ChatReplyPreview | null =
+    rawReply && typeof rawReply === 'object' && rawReply.id
+      ? {
+          id: String(rawReply.id),
+          senderId: String(rawReply.senderId ?? ''),
+          senderName: String(rawReply.senderName ?? rawReply.senderUsername ?? 'User'),
+          senderUsername: String(rawReply.senderUsername ?? 'user'),
+          body: String(rawReply.body ?? ''),
+          sharedCardKind: rawReply.sharedCardKind,
+          sharedCardTitle: rawReply.sharedCardTitle,
+        }
+      : null;
+  return {
+    id: String(m.id),
+    conversationId: String(m.conversationId ?? fallbackConvId ?? ''),
+    senderId: String(m.senderId),
+    body: String(m.body ?? ''),
+    cleanBody: typeof m.cleanBody === 'string' ? m.cleanBody : undefined,
+    type: m.type ? String(m.type) : undefined,
+    replyToId: m.replyToId ?? m.reply_to_id ?? replyTo?.id ?? null,
+    replyTo,
+    sharedCard,
+    reactions,
+    sender: m.sender
+      ? {
+          id: String(m.sender.id),
+          username: String(m.sender.username ?? ''),
+          displayName: String(m.sender.displayName ?? m.sender.username ?? ''),
+          avatarUrl: m.sender.avatarUrl || undefined,
+          verified: Boolean(m.sender.verified ?? m.sender.isVerified),
+        }
+      : undefined,
+    createdAt: String(m.createdAt ?? new Date().toISOString()),
+  };
 }
 
 const MESSAGES_STORAGE_KEY = 'xhare-messages-v1';
@@ -1353,8 +1462,31 @@ interface MessagesState {
   sendMessage: (
     otherUserId: string,
     body: string,
-    opts?: { videoId?: string; videoTitle?: string; videoUrl?: string; accessToken?: string | null; peerUser?: DirectThreadUser },
+    opts?: {
+      videoId?: string;
+      videoTitle?: string;
+      videoUrl?: string;
+      replyToId?: string | null;
+      replyTo?: ChatReplyPreview | null;
+      sharedCard?: ChatSharedCard | null;
+      accessToken?: string | null;
+      peerUser?: DirectThreadUser;
+    },
   ) => Promise<boolean>;
+  toggleReaction: (
+    conversationId: string,
+    messageId: string,
+    emoji: string,
+    accessToken?: string | null,
+  ) => Promise<void>;
+  deleteMessage: (
+    conversationId: string,
+    messageId: string,
+    accessToken?: string | null,
+  ) => Promise<boolean>;
+  applyIncomingMessage: (raw: any, activeConvId?: string | null, myUserId?: string | null) => void;
+  applyReactionUpdate: (conversationId: string, messageId: string, reactions: ChatMessageReaction[]) => void;
+  applyDeletedMessage: (conversationId: string, messageId: string) => void;
 }
 
 export const useMessagesStore = create<MessagesState>()((set, get) => ({
@@ -1387,13 +1519,7 @@ export const useMessagesStore = create<MessagesState>()((set, get) => ({
         const peer = otherMember?.user;
         const rawMsgs = Array.isArray(c.messages) ? [...c.messages].reverse() : [];
         const prev = existingById.get(c.id);
-        const mappedMsgs: DirectThreadMessage[] = rawMsgs.map((m: any) => ({
-          id: m.id,
-          conversationId: c.id,
-          senderId: m.senderId,
-          body: m.body,
-          createdAt: m.createdAt,
-        }));
+        const mappedMsgs: DirectThreadMessage[] = rawMsgs.map((m: any) => mapApiMessage(m, c.id));
         const mergedMessages =
           prev && prev.messages.length > mappedMsgs.length ? prev.messages : mappedMsgs;
         return {
@@ -1409,6 +1535,7 @@ export const useMessagesStore = create<MessagesState>()((set, get) => ({
               }
             : prev?.otherUser,
           lastMessageAt: c.lastMessageAt || mappedMsgs[mappedMsgs.length - 1]?.createdAt || c.createdAt || new Date().toISOString(),
+          lastMessagePreview: typeof c.lastMessagePreview === 'string' ? c.lastMessagePreview : undefined,
           unreadCount: Number(c.unreadCount ?? 0),
           messages: mergedMessages,
         };
@@ -1460,13 +1587,7 @@ export const useMessagesStore = create<MessagesState>()((set, get) => ({
       const json = await res.json();
       const payload = json?.data ?? json;
       const items = Array.isArray(payload?.items) ? [...payload.items].reverse() : [];
-      const mapped: DirectThreadMessage[] = items.map((m: any) => ({
-        id: m.id,
-        conversationId,
-        senderId: m.senderId,
-        body: m.body,
-        createdAt: m.createdAt,
-      }));
+      const mapped: DirectThreadMessage[] = items.map((m: any) => mapApiMessage(m, conversationId));
       set((state) => ({
         threads: state.threads.map((t) =>
           t.id === conversationId ? { ...t, messages: mapped } : t,
@@ -1573,16 +1694,25 @@ export const useMessagesStore = create<MessagesState>()((set, get) => ({
       conversationId: localThreadId,
       senderId: myId,
       body,
+      cleanBody: opts?.sharedCard ? body : undefined,
       videoId: opts?.videoId,
       videoTitle: opts?.videoTitle,
       videoUrl: opts?.videoUrl,
+      replyToId: opts?.replyToId ?? null,
+      replyTo: opts?.replyTo ?? null,
+      sharedCard: opts?.sharedCard ?? null,
+      reactions: [],
       createdAt: now,
     };
+
+    const previewLabel = opts?.sharedCard
+      ? `${opts.sharedCard.kind === 'game' ? '🎮' : opts.sharedCard.kind === 'video' ? '🎬' : opts.sharedCard.kind === 'post' ? '📰' : '🔗'} ${opts.sharedCard.title}`
+      : body;
 
     set((state) => {
       const next = state.threads.map((t) =>
         t.id === localThreadId || t.otherUserId === otherUserId
-          ? { ...t, lastMessageAt: now, messages: [...t.messages, message] }
+          ? { ...t, lastMessageAt: now, lastMessagePreview: previewLabel, messages: [...t.messages, message] }
           : t,
       );
       next.sort((a, b) => new Date(b.lastMessageAt).getTime() - new Date(a.lastMessageAt).getTime());
@@ -1614,7 +1744,8 @@ export const useMessagesStore = create<MessagesState>()((set, get) => ({
           }
         }
         if (convId) {
-          const payloadBody = opts?.videoUrl ? `${body} (${opts.videoUrl})` : body;
+          const hasUrlAlready = opts?.videoUrl ? body.includes(opts.videoUrl) : false;
+          const payloadBody = opts?.videoUrl && !hasUrlAlready ? `${body}\n${opts.videoUrl}`.trim() : body;
           const sendRes = await fetch(`${apiBase}/messages/conversations/${encodeURIComponent(convId)}/messages`, {
             method: 'POST',
             credentials: 'include',
@@ -1624,32 +1755,30 @@ export const useMessagesStore = create<MessagesState>()((set, get) => ({
             },
             body: JSON.stringify({
               body: payloadBody,
-              type: opts?.videoId ? 'VIDEO' : 'TEXT',
+              type: opts?.videoId || opts?.sharedCard?.kind === 'video' ? 'VIDEO' : 'TEXT',
+              ...(opts?.replyToId ? { replyToId: opts.replyToId } : {}),
+              ...(opts?.sharedCard ? { sharedCard: opts.sharedCard } : {}),
             }),
           });
           if (sendRes.ok) {
             const sendJson = await sendRes.json();
-            const saved = sendJson?.data ?? sendJson;
+            const rawSaved = sendJson?.data ?? sendJson;
+            const savedMsg = rawSaved?.id ? mapApiMessage(rawSaved, convId) : null;
             set((state) => ({
-              threads: state.threads.map((t) =>
-                t.id === localThreadId || t.id === convId || t.otherUserId === otherUserId
-                  ? {
-                      ...t,
-                      id: convId as string,
-                      lastMessageAt: saved?.createdAt || now,
-                      messages: t.messages.map((m) =>
-                        m.id === tempId
-                          ? {
-                              ...m,
-                              id: saved?.id || tempId,
-                              conversationId: convId as string,
-                              createdAt: saved?.createdAt || now,
-                            }
-                          : m,
-                      ),
-                    }
-                  : t,
-              ),
+              threads: state.threads.map((t) => {
+                if (t.id !== localThreadId && t.id !== convId && t.otherUserId !== otherUserId) return t;
+                const withoutDup = savedMsg
+                  ? t.messages.filter((m) => m.id !== savedMsg.id)
+                  : t.messages;
+                return {
+                  ...t,
+                  id: convId as string,
+                  lastMessageAt: savedMsg?.createdAt || now,
+                  messages: withoutDup.map((m) =>
+                    m.id === tempId ? (savedMsg ?? { ...m, conversationId: convId as string }) : m,
+                  ),
+                };
+              }),
             }));
             return true;
           }
@@ -1661,5 +1790,160 @@ export const useMessagesStore = create<MessagesState>()((set, get) => ({
       }
     }
     return process.env.NEXT_PUBLIC_DATA_LAYER !== 'api';
+  },
+
+  toggleReaction: async (conversationId, messageId, emoji, accessToken) => {
+    if (!conversationId || !messageId || messageId.startsWith('msg_')) return;
+    const myId = useAuth.getState().me?.id || 'me';
+    // Optimistic Instagram/WhatsApp single-reaction toggle
+    set((state) => ({
+      threads: state.threads.map((t) => {
+        if (t.id !== conversationId) return t;
+        return {
+          ...t,
+          messages: t.messages.map((m) => {
+            if (m.id !== messageId) return m;
+            const prev = m.reactions ?? [];
+            const hadSame = prev.some((r) => r.emoji === emoji && r.userIds.includes(myId));
+            const stripped = prev
+              .map((r) => {
+                const userIds = r.userIds.filter((u) => u !== myId);
+                return { ...r, userIds, count: userIds.length };
+              })
+              .filter((r) => r.count > 0);
+            if (!hadSame) {
+              const existing = stripped.find((r) => r.emoji === emoji);
+              if (existing) {
+                existing.userIds = [...existing.userIds, myId];
+                existing.count = existing.userIds.length;
+              } else {
+                stripped.push({ emoji, count: 1, userIds: [myId] });
+              }
+            }
+            return { ...m, reactions: stripped };
+          }),
+        };
+      }),
+    }));
+
+    const token =
+      (accessToken && isJwtValid(accessToken) ? accessToken : null) ??
+      (await useAuth.getState().ensureAccessToken());
+    if (!token) return;
+    try {
+      const res = await fetch(
+        `${getApiBase()}/messages/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/reactions`,
+        {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ emoji }),
+        },
+      );
+      if (res.ok) {
+        const json = await res.json();
+        const data = json?.data ?? json;
+        if (Array.isArray(data?.reactions)) {
+          get().applyReactionUpdate(conversationId, messageId, data.reactions);
+        }
+      }
+    } catch {}
+  },
+
+  deleteMessage: async (conversationId, messageId, accessToken) => {
+    if (!conversationId || !messageId || messageId.startsWith('msg_')) return false;
+    const token =
+      (accessToken && isJwtValid(accessToken) ? accessToken : null) ??
+      (await useAuth.getState().ensureAccessToken());
+    if (!token) return false;
+    try {
+      const res = await fetch(
+        `${getApiBase()}/messages/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}`,
+        {
+          method: 'DELETE',
+          credentials: 'include',
+          headers: { Authorization: `Bearer ${token}` },
+        },
+      );
+      if (res.ok) {
+        get().applyDeletedMessage(conversationId, messageId);
+        return true;
+      }
+    } catch {}
+    return false;
+  },
+
+  applyIncomingMessage: (raw, activeConvId, myUserId) => {
+    if (!raw || !raw.id || !raw.conversationId) return;
+    const msg = mapApiMessage(raw);
+    const preview = msg.sharedCard
+      ? `${msg.sharedCard.kind === 'game' ? '🎮' : msg.sharedCard.kind === 'video' ? '🎬' : msg.sharedCard.kind === 'post' ? '📰' : msg.sharedCard.kind === 'music' ? '🎵' : msg.sharedCard.kind === 'live' ? '🔴' : '🔗'} ${msg.sharedCard.title}`
+      : msg.body;
+    const fromOther = Boolean(myUserId && msg.senderId !== myUserId);
+    const isActive = activeConvId === msg.conversationId;
+
+    set((state) => {
+      const existsThread = state.threads.some((t) => t.id === msg.conversationId);
+      if (!existsThread) {
+        // Trigger background sync when a brand-new conversation arrives
+        void get().syncConversations({ myUserId });
+        return state;
+      }
+      const next = state.threads.map((t) => {
+        if (t.id !== msg.conversationId) return t;
+        if (t.messages.some((m) => m.id === msg.id)) {
+          return {
+            ...t,
+            messages: t.messages.map((m) => (m.id === msg.id ? msg : m)),
+          };
+        }
+        // Replace optimistic pending message if same sender + matching body within 10s
+        const tempIdx = !fromOther
+          ? t.messages.findIndex(
+              (m) =>
+                m.id.startsWith('msg_') &&
+                (m.body === msg.body || m.cleanBody === msg.cleanBody || (m.sharedCard && m.sharedCard.url === msg.sharedCard?.url)),
+            )
+          : -1;
+        const nextMessages =
+          tempIdx >= 0
+            ? t.messages.map((m, i) => (i === tempIdx ? msg : m))
+            : [...t.messages, msg];
+        return {
+          ...t,
+          lastMessageAt: msg.createdAt,
+          lastMessagePreview: preview,
+          unreadCount: fromOther && !isActive ? Math.min(99, t.unreadCount + 1) : isActive ? 0 : t.unreadCount,
+          messages: nextMessages,
+        };
+      });
+      next.sort((a, b) => new Date(b.lastMessageAt).getTime() - new Date(a.lastMessageAt).getTime());
+      return { threads: next };
+    });
+  },
+
+  applyReactionUpdate: (conversationId, messageId, reactions) => {
+    set((state) => ({
+      threads: state.threads.map((t) =>
+        t.id === conversationId
+          ? {
+              ...t,
+              messages: t.messages.map((m) =>
+                m.id === messageId ? { ...m, reactions } : m,
+              ),
+            }
+          : t,
+      ),
+    }));
+  },
+
+  applyDeletedMessage: (conversationId, messageId) => {
+    set((state) => ({
+      threads: state.threads.map((t) =>
+        t.id === conversationId
+          ? { ...t, messages: t.messages.filter((m) => m.id !== messageId) }
+          : t,
+      ),
+    }));
   },
 }));

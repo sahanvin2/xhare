@@ -110,11 +110,15 @@ function GlobalShareSheet() {
         ? 'Share community'
         : shareSheetPayload?.kind === 'playlist'
           ? 'Share playlist'
-          : shareSheetPayload?.kind === 'live'
-            ? 'Share LIVE'
-            : shareSheetPayload?.kind === 'profile'
-              ? 'Share profile'
-              : 'Share';
+        : shareSheetPayload?.kind === 'live'
+          ? 'Share LIVE'
+          : shareSheetPayload?.kind === 'profile'
+            ? 'Share profile'
+            : shareSheetPayload?.kind === 'game'
+              ? 'Invite friends to play'
+              : shareSheetPayload?.kind === 'music'
+                ? 'Share track'
+                : 'Share';
 
   const canDownloadVideo = Boolean(isVideoShare && video && video.allowDownload !== false);
 
@@ -130,16 +134,34 @@ function GlobalShareSheet() {
       recipients={recipients}
       onSendMessage={async (recipientIds, note) => {
         const label = resolvedTitle || (isVideoShare ? 'this video' : 'this link');
-        const isInternal = isVideoShare || resolvedUrl.includes('/watch/') || resolvedUrl.includes('localhost') || resolvedUrl.includes('xhare.cc');
-        const textBody = note
-          ? (isInternal ? note : `${note} ${resolvedUrl}`)
-          : (isInternal ? `Shared "${label}" with you on Xhare` : `Shared "${label}" with you: ${resolvedUrl}`);
+        const cleanNote = (note || '').trim();
+        const textBody = cleanNote || label;
+        const cardKind = isVideoShare
+          ? 'video'
+          : shareSheetPayload?.kind === 'post' ||
+              shareSheetPayload?.kind === 'game' ||
+              shareSheetPayload?.kind === 'music' ||
+              shareSheetPayload?.kind === 'live' ||
+              shareSheetPayload?.kind === 'community' ||
+              shareSheetPayload?.kind === 'profile'
+            ? shareSheetPayload.kind
+            : undefined;
         await Promise.all(
           recipientIds.map((uid) =>
             sendMessage(uid, textBody, {
               videoId: isVideoShare ? video?.id : undefined,
               videoTitle: resolvedTitle,
               videoUrl: resolvedUrl,
+              sharedCard: cardKind
+                ? {
+                    kind: cardKind,
+                    id: (isVideoShare ? video?.id : shareSheetPayload?.id) || 'shared',
+                    url: resolvedUrl,
+                    title: label.slice(0, 180),
+                    thumbUrl: isVideoShare ? video?.thumbUrl || undefined : undefined,
+                    durationMs: isVideoShare ? video?.durationMs || undefined : undefined,
+                  }
+                : undefined,
               accessToken,
             }),
           ),
