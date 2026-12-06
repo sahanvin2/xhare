@@ -20,9 +20,9 @@ interface SpawnResult {
  * Spawn a child process and capture its stdout/stderr. `code` is `null` when
  * the binary could not be spawned at all (e.g. not installed / not in PATH).
  */
-function run(binary: string, args: string[], timeoutMs = 0): Promise<SpawnResult> {
+function run(binary: string, args: string[], timeoutMs = 0, cwd?: string): Promise<SpawnResult> {
   return new Promise((resolve) => {
-    const child = spawn(binary, args, { shell: false, windowsHide: true });
+    const child = spawn(binary, args, { shell: false, windowsHide: true, ...(cwd ? { cwd } : {}) });
     let stdout = "";
     let stderr = "";
     child.stdout?.on("data", (chunk: Buffer) => {
@@ -107,8 +107,8 @@ export async function probeMedia(inputPath: string): Promise<ProbeResult> {
 }
 
 /** Run ffmpeg with the supplied arguments, throwing on a non-zero exit. */
-export async function runFfmpeg(args: string[]): Promise<void> {
-  const { code, stderr } = await run(env.ffmpegPath, args);
+export async function runFfmpeg(args: string[], cwd?: string): Promise<void> {
+  const { code, stderr } = await run(env.ffmpegPath, args, 0, cwd);
   if (code !== 0) {
     throw new Error(`ffmpeg failed (exit ${code}): ${stderr.slice(-1000)}`);
   }

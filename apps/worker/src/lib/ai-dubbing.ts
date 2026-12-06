@@ -650,29 +650,34 @@ async function buildSyncedSinhalaAudio(
 
 async function packageAudioHlsFmp4(srcAudio: string, outDir: string): Promise<void> {
   await fs.mkdir(outDir, { recursive: true });
-  await runFfmpeg([
-    "-y",
-    "-v",
-    "error",
-    "-i",
-    srcAudio,
-    "-vn",
-    "-c:a",
-    "copy",
-    "-f",
-    "hls",
-    "-hls_time",
-    "4",
-    "-hls_playlist_type",
-    "vod",
-    "-hls_segment_type",
-    "fmp4",
-    "-hls_fmp4_init_filename",
-    "init.mp4",
-    "-hls_segment_filename",
-    path.join(outDir, "seg_%05d.m4s"),
-    path.join(outDir, "playlist.m3u8"),
-  ]);
+  const absOut = path.resolve(outDir);
+  await runFfmpeg(
+    [
+      "-y",
+      "-v",
+      "error",
+      "-i",
+      path.resolve(srcAudio),
+      "-vn",
+      "-c:a",
+      "copy",
+      "-f",
+      "hls",
+      "-hls_time",
+      "4",
+      "-hls_playlist_type",
+      "vod",
+      "-hls_segment_type",
+      "fmp4",
+      "-hls_fmp4_init_filename",
+      "init.mp4",
+      "-hls_segment_filename",
+      "seg_%05d.m4s",
+      "playlist.m3u8",
+    ],
+    absOut,
+  );
+  await fs.access(path.join(absOut, "init.mp4"));
 }
 
 async function saveSubtitleAssets(
@@ -854,34 +859,38 @@ export async function maybeAutoDubVideo(input: AutoDubInput): Promise<void> {
   await packageAudioHlsFmp4(syncedSiM4a, path.join(pkgDir, "audio", "si"));
 
   for (const entry of input.variantEntries) {
-    const srcPlaylist = path.join(input.outDir, entry.path);
-    const dstDir = path.join(pkgDir, `v7_${entry.name}`);
+    const srcPlaylist = path.resolve(input.outDir, entry.path);
+    const dstDir = path.resolve(pkgDir, `v7_${entry.name}`);
     await fs.mkdir(dstDir, { recursive: true });
-    await runFfmpeg([
-      "-y",
-      "-v",
-      "error",
-      "-i",
-      srcPlaylist,
-      "-map",
-      "0:v:0",
-      "-an",
-      "-c:v",
-      "copy",
-      "-f",
-      "hls",
-      "-hls_time",
-      "4",
-      "-hls_playlist_type",
-      "vod",
-      "-hls_segment_type",
-      "fmp4",
-      "-hls_fmp4_init_filename",
-      "init.mp4",
-      "-hls_segment_filename",
-      path.join(dstDir, "seg_%05d.m4s"),
-      path.join(dstDir, "playlist.m3u8"),
-    ]);
+    await runFfmpeg(
+      [
+        "-y",
+        "-v",
+        "error",
+        "-i",
+        srcPlaylist,
+        "-map",
+        "0:v:0",
+        "-an",
+        "-c:v",
+        "copy",
+        "-f",
+        "hls",
+        "-hls_time",
+        "4",
+        "-hls_playlist_type",
+        "vod",
+        "-hls_segment_type",
+        "fmp4",
+        "-hls_fmp4_init_filename",
+        "init.mp4",
+        "-hls_segment_filename",
+        "seg_%05d.m4s",
+        "playlist.m3u8",
+      ],
+      dstDir,
+    );
+    await fs.access(path.join(dstDir, "init.mp4"));
   }
 
   const headers = [
