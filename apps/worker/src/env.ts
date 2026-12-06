@@ -169,12 +169,27 @@ export const env = {
   get aiDubbingTtsFallbacks(): string[] {
     const raw = readString(
       "AI_DUBBING_TTS_FALLBACKS",
-      readString("TTS_FALLBACK_MODELS", "fish-audio/s3-pro:free,fish-audio/s2.1-pro-free:free"),
+      readString("TTS_FALLBACK_MODELS", "fish-audio/s3-pro:free"),
     );
     return raw
       .split(",")
       .map((s) => s.trim())
       .filter(Boolean);
+  },
+  get aiDubbingTtsRefAudio() {
+    return readString("AI_DUBBING_TTS_REF_AUDIO", readString("TTS_REF_AUDIO", "")).trim();
+  },
+  get aiDubbingTtsRefText() {
+    return readString(
+      "AI_DUBBING_TTS_REF_TEXT",
+      readString("TTS_REF_TEXT", "අදටත් මේ පුරාණ නගරය ඉතා ශක්තිමත්ව පවතිනවා."),
+    ).trim();
+  },
+  get aiDubbingFishSpeed() {
+    return readNumber("AI_DUBBING_FISH_SPEED", readNumber("TTS_FISH_SPEED", 1.15));
+  },
+  get aiDubbingMaxF0Hz() {
+    return readNumber("AI_DUBBING_MAX_F0_HZ", readNumber("TTS_MAX_F0_HZ", 178));
   },
   get aiDubbingMaxDurationSec() {
     return readNumber("AI_DUBBING_MAX_DURATION_SEC", 600);

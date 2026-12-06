@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import crypto from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -77,6 +78,84 @@ const SINHALA_CHAR_RE = /[\u0D80-\u0DFF]/;
 // automatically activates within 15 minutes once OpenRouter balance is topped up.
 let qwen402CooldownUntilMs = 0;
 let lastFreeTtsCallMs = 0;
+let cachedRefVoice: { dataUrl: string; text: string } | null | undefined;
+
+async function loadReferenceVoice(): Promise<{ dataUrl: string; text: string } | null> {
+  if (cachedRefVoice !== undefined) return cachedRefVoice;
+  const candidates = [
+    env.aiDubbingTtsRefAudio,
+    path.resolve(__dirname, "..", "..", "assets", "narrator_male_si.mp3"),
+    path.resolve(process.cwd(), "assets", "narrator_male_si.mp3"),
+  ].filter(Boolean);
+
+  for (const fp of candidates) {
+    try {
+      const bytes = await fs.readFile(fp);
+      if (bytes.length < 2000) continue;
+      let text = env.aiDubbingTtsRefText;
+      if (!text) {
+        try {
+          text = (await fs.readFile(fp.replace(/\.mp3$/i, ".txt"), "utf8")).trim();
+        } catch {
+          text = "";
+        }
+      }
+      cachedRefVoice = {
+        dataUrl: `data:audio/mpeg;base64,${bytes.toString("base64")}`,
+        text,
+      };
+      logger.info({ refPath: fp, bytes: bytes.length }, "ai-dubbing: loaded locked male narrator reference");
+      return cachedRefVoice;
+    } catch {
+      // Try next candidate
+    }
+  }
+  cachedRefVoice = null;
+  return null;
+}
+
+/** Fast autocorrelation median F0 estimator (Hz) to prevent random female/child voice drift. */
+async function estimateMedianF0Hz(audioPath: string): Promise<number> {
+  const pcm = await new Promise<Buffer>((resolve) => {
+    const child = spawn(
+      env.ffmpegPath,
+      ["-v", "error", "-i", audioPath, "-ac", "1", "-ar", "8000", "-t", "5", "-f", "s16le", "-"],
+      { shell: false, windowsHide: true },
+    );
+    const chunks: Buffer[] = [];
+    child.stdout?.on("data", (c: Buffer) => chunks.push(c));
+    child.on("error", () => resolve(Buffer.alloc(0)));
+    child.on("close", (code) => resolve(code === 0 ? Buffer.concat(chunks) : Buffer.alloc(0)));
+  });
+  const n = Math.floor(pcm.length / 2);
+  if (n < 500) return 0;
+  const win = 400;
+  const f0s: number[] = [];
+  for (let st = 0; st <= n - win; st += 400) {
+    let energy = 0;
+    for (let i = 0; i < win; i += 1) {
+      const s = pcm.readInt16LE((st + i) * 2);
+      energy += s * s;
+    }
+    if (energy / win < 200_000) continue;
+    let bestLag = 0;
+    let bestVal = -1;
+    for (let lag = 28; lag < 118; lag += 1) {
+      let c = 0;
+      for (let i = 0; i < win - lag; i += 1) {
+        c += pcm.readInt16LE((st + i) * 2) * pcm.readInt16LE((st + i + lag) * 2);
+      }
+      if (c > bestVal) {
+        bestVal = c;
+        bestLag = lag;
+      }
+    }
+    if (bestLag > 0) f0s.push(8000 / bestLag);
+  }
+  if (f0s.length === 0) return 0;
+  f0s.sort((a, b) => a - b);
+  return Math.round(f0s[Math.floor(f0s.length / 2)] * 10) / 10;
+}
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -398,11 +477,15 @@ async function synthesizeSegment(
   text: string,
   instructions: string,
   outMp3: string,
-): Promise<string> {
+  speedHint?: number,
+): Promise<{ model: string; f0Hz: number }> {
   const primary = env.aiDubbingTtsModel;
   const voice = env.aiDubbingTtsVoice;
   const provider = env.aiDubbingTtsProvider;
   const fallbacks = env.aiDubbingTtsFallbacks;
+  const refVoice = await loadReferenceVoice();
+  const baseSpeed = Math.max(0.85, Math.min(1.3, speedHint ?? env.aiDubbingFishSpeed));
+  const maxF0Hz = env.aiDubbingMaxF0Hz;
 
   const candidates: string[] = [];
   if (Date.now() >= qwen402CooldownUntilMs) {
@@ -413,55 +496,95 @@ async function synthesizeSegment(
   let lastErr = "";
   for (const model of candidates) {
     const isFree = model.endsWith(":free");
-    for (let retry = 0; retry < 3; retry += 1) {
-      if (isFree) {
-        // Respect OpenRouter 20 req/min free-tier pacing smoothly.
-        const waitMs = 3150 - (Date.now() - lastFreeTtsCallMs);
-        if (waitMs > 0) await sleep(waitMs);
-        lastFreeTtsCallMs = Date.now();
-      }
+    const isFish = model.startsWith("fish-audio/");
+    const maxVoiceTries = isFish && refVoice && maxF0Hz > 0 ? 3 : 1;
+    let bestBody: Buffer | null = null;
+    let bestF0 = 999;
 
-      const payload: Record<string, unknown> = model.startsWith("qwen/")
-        ? {
-            model,
-            voice,
-            input: text,
-            response_format: "mp3",
-            ...(instructions && model.includes("3.1") ? { instructions } : {}),
-            ...(provider ? { provider: { only: [provider] } } : {}),
+    for (let voiceTry = 0; voiceTry < maxVoiceTries; voiceTry += 1) {
+      let gotAudio = false;
+      for (let retry = 0; retry < 3; retry += 1) {
+        if (isFree) {
+          // Respect OpenRouter 20 req/min free-tier pacing smoothly.
+          const waitMs = 3150 - (Date.now() - lastFreeTtsCallMs);
+          if (waitMs > 0) await sleep(waitMs);
+          lastFreeTtsCallMs = Date.now();
+        }
+
+        const payload: Record<string, unknown> = model.startsWith("qwen/")
+          ? {
+              model,
+              voice,
+              input: text,
+              response_format: "mp3",
+              ...(instructions && model.includes("3.1") ? { instructions } : {}),
+              ...(provider ? { provider: { only: [provider] } } : {}),
+            }
+          : {
+              model,
+              input: text,
+              response_format: "mp3",
+              speed: Number(baseSpeed.toFixed(2)),
+              ...(isFish && refVoice
+                ? {
+                    input_references: [
+                      {
+                        type: "input_audio",
+                        input_audio: { data: refVoice.dataUrl, format: "mp3" },
+                        ...(refVoice.text ? { text: refVoice.text } : {}),
+                      },
+                    ],
+                  }
+                : {}),
+            };
+
+        const res = await openrouterPost(apiKey, "/audio/speech", payload, 90_000);
+        if (res.status === 200 && !res.contentType.toLowerCase().includes("json") && res.body.length > 1000) {
+          const tmpPath = `${outMp3}.tmp.mp3`;
+          await fs.writeFile(tmpPath, res.body);
+          const f0 = await estimateMedianF0Hz(tmpPath);
+          await fs.unlink(tmpPath).catch(() => undefined);
+          gotAudio = true;
+
+          if (!bestBody || (f0 > 0 && Math.abs(f0 - 130) < Math.abs(bestF0 - 130))) {
+            bestBody = res.body;
+            bestF0 = f0;
           }
-        : {
-            model,
-            input: text,
-            response_format: "mp3",
-          };
 
-      const res = await openrouterPost(apiKey, "/audio/speech", payload, 90_000);
-      if (res.status === 200 && !res.contentType.toLowerCase().includes("json") && res.body.length > 1000) {
-        await fs.writeFile(outMp3, res.body);
-        return model;
-      }
+          if (!isFree || f0 === 0 || f0 <= maxF0Hz || voiceTry === maxVoiceTries - 1) {
+            await fs.writeFile(outMp3, bestBody);
+            return { model, f0Hz: bestF0 };
+          }
+          break;
+        }
 
-      const errSnippet = res.body.toString("utf8").slice(0, 240);
-      lastErr = `${model} HTTP ${res.status}: ${errSnippet}`;
+        const errSnippet = res.body.toString("utf8").slice(0, 240);
+        lastErr = `${model} HTTP ${res.status}: ${errSnippet}`;
 
-      if (res.status === 402 && model === primary) {
-        qwen402CooldownUntilMs = Date.now() + 15 * 60 * 1000;
-        logger.info(
-          { primary, fallback: fallbacks[0] ?? "none" },
-          "ai-dubbing: primary TTS returned HTTP 402 (wallet reserve too low) — cooling down 15m and falling back",
-        );
+        if (res.status === 402 && model === primary) {
+          qwen402CooldownUntilMs = Date.now() + 15 * 60 * 1000;
+          logger.info(
+            { primary, fallback: fallbacks[0] ?? "none", voiceLocked: Boolean(refVoice) },
+            "ai-dubbing: primary TTS returned HTTP 402 (wallet reserve too low) — cooling down 15m and falling back",
+          );
+          break;
+        }
+        if (res.status === 429) {
+          await sleep(5000 * (retry + 1));
+          continue;
+        }
+        if (res.status >= 500) {
+          await sleep(2000 * (retry + 1));
+          continue;
+        }
         break;
       }
-      if (res.status === 429) {
-        await sleep(5000 * (retry + 1));
-        continue;
-      }
-      if (res.status >= 500) {
-        await sleep(2000 * (retry + 1));
-        continue;
-      }
-      break;
+      if (!gotAudio) break;
+    }
+
+    if (bestBody) {
+      await fs.writeFile(outMp3, bestBody);
+      return { model, f0Hz: bestF0 };
     }
   }
 
@@ -811,16 +934,25 @@ export async function maybeAutoDubVideo(input: AutoDubInput): Promise<void> {
   const siVtt = buildVtt(tr.segments, "si");
   await saveSubtitleAssets(input.videoId, enVtt, siVtt, dubDir, input.storage);
 
-  // 5) Synthesize Sinhala narrator audio segments (Qwen 3.1 primary -> free Fish Audio fallback).
+  // 5) Synthesize Sinhala narrator audio segments (Qwen 3.1 primary -> locked-voice Fish S3 Pro fallback).
   const instructions =
     GENRE_VOICE_INSTRUCTIONS[tr.genre] ?? GENRE_VOICE_INSTRUCTIONS.history_documentary;
   const modelsUsed = new Set<string>();
-  for (const seg of tr.segments) {
+  const f0Values: number[] = [];
+  for (let i = 0; i < tr.segments.length; i += 1) {
+    const seg = tr.segments[i];
     const siText = seg.si.trim();
     if (!siText || !SINHALA_CHAR_RE.test(siText)) continue;
+    const slotS =
+      i + 1 < tr.segments.length
+        ? Math.max(0.8, tr.segments[i + 1].start - seg.start - 0.05)
+        : Math.max(0.8, actualDurSec - seg.start);
+    const wps = siText.split(/\s+/).filter(Boolean).length / slotS;
+    const speedHint = wps <= 2.3 ? env.aiDubbingFishSpeed : Math.min(1.26, env.aiDubbingFishSpeed + 0.08);
     const outMp3 = path.join(ttsDir, `seg_${String(seg.id).padStart(4, "0")}.mp3`);
-    const used = await synthesizeSegment(apiKey, siText, instructions, outMp3);
+    const { model: used, f0Hz } = await synthesizeSegment(apiKey, siText, instructions, outMp3, speedHint);
     modelsUsed.add(used);
+    if (f0Hz > 0) f0Values.push(f0Hz);
   }
 
   if (modelsUsed.size === 0) {
@@ -942,6 +1074,7 @@ export async function maybeAutoDubVideo(input: AutoDubInput): Promise<void> {
       placed: syncInfo.placed,
       tempoAdjusted: syncInfo.tempoAdjusted,
       ttsModels: Array.from(modelsUsed),
+      pitchHz: f0Values.length > 0 ? { min: Math.min(...f0Values), max: Math.max(...f0Values) } : null,
       uploadedFiles: uploadedKeys.length + 1,
       estCostUsd: Number((sttCost + tr.costUsd).toFixed(6)),
       elapsedMs: Date.now() - startedAt,
