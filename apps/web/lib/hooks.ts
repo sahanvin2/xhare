@@ -218,6 +218,8 @@ function mapApiPlaylist(pl: any): PlaylistView {
  * Live API + Seed Fallback Query Hooks
  * ------------------------------------------------------------------------- */
 
+type FeedPageParam = { cursor: string; requestId?: string | null } | null;
+
 export function useFeed(kind: FeedKind) {
   const accessToken = useAuth((s) => s.accessToken);
   const isLoggedIn = useAuth((s) => s.isLoggedIn);
@@ -225,20 +227,22 @@ export function useFeed(kind: FeedKind) {
   return useInfiniteQuery({
     queryKey: ['feed', kind, isLoggedIn, Boolean(accessToken)],
     queryFn: async ({ pageParam }) => {
+      const param = pageParam as FeedPageParam;
       if ((kind === 'following' || kind === 'friends') && !isLoggedIn && !accessToken) {
-        return { items: [], nextCursor: null, hasMore: false };
+        return { items: [], nextCursor: null as string | null, requestId: null as string | null, hasMore: false };
       }
       try {
         const token = accessToken ?? (isLoggedIn ? await useAuth.getState().ensureAccessToken() : null);
         if ((kind === 'following' || kind === 'friends') && !token) {
-          return { items: [], nextCursor: null, hasMore: false };
+          return { items: [], nextCursor: null as string | null, requestId: null as string | null, hasMore: false };
         }
 
         const headers = token ? { Authorization: `Bearer ${token}` } : undefined;
-        const cursorQs = pageParam ? `&cursor=${encodeURIComponent(pageParam)}` : '';
+        const cursorQs = param?.cursor ? `&cursor=${encodeURIComponent(param.cursor)}` : '';
+        const reqQs = param?.requestId ? `&requestId=${encodeURIComponent(param.requestId)}` : '';
 
         if (kind === 'for-you') {
-          const unifiedRes = await fetch(`${API_BASE}/feed/for-you?format=video&limit=24${cursorQs}`, {
+          const unifiedRes = await fetch(`${API_BASE}/feed/for-you?format=video&limit=24${cursorQs}${reqQs}`, {
             credentials: 'include',
             cache: 'no-store',
             headers,
@@ -250,10 +254,11 @@ export function useFeed(kind: FeedKind) {
               const apiItems = payload.items
                 .map((it: any) => (it?.video ? mapApiVideo(it.video) : it?.id && it?.hlsKey ? mapApiVideo(it) : null))
                 .filter((v: VideoView | null): v is VideoView => Boolean(v && v.videoUrl));
-              if (apiItems.length > 0 || pageParam) {
+              if (apiItems.length > 0 || param?.cursor) {
                 return {
                   items: apiItems,
                   nextCursor: typeof payload.nextCursor === 'string' ? payload.nextCursor : null,
+                  requestId: typeof payload.requestId === 'string' ? payload.requestId : (param?.requestId ?? null),
                   hasMore: Boolean(payload.hasMore && payload.nextCursor),
                 };
               }
@@ -275,6 +280,7 @@ export function useFeed(kind: FeedKind) {
               return {
                 items: apiItems,
                 nextCursor: typeof payload.nextCursor === 'string' ? payload.nextCursor : null,
+                requestId: null as string | null,
                 hasMore: Boolean(payload.hasMore && payload.nextCursor),
               };
             }
@@ -283,12 +289,14 @@ export function useFeed(kind: FeedKind) {
       } catch {}
 
       if (kind === 'following' || kind === 'friends') {
-        return { items: [], nextCursor: null, hasMore: false };
+        return { items: [], nextCursor: null as string | null, requestId: null as string | null, hasMore: false };
       }
-      return getFeed(kind, pageParam);
+      const fallback = await getFeed(kind, param?.cursor ?? null);
+      return { ...fallback, requestId: null as string | null };
     },
-    initialPageParam: null as string | null,
-    getNextPageParam: (lastPage) => lastPage.nextCursor,
+    initialPageParam: null as FeedPageParam,
+    getNextPageParam: (lastPage): FeedPageParam | undefined =>
+      lastPage.nextCursor ? { cursor: lastPage.nextCursor, requestId: lastPage.requestId } : undefined,
   });
 }
 
@@ -525,7 +533,7 @@ export function useUserVideos(userId: string) {
     queryFn: async (): Promise<VideoView[]> => {
       const localList = listVideosByUser(userId);
       try {
-        const res = await fetch(`${API_BASE}/videos/user/${encodeURIComponent(userId)}?limit=50`, {
+        const res = await fetch(`${API_BASE}/videos/user/${encodeURIComponent(userId)}?limit=100`, {
           credentials: 'include',
           headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
         });
@@ -542,6 +550,47 @@ export function useUserVideos(userId: string) {
       return localList;
     },
     enabled: Boolean(userId),
+  });
+}
+
+export function useInfiniteUserVideos(userId: string, opts?: { kind?: 'LONG' | 'SHORT'; pageSize?: number; enabled?: boolean }) {
+  const accessToken = useAuth((s) => s.accessToken);
+  const kind = opts?.kind;
+  const pageSize = opts?.pageSize ?? 40;
+  return useInfiniteQuery({
+    queryKey: ['videos', 'user', 'infinite', userId, kind ?? 'ALL', Boolean(accessToken)],
+    queryFn: async ({ pageParam }) => {
+      const qs = new URLSearchParams({ limit: String(pageSize) });
+      if (kind) qs.set('kind', kind);
+      if (pageParam) qs.set('cursor', pageParam);
+      try {
+        const res = await fetch(`${API_BASE}/videos/user/${encodeURIComponent(userId)}?${qs.toString()}`, {
+          credentials: 'include',
+          cache: 'no-store',
+          headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
+        });
+        if (res.ok) {
+          const raw = await res.json();
+          const payload = raw.data || raw;
+          const items = Array.isArray(payload?.items) ? payload.items.map(mapApiVideo) : [];
+          return {
+            items: items as VideoView[],
+            nextCursor: typeof payload?.nextCursor === 'string' ? payload.nextCursor : null,
+            hasMore: Boolean(payload?.hasMore && payload?.nextCursor),
+            total: typeof payload?.total === 'number' ? payload.total : undefined,
+            longCount: typeof payload?.longCount === 'number' ? payload.longCount : undefined,
+          };
+        }
+      } catch {}
+      if (!pageParam && !kind) {
+        const local = listVideosByUser(userId);
+        return { items: local, nextCursor: null, hasMore: false, total: local.length, longCount: undefined };
+      }
+      return { items: [] as VideoView[], nextCursor: null, hasMore: false, total: undefined, longCount: undefined };
+    },
+    initialPageParam: null as string | null,
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+    enabled: Boolean(userId) && (opts?.enabled ?? true),
   });
 }
 

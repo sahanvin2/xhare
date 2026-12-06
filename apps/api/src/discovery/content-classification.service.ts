@@ -443,7 +443,8 @@ export class ContentClassificationService implements OnModuleInit {
   }
 
   /**
-   * Syncs all current published videos & posts into the unified discovery index.
+   * Syncs all current published videos & posts into the unified discovery index
+   * using bounded concurrency so large libraries (thousands of videos) index in seconds.
    */
   async syncAllContent() {
     await this.schema.ensureSchema();
@@ -451,19 +452,26 @@ export class ContentClassificationService implements OnModuleInit {
       this.prisma.client.video.findMany({
         where: { deletedAt: null },
         select: { id: true },
-        take: 5000,
+        orderBy: { createdAt: "desc" },
+        take: 25000,
       }),
       this.prisma.client
-        .$queryRawUnsafe<Array<{ id: string }>>(`SELECT id FROM xhare_posts WHERE deleted_at IS NULL LIMIT 5000`)
+        .$queryRawUnsafe<Array<{ id: string }>>(`SELECT id FROM xhare_posts WHERE deleted_at IS NULL LIMIT 10000`)
         .catch(() => [] as Array<{ id: string }>),
     ]);
 
-    for (const v of videos) {
-      await this.indexVideo(v.id).catch(() => {});
-    }
-    for (const p of posts) {
-      await this.indexPost(p.id).catch(() => {});
-    }
+    const runBatched = async <T>(list: T[], batchSize: number, fn: (item: T) => Promise<void>) => {
+      for (let i = 0; i < list.length; i += batchSize) {
+        await Promise.allSettled(list.slice(i, i + batchSize).map((item) => fn(item)));
+      }
+    };
+
+    await runBatched(videos, 12, async (v) => {
+      await this.indexVideo(v.id);
+    });
+    await runBatched(posts, 12, async (p) => {
+      await this.indexPost(p.id);
+    });
     this.logger.log(`XHARE Discovery Index synced ${videos.length} videos & ${posts.length} posts.`);
   }
 

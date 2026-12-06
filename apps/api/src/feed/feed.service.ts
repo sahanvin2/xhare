@@ -12,13 +12,14 @@ const WEIGHTS = {
   negative: 5.0,
 } as const;
 
-/** Diversity cap: at most this many videos from a single creator per page. */
-const CREATOR_DIVERSITY_CAP = 3;
+/** Soft creator tier size: every creator gets up to this many slots per tier before wrapping. */
+const CREATOR_TIER_SIZE = 3;
 
 interface ScoredRow {
   id: string;
   author_id: string;
   score: number;
+  tier: number;
 }
 
 @Injectable()
@@ -26,20 +27,17 @@ export class FeedService {
   constructor(private readonly prisma: PrismaService) {}
 
   /**
-   * "For You" feed. The v1 recommendation is a weighted score computed in SQL:
-   *
-   *   log(views + 1)*a + likes*b + comments*c + shares*d + follows*e
-   *   - (report count)*f
-   *
-   * Filtered to PUBLISHED/PUBLIC videos, excluding creators the viewer has
-   * blocked or muted, with a per-creator diversity cap via a window function.
+   * "For You" feed across ALL published public videos.
+   * Uses soft creator-tier interleaving (`FLOOR((rn - 1) / CREATOR_TIER_SIZE)`)
+   * so smaller creators appear alongside large channels near the top WITHOUT
+   * ever hiding or truncating the rest of any creator's catalog.
    */
   async forYou(viewerId: string | undefined, cursor?: string, limit = 20) {
-    const take = Math.min(limit, 50);
+    const take = Math.min(Math.max(Number(limit) || 20, 1), 60);
     const decoded = decodeCursor(cursor);
 
     const cursorClause = decoded
-      ? Prisma.sql`AND (score < ${decoded.score} OR (score = ${decoded.score} AND v.id < ${decoded.id}))`
+      ? Prisma.sql`WHERE (tier > ${decoded.tier} OR (tier = ${decoded.tier} AND (score < ${decoded.score} OR (score = ${decoded.score} AND id < ${decoded.id}))))`
       : Prisma.empty;
     const blockMute = viewerId
       ? Prisma.sql`
@@ -52,15 +50,16 @@ export class FeedService {
         SELECT
           v.id,
           v.author_id,
+          v.published_at,
           v.created_at,
-          (log(s.view_count + 1.0) * ${WEIGHTS.views}
-            + s.like_count * ${WEIGHTS.likes}
-            + s.comment_count * ${WEIGHTS.comments}
-            + s.share_count * ${WEIGHTS.shares}
+          ROUND((log(COALESCE(s.view_count, 0) + 1.0) * ${WEIGHTS.views}
+            + COALESCE(s.like_count, 0) * ${WEIGHTS.likes}
+            + COALESCE(s.comment_count, 0) * ${WEIGHTS.comments}
+            + COALESCE(s.share_count, 0) * ${WEIGHTS.shares}
             + COALESCE(f.follow_count, 0) * ${WEIGHTS.follows}
-            - COALESCE(r.report_count, 0) * ${WEIGHTS.negative}) AS score
+            - COALESCE(r.report_count, 0) * ${WEIGHTS.negative})::numeric, 6)::float8 AS score
         FROM videos v
-        JOIN video_stats s ON s.video_id = v.id
+        LEFT JOIN video_stats s ON s.video_id = v.id
         LEFT JOIN (
           SELECT target_user_id, COUNT(*) AS follow_count FROM follows GROUP BY target_user_id
         ) f ON f.target_user_id = v.author_id
@@ -78,22 +77,25 @@ export class FeedService {
           ${blockMute}
       ),
       ranked AS (
-        SELECT *,
-          ROW_NUMBER() OVER (PARTITION BY author_id ORDER BY score DESC, created_at DESC) AS rn
+        SELECT
+          id,
+          author_id,
+          score,
+          FLOOR((ROW_NUMBER() OVER (PARTITION BY author_id ORDER BY score DESC, published_at DESC NULLS LAST, id DESC) - 1) / ${CREATOR_TIER_SIZE})::int AS tier
         FROM scored
       )
-      SELECT id, author_id, score
+      SELECT id, author_id, score, tier
       FROM ranked
-      WHERE rn <= ${CREATOR_DIVERSITY_CAP} ${cursorClause}
-      ORDER BY score DESC, created_at DESC
+      ${cursorClause}
+      ORDER BY tier ASC, score DESC, id DESC
       LIMIT ${take + 1}
     `);
 
     const { items, hasMore } = await this.hydrate(rows, take);
-    const last = items[items.length - 1];
+    const lastRow = hasMore ? rows[take - 1] : rows[rows.length - 1];
     return {
       items,
-      nextCursor: hasMore && last ? `${last.score.toFixed(6)}:${last.id}` : null,
+      nextCursor: hasMore && lastRow ? encodeCursor(lastRow.tier, lastRow.score, lastRow.id) : null,
       hasMore,
     };
   }
@@ -118,7 +120,7 @@ export class FeedService {
           { assets: { some: { type: { startsWith: "hls_" } } } },
         ],
       },
-      orderBy: { publishedAt: "desc" },
+      orderBy: [{ publishedAt: "desc" }, { id: "desc" }],
       take: take + 1,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       include: {
@@ -158,7 +160,7 @@ export class FeedService {
           { assets: { some: { type: { startsWith: "hls_" } } } },
         ],
       },
-      orderBy: { publishedAt: "desc" },
+      orderBy: [{ publishedAt: "desc" }, { id: "desc" }],
       take: take + 1,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       include: {
@@ -173,175 +175,184 @@ export class FeedService {
     return cursorPage(items, take, (v) => v.id);
   }
 
-  /** Rich real Explore hub: category-wise video shelves, trending topics, rising creators, sounds, & paginated discovery grid. */
+  /** Rich real Explore hub backed by full SQL pagination across ALL published public videos. */
   async explore(opts?: { category?: string; sort?: string; limit?: number; offset?: number }) {
     const limit = Math.min(Math.max(Number(opts?.limit) || 24, 6), 60);
     const offset = Math.max(Number(opts?.offset) || 0, 0);
     const selectedCategory = opts?.category?.trim().toLowerCase() || "";
+    const sort = opts?.sort || "trending";
 
-    const [readyVideos, dbCategories, trendingHashtags, trendingSounds, creatorsRaw] = await Promise.all([
-      this.prisma.client.video.findMany({
-        where: {
-          status: "PUBLISHED",
-          visibility: "PUBLIC",
-          deletedAt: null,
-          OR: [
-            { assets: { none: { type: "hls" } } },
-            { assets: { some: { type: { startsWith: "hls_" } } } },
-          ],
-        },
-        orderBy: [{ stats: { viewCount: "desc" } }, { publishedAt: "desc" }],
-        take: 120,
-        include: {
-          author: publicAuthor(),
-          category: { select: { id: true, name: true, slug: true, iconKey: true } },
-          stats: true,
-          sound: true,
-          assets: { select: { type: true, key: true, url: true } },
-          hashtags: { include: { hashtag: true } },
-        },
-      }),
-      this.prisma.client.category.findMany({
-        orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
-        select: { id: true, name: true, slug: true, iconKey: true },
-      }),
-      this.prisma.client.hashtag.findMany({
-        where: { deletedAt: null },
-        orderBy: [{ postCount: "desc" }, { viewCount: "desc" }],
-        take: 18,
-        select: { id: true, name: true, slug: true, postCount: true, viewCount: true, isTrending: true },
-      }),
-      this.prisma.client.sound.findMany({
-        where: { deletedAt: null },
-        orderBy: { createdAt: "desc" },
-        take: 8,
-        include: {
-          creator: { select: { id: true, username: true, displayName: true, avatarKey: true, isVerified: true } },
-          _count: { select: { videos: true } },
-        },
-      }),
-      this.prisma.client.user.findMany({
-        where: {
-          deletedAt: null,
-          videos: { some: { status: "PUBLISHED", visibility: "PUBLIC", deletedAt: null } },
-        },
-        take: 12,
-        select: {
-          id: true,
-          username: true,
-          displayName: true,
-          avatarKey: true,
-          isVerified: true,
-          _count: { select: { followers: true, videos: true } },
-        },
-        orderBy: { videos: { _count: "desc" } },
-      }),
-    ]);
-
-    // Infer clean semantic category when an older video predates categoryId persistence
-    const inferCategory = (v: (typeof readyVideos)[number]): { slug: string; name: string } => {
-      if (v.category?.name) return { slug: v.category.slug, name: v.category.name };
-      const text = `${v.title || ""} ${v.caption || ""} ${(v.hashtags || []).map((h) => h.hashtag?.name || "").join(" ")}`.toLowerCase();
-      if (/\b(movie|film|dubbed|cinema|1080p|titanic|ratatouille|trailer|episode)\b/.test(text) || (v.durationMs ?? 0) >= 600_000) {
-        return { slug: "movies-cinema", name: "Movies & Cinema" };
-      }
-      if (/\b(crochet|craft|art|design|creative|handbag|diy|wood|carving|paint)\b/.test(text)) {
-        return { slug: "creative-design", name: "Creative & Design" };
-      }
-      if (/\b(tech|code|ai|app|software|gadget|review|dev)\b/.test(text)) {
-        return { slug: "tech", name: "Tech & Innovation" };
-      }
-      if (/\b(music|song|beat|cover|concert|remix|audio)\b/.test(text)) {
-        return { slug: "music", name: "Music" };
-      }
-      if (/\b(travel|vlog|trip|beach|city|tour|explore)\b/.test(text)) {
-        return { slug: "travel-vlogs", name: "Travel & Vlogs" };
-      }
-      if (/\b(game|gaming|esports|playthrough)\b/.test(text)) {
-        return { slug: "gaming", name: "Gaming" };
-      }
-      return { slug: "entertainment-comedy", name: "Entertainment & Comedy" };
+    const baseWhere: Prisma.VideoWhereInput = {
+      status: "PUBLISHED",
+      visibility: "PUBLIC",
+      deletedAt: null,
+      OR: [
+        { assets: { none: { type: "hls" } } },
+        { assets: { some: { type: { startsWith: "hls_" } } } },
+      ],
     };
 
-    const enriched = readyVideos.map((v) => {
-      const cat = inferCategory(v);
-      return {
-        ...v,
-        resolvedCategorySlug: cat.slug,
-        resolvedCategoryName: cat.name,
-      };
-    });
+    const videoInclude = {
+      author: publicAuthor(),
+      category: { select: { id: true, name: true, slug: true, iconKey: true } },
+      stats: true,
+      sound: true,
+      assets: { select: { type: true, key: true, url: true } },
+      hashtags: { include: { hashtag: true } },
+    } as const;
 
-    // Build category catalog combining DB categories + active inferred categories
-    const catMap = new Map<string, { slug: string; name: string; count: number; videos: typeof enriched }>();
-    const defaultSeeds = [
-      { slug: "movies-cinema", name: "Movies & Cinema" },
-      { slug: "entertainment-comedy", name: "Entertainment & Comedy" },
-      { slug: "creative-design", name: "Creative & Design" },
-      { slug: "tech", name: "Tech & Innovation" },
-      { slug: "music", name: "Music" },
-      { slug: "travel-vlogs", name: "Travel & Vlogs" },
-      { slug: "gaming", name: "Gaming" },
-    ];
-    for (const c of [...dbCategories, ...defaultSeeds]) {
-      if (!catMap.has(c.slug)) {
-        catMap.set(c.slug, { slug: c.slug, name: c.name, count: 0, videos: [] });
-      }
+    const filterConditions: Prisma.VideoWhereInput[] = [baseWhere];
+    if (selectedCategory && selectedCategory !== "all") {
+      filterConditions.push({
+        OR: [
+          { category: { slug: { equals: selectedCategory, mode: "insensitive" } } },
+          { category: { name: { equals: selectedCategory, mode: "insensitive" } } },
+          {
+            hashtags: {
+              some: {
+                hashtag: {
+                  OR: [
+                    { slug: { equals: selectedCategory, mode: "insensitive" } },
+                    { name: { equals: selectedCategory, mode: "insensitive" } },
+                  ],
+                },
+              },
+            },
+          },
+        ],
+      });
     }
-    for (const v of enriched) {
-      const entry = catMap.get(v.resolvedCategorySlug) ?? {
-        slug: v.resolvedCategorySlug,
-        name: v.resolvedCategoryName,
-        count: 0,
-        videos: [],
-      };
-      entry.count += 1;
-      entry.videos.push(v);
-      catMap.set(entry.slug, entry);
+    if (sort === "long") {
+      filterConditions.push({ OR: [{ kind: "LONG" }, { durationMs: { gte: 60_000 } }] });
+    } else if (sort === "short") {
+      filterConditions.push({ kind: "SHORT", durationMs: { lt: 60_000 } });
+    }
+    const itemsWhere: Prisma.VideoWhereInput =
+      filterConditions.length === 1 ? baseWhere : { AND: filterConditions };
+
+    const orderBy: Prisma.VideoOrderByWithRelationInput[] =
+      sort === "newest"
+        ? [{ publishedAt: "desc" }, { createdAt: "desc" }, { id: "desc" }]
+        : [{ stats: { viewCount: "desc" } }, { publishedAt: "desc" }, { id: "desc" }];
+
+    // On pagination pages (offset > 0), skip rebuilding heavy static shelves for ultra-fast infinite scroll
+    const [pageSlice, totalCount, dbCategories, catCountsRaw, trendingHashtags, trendingSounds, creatorsRaw, trendingVideos] =
+      await Promise.all([
+        this.prisma.client.video.findMany({
+          where: itemsWhere,
+          orderBy,
+          skip: offset,
+          take: limit,
+          include: videoInclude,
+        }),
+        this.prisma.client.video.count({ where: itemsWhere }),
+        offset === 0
+          ? this.prisma.client.category.findMany({
+              orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+              select: { id: true, name: true, slug: true, iconKey: true },
+            })
+          : Promise.resolve([]),
+        offset === 0
+          ? this.prisma.client.video.groupBy({
+              by: ["categoryId"],
+              where: baseWhere,
+              _count: { _all: true },
+            })
+          : Promise.resolve([]),
+        offset === 0
+          ? this.prisma.client.hashtag.findMany({
+              where: { deletedAt: null },
+              orderBy: [{ postCount: "desc" }, { viewCount: "desc" }],
+              take: 18,
+              select: { id: true, name: true, slug: true, postCount: true, viewCount: true, isTrending: true },
+            })
+          : Promise.resolve([]),
+        offset === 0
+          ? this.prisma.client.sound.findMany({
+              where: { deletedAt: null },
+              orderBy: { createdAt: "desc" },
+              take: 8,
+              include: {
+                creator: { select: { id: true, username: true, displayName: true, avatarKey: true, isVerified: true } },
+                _count: { select: { videos: true } },
+              },
+            })
+          : Promise.resolve([]),
+        offset === 0
+          ? this.prisma.client.user.findMany({
+              where: {
+                deletedAt: null,
+                videos: { some: { status: "PUBLISHED", visibility: "PUBLIC", deletedAt: null } },
+              },
+              take: 12,
+              select: {
+                id: true,
+                username: true,
+                displayName: true,
+                avatarKey: true,
+                isVerified: true,
+                _count: { select: { followers: true, videos: true } },
+              },
+              orderBy: { videos: { _count: "desc" } },
+            })
+          : Promise.resolve([]),
+        offset === 0
+          ? this.prisma.client.video.findMany({
+              where: baseWhere,
+              orderBy: [{ stats: { viewCount: "desc" } }, { publishedAt: "desc" }, { id: "desc" }],
+              take: 12,
+              include: videoInclude,
+            })
+          : Promise.resolve([]),
+      ]);
+
+    const countByCatId = new Map<string, number>();
+    for (const row of catCountsRaw) {
+      if (row.categoryId) countByCatId.set(row.categoryId, row._count._all);
     }
 
-    const categories = Array.from(catMap.values())
-      .map(({ slug, name, count }) => ({ slug, name, count }))
+    const categories = dbCategories
+      .map((c) => ({
+        id: c.id,
+        slug: c.slug,
+        name: c.name,
+        count: countByCatId.get(c.id) ?? 0,
+      }))
       .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
 
-    const categoryShelves = Array.from(catMap.values())
-      .filter((s) => s.videos.length > 0)
-      .sort((a, b) => b.count - a.count)
-      .map((s) => ({
-        slug: s.slug,
-        name: s.name,
-        count: s.count,
-        videos: s.videos.slice(0, 8),
-      }));
+    const activeShelfCats = offset === 0 ? categories.filter((c) => c.count > 0).slice(0, 8) : [];
+    const shelfVideosList = await Promise.all(
+      activeShelfCats.map((c) =>
+        this.prisma.client.video.findMany({
+          where: { ...baseWhere, categoryId: c.id },
+          orderBy: [{ publishedAt: "desc" }, { id: "desc" }],
+          take: 8,
+          include: videoInclude,
+        }),
+      ),
+    );
 
-    let filtered = selectedCategory && selectedCategory !== "all"
-      ? enriched.filter(
-          (v) =>
-            v.resolvedCategorySlug === selectedCategory ||
-            v.resolvedCategoryName.toLowerCase() === selectedCategory ||
-            (v.hashtags || []).some((h) => h.hashtag?.slug?.toLowerCase() === selectedCategory || h.hashtag?.name?.toLowerCase() === selectedCategory),
-        )
-      : enriched;
+    const categoryShelves = activeShelfCats.map((c, idx) => ({
+      slug: c.slug,
+      name: c.name,
+      count: c.count,
+      videos: (shelfVideosList[idx] ?? []).map((v) => ({
+        ...v,
+        resolvedCategorySlug: c.slug,
+        resolvedCategoryName: c.name,
+      })),
+    }));
 
-    if (opts?.sort === "newest") {
-      filtered = [...filtered].sort(
-        (a, b) =>
-          new Date(b.publishedAt || b.createdAt).getTime() -
-          new Date(a.publishedAt || a.createdAt).getTime(),
-      );
-    } else if (opts?.sort === "long") {
-      filtered = filtered.filter((v) => v.kind === "LONG" || (v.durationMs ?? 0) >= 60_000);
-    } else if (opts?.sort === "short") {
-      filtered = filtered.filter((v) => v.kind === "SHORT" && (v.durationMs ?? 0) < 60_000);
-    }
-
-    const pageSlice = filtered.slice(offset, offset + limit);
-    const hasMore = offset + limit < filtered.length;
+    const hasMore = offset + pageSlice.length < totalCount;
 
     return {
-      categories,
+      categories: categories.map(({ slug, name, count }) => ({ slug, name, count })),
       categoryShelves,
-      trendingVideos: enriched.slice(0, 12),
+      trendingVideos: trendingVideos.map((v) => ({
+        ...v,
+        resolvedCategorySlug: v.category?.slug || "general",
+        resolvedCategoryName: v.category?.name || "General",
+      })),
       trendingHashtags,
       trendingSounds: trendingSounds.map((s) => ({
         id: s.id,
@@ -358,10 +369,14 @@ export class FeedService {
         followerCount: c._count.followers,
         videoCount: c._count.videos,
       })),
-      items: pageSlice,
-      total: filtered.length,
+      items: pageSlice.map((v) => ({
+        ...v,
+        resolvedCategorySlug: v.category?.slug || "general",
+        resolvedCategoryName: v.category?.name || "General",
+      })),
+      total: totalCount,
       hasMore,
-      nextOffset: hasMore ? offset + limit : null,
+      nextOffset: hasMore ? offset + pageSlice.length : null,
     };
   }
 
@@ -416,15 +431,37 @@ function cursorPage<T extends { id: string }>(
 }
 
 interface DecodedCursor {
+  tier: number;
   score: number;
   id: string;
+}
+
+function encodeCursor(tier: number, score: number, id: string): string {
+  return Buffer.from(`${tier}:${score.toFixed(6)}:${id}`, "utf8").toString("base64url");
 }
 
 function decodeCursor(cursor?: string): DecodedCursor | null {
   if (!cursor) return null;
   try {
-    const [score, id] = Buffer.from(cursor, "base64url").toString("utf8").split(":");
-    return { score: Number(score), id: id ?? "" };
+    const raw = cursor.includes(":")
+      ? cursor
+      : Buffer.from(cursor, "base64url").toString("utf8");
+    const parts = raw.split(":");
+    if (parts.length === 3) {
+      const tier = Number(parts[0]);
+      const score = Number(parts[1]);
+      const id = parts[2] ?? "";
+      if (Number.isFinite(tier) && Number.isFinite(score) && id) {
+        return { tier, score, id };
+      }
+    } else if (parts.length === 2) {
+      const score = Number(parts[0]);
+      const id = parts[1] ?? "";
+      if (Number.isFinite(score) && id) {
+        return { tier: 0, score, id };
+      }
+    }
+    return null;
   } catch {
     return null;
   }

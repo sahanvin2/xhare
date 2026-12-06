@@ -15,7 +15,7 @@ import { PostCommentsDrawer } from '@/components/discovery/PostCommentsDrawer';
 import { stripFormattingForExcerpt } from '@/components/discovery/RichArticleContent';
 import { VideoGridCard } from '@/components/VideoGridCard';
 import { getApiBase } from '@/lib/api-base';
-import { useFollow, useUser, useUserPlaylists, useUserVideos } from '@/lib/hooks';
+import { useFollow, useInfiniteUserVideos, useUser, useUserPlaylists } from '@/lib/hooks';
 import { removePlaylistLocal } from '@/lib/mock/db';
 import type { VideoView } from '@/lib/mock/types';
 import type { XharePostItem } from '@/lib/post-types';
@@ -182,12 +182,29 @@ export function ProfileView({ username }: ProfileViewProps) {
   const activeUser = isMe && me ? me : user;
   const pinnedMap = mounted ? rawPinnedMap : undefined;
 
-  const { data: videos } = useUserVideos(activeUser?.id ?? '');
+  const [tab, setTab] = useState('videos');
+  const {
+    data: videosPages,
+    hasNextPage: hasMoreVideos,
+    isFetchingNextPage: fetchingMoreVideos,
+    fetchNextPage: fetchMoreVideos,
+  } = useInfiniteUserVideos(activeUser?.id ?? '', { pageSize: 40 });
+  const {
+    data: longVideosPages,
+    hasNextPage: hasMoreLongVideos,
+    isFetchingNextPage: fetchingMoreLongVideos,
+    fetchNextPage: fetchMoreLongVideos,
+  } = useInfiniteUserVideos(activeUser?.id ?? '', {
+    kind: 'LONG',
+    pageSize: 40,
+    enabled: Boolean(activeUser?.id) && tab === 'long',
+  });
+  const videosLoadMoreRef = useRef<HTMLDivElement>(null);
+  const longLoadMoreRef = useRef<HTMLDivElement>(null);
   const { data: playlists = [], refetch: refetchPlaylists } = useUserPlaylists(activeUser?.id ?? '');
   const { following, toggle: toggleFollow } = useFollow(activeUser?.id ?? null);
   const openShareSheet = useUI((s) => s.openShareSheet);
   const hasUnreadNotifications = useUI((s) => s.hasUnreadNotifications);
-  const [tab, setTab] = useState('videos');
   const [userPosts, setUserPosts] = useState<XharePostItem[]>([]);
   const [readingPostId, setReadingPostId] = useState<string | null>(null);
   const [readerCommentsInitial, setReaderCommentsInitial] = useState(false);
@@ -305,9 +322,69 @@ export function ProfileView({ username }: ProfileViewProps) {
     }).catch(() => {});
   };
 
+  useEffect(() => {
+    if (tab !== 'videos') return;
+    const el = videosLoadMoreRef.current;
+    if (!el || !hasMoreVideos || fetchingMoreVideos) return;
+    const obs = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting && hasMoreVideos && !fetchingMoreVideos) {
+          void fetchMoreVideos();
+        }
+      },
+      { rootMargin: '420px' },
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [tab, hasMoreVideos, fetchingMoreVideos, fetchMoreVideos]);
+
+  useEffect(() => {
+    if (tab !== 'long') return;
+    const el = longLoadMoreRef.current;
+    if (!el || !hasMoreLongVideos || fetchingMoreLongVideos) return;
+    const obs = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting && hasMoreLongVideos && !fetchingMoreLongVideos) {
+          void fetchMoreLongVideos();
+        }
+      },
+      { rootMargin: '420px' },
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [tab, hasMoreLongVideos, fetchingMoreLongVideos, fetchMoreLongVideos]);
+
   if (!activeUser) return null;
 
-  const allUserVideos = videos ?? [];
+  const allUserVideos: VideoView[] = (() => {
+    const seen = new Set<string>();
+    const out: VideoView[] = [];
+    for (const pg of videosPages?.pages ?? []) {
+      for (const v of pg.items) {
+        if (seen.has(v.id)) continue;
+        seen.add(v.id);
+        out.push(v);
+      }
+    }
+    return out;
+  })();
+  const totalUserVideosCount = Math.max(
+    videosPages?.pages?.[0]?.total ?? 0,
+    Number(activeUser.videoCount) || 0,
+    allUserVideos.length,
+  );
+  const fetchedLongVideos: VideoView[] = (() => {
+    const seen = new Set<string>();
+    const out: VideoView[] = [];
+    for (const pg of longVideosPages?.pages ?? []) {
+      for (const v of pg.items) {
+        if (seen.has(v.id)) continue;
+        seen.add(v.id);
+        out.push(v);
+      }
+    }
+    return out;
+  })();
   const totalChannelViews = allUserVideos.reduce((sum, v) => sum + (Number(v.viewCount) || 0), 0);
   const totalVideoLikes = Math.max(
     Number(activeUser.likeCount) || 0,
@@ -319,7 +396,14 @@ export function ProfileView({ username }: ProfileViewProps) {
     0,
   );
   const totalRuntimeMs = allUserVideos.reduce((sum, v) => sum + (Number(v.durationMs) || 0), 0);
-  const longVideos = allUserVideos.filter((video) => video.kind === 'LONG' || (video.durationMs || 0) >= 60_000);
+  const longVideos =
+    fetchedLongVideos.length > 0 || (longVideosPages?.pages?.length ?? 0) > 0
+      ? fetchedLongVideos
+      : allUserVideos.filter((video) => video.kind === 'LONG' || (video.durationMs || 0) >= 60_000);
+  const totalLongVideosCount = Math.max(
+    videosPages?.pages?.[0]?.longCount ?? 0,
+    longVideos.length,
+  );
   const shortVideos = allUserVideos.filter((video) => !longVideos.some((lv) => lv.id === video.id));
   const pinned = allUserVideos.filter((video) => pinnedMap?.[video.id] ?? video.isPinned);
 
@@ -646,7 +730,7 @@ export function ProfileView({ username }: ProfileViewProps) {
                 <span className="text-muted">Likes</span>
               </div>
               <div className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-line bg-surface-2/80 px-3 py-1">
-                <strong className="font-bold text-fg">{allUserVideos.length}</strong>
+                <strong className="font-bold text-fg">{totalUserVideosCount.toLocaleString()}</strong>
                 <span className="text-muted">Videos</span>
               </div>
             </div>
@@ -658,8 +742,8 @@ export function ProfileView({ username }: ProfileViewProps) {
       <div className="mt-8 border-b border-line/60">
         <Tabs
           tabs={[
-            { id: 'videos', label: `Videos (${allUserVideos.length})` },
-            { id: 'long', label: `Long videos (${longVideos.length})` },
+            { id: 'videos', label: `Videos (${totalUserVideosCount.toLocaleString()})` },
+            { id: 'long', label: `Long videos (${totalLongVideosCount.toLocaleString()})` },
             { id: 'posts', label: `Posts (${userPosts.length})` },
             { id: 'pinned', label: `Pinned (${pinned.length})` },
             { id: 'playlists', label: `Playlists (${playlists.length})` },
@@ -673,26 +757,58 @@ export function ProfileView({ username }: ProfileViewProps) {
       {/* Tab Panels inside cohesive subtle gradient card */}
       <div className="mt-6 rounded-2xl border border-line bg-gradient-to-br from-surface-1 via-surface-1 to-primary/[0.04] p-4 sm:p-5">
         {tab === 'videos' && (
-          <VideoGrid
-            videos={allUserVideos}
-            authorName={activeUser.username}
-            isSelf={isMe}
-            pinnedMap={pinnedMap}
-            onTogglePin={handleTogglePin}
-            onAddToPlaylist={(v) => setPlaylistTargetVideo(v)}
-            onEditVideo={(v) => setEditingVideo(v)}
-          />
+          <>
+            <VideoGrid
+              videos={allUserVideos}
+              authorName={activeUser.username}
+              isSelf={isMe}
+              pinnedMap={pinnedMap}
+              onTogglePin={handleTogglePin}
+              onAddToPlaylist={(v) => setPlaylistTargetVideo(v)}
+              onEditVideo={(v) => setEditingVideo(v)}
+            />
+            {hasMoreVideos && (
+              <div ref={videosLoadMoreRef} className="mt-6 flex flex-col items-center gap-2">
+                <Button
+                  variant="secondary"
+                  loading={fetchingMoreVideos}
+                  onClick={() => void fetchMoreVideos()}
+                  className="rounded-full px-6"
+                >
+                  {fetchingMoreVideos
+                    ? 'Loading more videos...'
+                    : `Load more videos (${allUserVideos.length.toLocaleString()} / ${totalUserVideosCount.toLocaleString()})`}
+                </Button>
+              </div>
+            )}
+          </>
         )}
         {tab === 'long' && (
-          <VideoGrid
-            videos={longVideos}
-            authorName={activeUser.username}
-            isSelf={isMe}
-            pinnedMap={pinnedMap}
-            onTogglePin={handleTogglePin}
-            onAddToPlaylist={(v) => setPlaylistTargetVideo(v)}
-            onEditVideo={(v) => setEditingVideo(v)}
-          />
+          <>
+            <VideoGrid
+              videos={longVideos}
+              authorName={activeUser.username}
+              isSelf={isMe}
+              pinnedMap={pinnedMap}
+              onTogglePin={handleTogglePin}
+              onAddToPlaylist={(v) => setPlaylistTargetVideo(v)}
+              onEditVideo={(v) => setEditingVideo(v)}
+            />
+            {hasMoreLongVideos && (
+              <div ref={longLoadMoreRef} className="mt-6 flex flex-col items-center gap-2">
+                <Button
+                  variant="secondary"
+                  loading={fetchingMoreLongVideos}
+                  onClick={() => void fetchMoreLongVideos()}
+                  className="rounded-full px-6"
+                >
+                  {fetchingMoreLongVideos
+                    ? 'Loading more videos...'
+                    : `Load more (${longVideos.length.toLocaleString()} / ${totalLongVideosCount.toLocaleString()})`}
+                </Button>
+              </div>
+            )}
+          </>
         )}
         {tab === 'pinned' && (
           <VideoGrid
@@ -1023,7 +1139,7 @@ export function ProfileView({ username }: ProfileViewProps) {
                   {formatCount(totalChannelViews)}
                 </p>
                 <p className="mt-0.5 text-[11px] text-muted">
-                  Across {allUserVideos.length} published {allUserVideos.length === 1 ? 'video' : 'videos'}
+                  Across {totalUserVideosCount.toLocaleString()} published {totalUserVideosCount === 1 ? 'video' : 'videos'}
                 </p>
               </div>
 
@@ -1033,7 +1149,7 @@ export function ProfileView({ username }: ProfileViewProps) {
                   <span>Content Created</span>
                 </div>
                 <p className="mt-1.5 text-xl font-extrabold tabular-nums text-fg">
-                  {allUserVideos.length + userPosts.length} items
+                  {(totalUserVideosCount + userPosts.length).toLocaleString()} items
                 </p>
                 <p className="mt-0.5 text-[11px] text-muted">
                   {formattedTotalRuntime} total video runtime
@@ -1144,7 +1260,7 @@ export function ProfileView({ username }: ProfileViewProps) {
                       <Icon name="play" size="sm" />
                     </span>
                     <div>
-                      <p className="text-base font-extrabold tabular-nums text-fg">{longVideos.length}</p>
+                      <p className="text-base font-extrabold tabular-nums text-fg">{totalLongVideosCount.toLocaleString()}</p>
                       <p className="text-[11px] text-muted">Long Videos &amp; Movies</p>
                     </div>
                   </div>
@@ -1154,7 +1270,7 @@ export function ProfileView({ username }: ProfileViewProps) {
                       <Icon name="videoFile" size="sm" />
                     </span>
                     <div>
-                      <p className="text-base font-extrabold tabular-nums text-fg">{shortVideos.length}</p>
+                      <p className="text-base font-extrabold tabular-nums text-fg">{Math.max(0, totalUserVideosCount - totalLongVideosCount).toLocaleString()}</p>
                       <p className="text-[11px] text-muted">Short Clips</p>
                     </div>
                   </div>

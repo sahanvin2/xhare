@@ -293,7 +293,17 @@ export function assembleDiverseFeed(
     });
 
     if (chosenIdx < 0) {
-      // Pool is small: relax constraints so we never return an artificially empty feed
+      // First relax creator page cap while STILL avoiding back-to-back identical topics
+      // so large single-channel vaults still feel diverse across anime/cinema/science/etc.
+      chosenIdx = remaining.findIndex((cand) => {
+        if (cand.row.primary_topic_slug && cand.row.primary_topic_slug === lastTopic && consecutiveTopic >= diversity.maxConsecutiveSameTopic) {
+          return false;
+        }
+        return true;
+      });
+    }
+    if (chosenIdx < 0) {
+      // Pool is completely homogeneous: relax all constraints so we never return an empty feed
       chosenIdx = 0;
     }
 
@@ -578,7 +588,8 @@ export class DiscoveryEngineService {
         });
 
         ranked.sort((a, b) => b.finalScore - a.finalScore);
-        const diverse = assembleDiverseFeed(ranked, config.diversity, Math.min(120, config.candidateLimit));
+        const targetRankedCount = Math.min(300, Math.max(config.candidateLimit, 240));
+        const diverse = assembleDiverseFeed(ranked, config.diversity, targetRankedCount);
 
         orderedKeys = diverse.map((d) => d.row.content_key);
         for (const d of diverse) {
@@ -591,7 +602,7 @@ export class DiscoveryEngineService {
         const fallbackRows = await this.prisma.client.$queryRawUnsafe<any[]>(
           `SELECT content_key FROM xhare_content_discovery
            WHERE eligible = TRUE AND is_private_community = FALSE AND is_archived = FALSE AND is_deleted = FALSE
-           ORDER BY trend_score DESC, published_at DESC LIMIT 60`,
+           ORDER BY trend_score DESC, published_at DESC LIMIT 120`,
         );
         orderedKeys = fallbackRows.map((r) => r.content_key);
       }
@@ -601,10 +612,88 @@ export class DiscoveryEngineService {
     const filteredKeys = orderedKeys.filter(
       (k) => !exclusions.hiddenContentKeys.has(k) && !exclusions.notInterestedContentKeys.has(k),
     );
-    const pageKeys = filteredKeys.slice(decodedOffset, decodedOffset + limit);
+    let pageKeys = filteredKeys.slice(decodedOffset, decodedOffset + limit);
+    let hasMore = decodedOffset + limit < filteredKeys.length;
+
+    // Seamless infinite catalog continuation beyond the top ranked diverse window:
+    // allows viewers to scroll through ALL published videos & posts (thousands+) with zero duplicates.
+    if (pageKeys.length < limit || !hasMore) {
+      const needed = limit - pageKeys.length;
+      const overflowOffset = Math.max(0, decodedOffset - filteredKeys.length);
+      const excludeList = Array.from(
+        new Set([
+          ...orderedKeys,
+          ...exclusions.hiddenContentKeys,
+          ...exclusions.notInterestedContentKeys,
+        ]),
+      );
+      let formatSql = "";
+      if (format === "video") {
+        formatSql = `AND cd.content_type IN ('SHORT_VIDEO', 'LONG_VIDEO')`;
+      } else if (format === "article") {
+        formatSql = `AND cd.content_type IN ('ARTICLE', 'TEXT_POST', 'VIDEO_POST', 'RESOURCE', 'COMMUNITY_POST') AND cd.is_private_community = FALSE`;
+      } else if (format === "community") {
+        formatSql = `AND cd.content_type = 'COMMUNITY_POST' AND cd.is_private_community = FALSE`;
+      }
+      const blockedCreators = Array.from(
+        new Set([...exclusions.blockedCreatorIds, ...exclusions.mutedCreatorIds]),
+      );
+      const params: any[] = [];
+      let extraWhere = "";
+      if (excludeList.length > 0) {
+        params.push(excludeList);
+        extraWhere += ` AND NOT (cd.content_key = ANY($${params.length}::text[]))`;
+      }
+      if (blockedCreators.length > 0) {
+        params.push(blockedCreators);
+        extraWhere += ` AND NOT (cd.creator_id = ANY($${params.length}::text[]))`;
+      }
+      if (topicFilter && topicFilter !== "all") {
+        params.push(topicFilter);
+        extraWhere += ` AND (cd.primary_topic_slug = $${params.length} OR cd.topic_slugs ? $${params.length})`;
+      }
+      const seed = opts.requestId || new Date().toISOString().slice(0, 13);
+      params.push(seed);
+      const seedIdx = params.length;
+      const probeCount = needed + 1;
+      params.push(probeCount);
+      const limIdx = params.length;
+      params.push(overflowOffset);
+      const offIdx = params.length;
+
+      const overflowRows = await this.prisma.client
+        .$queryRawUnsafe<Array<{ content_key: string }>>(
+          `SELECT cd.content_key
+           FROM xhare_content_discovery cd
+           WHERE cd.eligible = TRUE
+             AND cd.is_private_community = FALSE
+             AND cd.is_archived = FALSE
+             AND cd.is_deleted = FALSE
+             ${formatSql}
+             ${extraWhere}
+           ORDER BY md5(cd.content_key || $${seedIdx}), cd.content_key DESC
+           LIMIT $${limIdx} OFFSET $${offIdx}`,
+          ...params,
+        )
+        .catch((err) => {
+          this.logger.warn(`Discovery overflow query failed: ${err instanceof Error ? err.message : err}`);
+          return [] as Array<{ content_key: string }>;
+        });
+
+      if (needed > 0 && overflowRows.length > 0) {
+        const extraKeys = overflowRows.slice(0, needed).map((r) => r.content_key);
+        for (const ek of extraKeys) {
+          if (!reasonByKey[ek]) reasonByKey[ek] = "Discover on XHARE";
+        }
+        pageKeys = [...pageKeys, ...extraKeys];
+      }
+      if (overflowRows.length > needed) {
+        hasMore = true;
+      }
+    }
+
     const hydrated = await this.hydrateContentKeys(pageKeys, opts.viewerId, exclusions, reasonByKey);
     const nextOffset = decodedOffset + limit;
-    const hasMore = nextOffset < filteredKeys.length;
     const latencyMs = Date.now() - t0;
 
     // Persist request telemetry non-blocking
@@ -835,7 +924,7 @@ export class DiscoveryEngineService {
         ...params,
       ),
       this.prisma.client.$queryRawUnsafe<Array<{ content_key: string }>>(
-        `SELECT content_key FROM xhare_content_discovery ${where} AND content_type IN ('SHORT_VIDEO', 'LONG_VIDEO') ORDER BY trend_score DESC, meaningful_view_count DESC LIMIT 12`,
+        `SELECT content_key FROM xhare_content_discovery ${where} AND content_type IN ('SHORT_VIDEO', 'LONG_VIDEO') ORDER BY trend_score DESC, meaningful_view_count DESC, published_at DESC LIMIT 24`,
         ...params,
       ),
       this.prisma.client.$queryRawUnsafe<Array<{ content_key: string }>>(
@@ -843,7 +932,7 @@ export class DiscoveryEngineService {
         ...params,
       ),
       this.prisma.client.$queryRawUnsafe<Array<{ content_key: string }>>(
-        `SELECT content_key FROM xhare_content_discovery ${where} ORDER BY published_at DESC LIMIT 12`,
+        `SELECT content_key FROM xhare_content_discovery ${where} ORDER BY published_at DESC, md5(content_key || to_char(NOW(), 'IYYY-IW-ID-HH24')) LIMIT 24`,
         ...params,
       ),
       this.prisma.client
@@ -1286,8 +1375,8 @@ export class DiscoveryEngineService {
     limit: number;
   }): Promise<CandidateRow[]> {
     const db = this.prisma.client;
-    const cap = Math.min(Math.max(params.limit, 60), 300);
-    const perPool = Math.max(18, Math.floor(cap / 4));
+    const cap = Math.min(Math.max(params.limit, 180), 400);
+    const perPool = Math.max(40, Math.floor(cap / 3));
 
     let formatSql = "";
     if (params.format === "video") {

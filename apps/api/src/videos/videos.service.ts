@@ -922,33 +922,54 @@ export class VideosService {
 
   async listByUser(
     userId: string,
-    opts: { viewerId?: string; status?: string; cursor?: string; limit?: number },
+    opts: { viewerId?: string; status?: string; kind?: string; cursor?: string; limit?: number },
   ) {
-    const limit = Math.min(opts.limit ?? 20, 100);
+    const limit = Math.min(Math.max(opts.limit ?? 20, 1), 100);
     const isOwner = Boolean(opts.viewerId && opts.viewerId === userId);
-    const items = await this.prisma.client.video.findMany({
-      where: {
-        authorId: userId,
-        deletedAt: null,
-        ...(isOwner
-          ? opts.status
-            ? { status: opts.status as VideoStatus }
-            : {}
-          : { status: VideoStatus.PUBLISHED, visibility: Visibility.PUBLIC }),
-      },
-      orderBy: { createdAt: "desc" },
-      take: limit + 1,
-      ...(opts.cursor ? { cursor: { id: opts.cursor }, skip: 1 } : {}),
-      include: {
-        author: { select: { id: true, username: true, displayName: true, avatarKey: true, isVerified: true } },
-        category: { select: { id: true, name: true, slug: true, iconKey: true } },
-        sound: true,
-        stats: true,
-        assets: { select: { type: true, key: true, url: true } },
-        hashtags: { include: { hashtag: true } },
-      },
-    });
-    return cursorResult(items, limit);
+    const baseWhere: Prisma.VideoWhereInput = {
+      authorId: userId,
+      deletedAt: null,
+      ...(isOwner
+        ? opts.status
+          ? { status: opts.status as VideoStatus }
+          : {}
+        : { status: VideoStatus.PUBLISHED, visibility: Visibility.PUBLIC }),
+    };
+    const kindUpper = opts.kind?.trim().toUpperCase();
+    const where: Prisma.VideoWhereInput =
+      kindUpper === "LONG"
+        ? { AND: [baseWhere, { OR: [{ kind: VideoKind.LONG }, { durationMs: { gte: 60_000 } }] }] }
+        : kindUpper === "SHORT"
+          ? { AND: [baseWhere, { kind: VideoKind.SHORT, durationMs: { lt: 60_000 } }] }
+          : baseWhere;
+
+    const [items, total, longCount] = await Promise.all([
+      this.prisma.client.video.findMany({
+        where,
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: limit + 1,
+        ...(opts.cursor ? { cursor: { id: opts.cursor }, skip: 1 } : {}),
+        include: {
+          author: { select: { id: true, username: true, displayName: true, avatarKey: true, isVerified: true } },
+          category: { select: { id: true, name: true, slug: true, iconKey: true } },
+          sound: true,
+          stats: true,
+          assets: { select: { type: true, key: true, url: true } },
+          hashtags: { include: { hashtag: true } },
+        },
+      }),
+      opts.cursor ? Promise.resolve<number | undefined>(undefined) : this.prisma.client.video.count({ where: baseWhere }),
+      opts.cursor
+        ? Promise.resolve<number | undefined>(undefined)
+        : this.prisma.client.video.count({
+            where: { AND: [baseWhere, { OR: [{ kind: VideoKind.LONG }, { durationMs: { gte: 60_000 } }] }] },
+          }),
+    ]);
+    return {
+      ...cursorResult(items, limit),
+      ...(typeof total === "number" ? { total } : {}),
+      ...(typeof longCount === "number" ? { longCount } : {}),
+    };
   }
 
   async getById(videoId: string, viewerId?: string) {

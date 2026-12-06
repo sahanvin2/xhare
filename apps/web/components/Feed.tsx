@@ -400,17 +400,22 @@ export function Feed({ kind }: FeedProps) {
   const [mixedHasMore, setMixedHasMore] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
 
-  const { data, isLoading, fetchNextPage, hasNextPage } = useFeed(kind);
-  const videos = useMemo(
-    () =>
-      (data?.pages.flatMap((page) => page.items) ?? []).filter(
-        (v) =>
-          !hiddenKeys[`video:${v.id}`] &&
-          !mutedCreators[v.authorId] &&
-          !blockedCreators[v.authorId],
-      ),
-    [data, hiddenKeys, mutedCreators, blockedCreators],
-  );
+  const { data, isLoading, isFetchingNextPage, fetchNextPage, hasNextPage } = useFeed(kind);
+  const videos = useMemo(() => {
+    const seen = new Set<string>();
+    const out: ReturnType<typeof mapApiVideo>[] = [];
+    for (const page of data?.pages ?? []) {
+      for (const v of page.items) {
+        if (seen.has(v.id)) continue;
+        if (hiddenKeys[`video:${v.id}`] || mutedCreators[v.authorId] || blockedCreators[v.authorId]) continue;
+        seen.add(v.id);
+        out.push(v);
+      }
+    }
+    return out;
+  }, [data, hiddenKeys, mutedCreators, blockedCreators]);
+
+  const mixedLoadMoreRef = useRef<HTMLDivElement>(null);
 
   const [activeIndex, setActiveIndex] = useState(0);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -591,10 +596,25 @@ export function Feed({ kind }: FeedProps) {
   }, [mounted, isLoggedIn, me, activeIndex, contentMode]);
 
   useEffect(() => {
-    if (activeIndex >= videos.length - 2 && hasNextPage && contentMode === 'videos') {
+    if (activeIndex >= videos.length - 4 && hasNextPage && !isFetchingNextPage && contentMode === 'videos') {
       void fetchNextPage();
     }
-  }, [activeIndex, videos.length, hasNextPage, fetchNextPage, contentMode]);
+  }, [activeIndex, videos.length, hasNextPage, isFetchingNextPage, fetchNextPage, contentMode]);
+
+  useEffect(() => {
+    const el = mixedLoadMoreRef.current;
+    if (!el || !mixedHasMore || mixedLoadingMore || !mixedCursor) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting && mixedHasMore && !mixedLoadingMore && mixedCursor) {
+          void fetchUnifiedFeed(mixedCursor, true);
+        }
+      },
+      { rootMargin: '420px' },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [mixedHasMore, mixedLoadingMore, mixedCursor, fetchUnifiedFeed]);
 
   useEffect(() => {
     if (contentMode !== 'videos') return;
@@ -898,14 +918,14 @@ export function Feed({ kind }: FeedProps) {
               )}
 
               {mixedHasMore && (
-                <div className="pt-2 text-center">
+                <div ref={mixedLoadMoreRef} className="pt-4 text-center">
                   <Button
                     variant="secondary"
                     loading={mixedLoadingMore}
                     onClick={() => void fetchUnifiedFeed(mixedCursor, true)}
                     className="rounded-full px-6"
                   >
-                    Load more
+                    {mixedLoadingMore ? 'Loading more...' : 'Load more'}
                   </Button>
                 </div>
               )}

@@ -181,12 +181,14 @@ export class VideosController {
     @Param("userId") userId: string,
     @CurrentUser("id") viewerId?: string,
     @Query("status") status?: string,
+    @Query("kind") kind?: string,
     @Query("cursor") cursor?: string,
     @Query("limit") limit?: string,
   ) {
     return this.videos.listByUser(userId, {
       viewerId,
       status,
+      kind,
       cursor,
       limit: limit ? Number(limit) : undefined,
     });
