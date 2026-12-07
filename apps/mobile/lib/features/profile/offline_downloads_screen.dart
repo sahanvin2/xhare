@@ -97,13 +97,24 @@ class _OfflineDownloadsScreenState extends State<OfflineDownloadsScreen> {
                 child: Row(
                   children: [
                     Container(
-                      width: 42,
-                      height: 42,
+                      width: 44,
+                      height: 44,
                       decoration: BoxDecoration(
-                        color: const Color(0xFF0E2920),
-                        borderRadius: BorderRadius.circular(12),
+                        gradient: const LinearGradient(
+                          colors: [XhareColors.primary, Color(0xFFFF4D6D)],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
+                        borderRadius: BorderRadius.circular(13),
+                        boxShadow: [
+                          BoxShadow(
+                            color: XhareColors.primary.withValues(alpha: 0.30),
+                            blurRadius: 12,
+                            offset: const Offset(0, 4),
+                          ),
+                        ],
                       ),
-                      child: const Icon(XhareIcons.download, color: Color(0xFF34D399), size: 20),
+                      child: const Icon(XhareIcons.download, color: Colors.white, size: 20),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
@@ -157,7 +168,7 @@ class _OfflineDownloadsScreenState extends State<OfflineDownloadsScreen> {
                       border: Border.all(
                         color: failed
                             ? XhareColors.danger.withValues(alpha: 0.5)
-                            : XhareColors.accent.withValues(alpha: 0.45),
+                            : XhareColors.primary.withValues(alpha: 0.48),
                       ),
                     ),
                     child: Column(
@@ -203,7 +214,7 @@ class _OfflineDownloadsScreenState extends State<OfflineDownloadsScreen> {
                               value: d.progress,
                               minHeight: 6,
                               backgroundColor: palette.surface2,
-                              color: d.audioLang == 'si' ? XhareColors.accent : XhareColors.primary,
+                              color: XhareColors.primary,
                             ),
                           ),
                         const SizedBox(height: 6),
@@ -343,8 +354,8 @@ class _OfflineDownloadsScreenState extends State<OfflineDownloadsScreen> {
                                       _Pill(label: item.quality, bg: XhareColors.primary.withValues(alpha: 0.16), fg: XhareColors.primary),
                                       _Pill(
                                         label: isSi ? 'සිංහල AI' : item.audioLang.toUpperCase(),
-                                        bg: isSi ? XhareColors.accent.withValues(alpha: 0.20) : palette.surface2,
-                                        fg: isSi ? XhareColors.accent : palette.textMuted,
+                                        bg: isSi ? XhareColors.primary.withValues(alpha: 0.22) : palette.surface2,
+                                        fg: isSi ? const Color(0xFFFF4D6D) : palette.textMuted,
                                       ),
                                       _Pill(label: formatBytesCompact(item.sizeBytes), bg: palette.surface2, fg: palette.textMuted),
                                     ],

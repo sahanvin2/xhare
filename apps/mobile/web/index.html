@@ -145,6 +145,67 @@
         }, overrides || {})));
       }
 
+      function matchesAudioTrack(track, want) {
+        if (!track || !want) return false;
+        var lang = (track.lang || track.language || '').toString().trim().toLowerCase();
+        var name = (track.name || track.label || '').toString().trim().toLowerCase();
+        if (lang === want || lang.indexOf(want + '-') === 0) return true;
+        if (want === 'si' && (lang === 'sin' || name.indexOf('sinhala') !== -1 || name.indexOf('සිංහල') !== -1)) {
+          return true;
+        }
+        if (want === 'en' && (lang === 'eng' || name.indexOf('english') !== -1 || name.indexOf('original') !== -1)) {
+          return true;
+        }
+        return false;
+      }
+
+      function applyAudioLang(entry) {
+        if (!entry) return false;
+        var want = (entry.desiredAudioLang || '').toString().trim().toLowerCase();
+        if (!want) return false;
+        if (entry.hls && Array.isArray(entry.hls.audioTracks) && entry.hls.audioTracks.length > 1) {
+          var matchIdx = -1;
+          for (var i = 0; i < entry.hls.audioTracks.length; i++) {
+            if (matchesAudioTrack(entry.hls.audioTracks[i], want)) {
+              matchIdx = i;
+              break;
+            }
+          }
+          if (matchIdx !== -1 && entry.hls.audioTrack !== matchIdx) {
+            entry.hls.audioTrack = matchIdx;
+            try {
+              var v = entry.video;
+              if (v && v.readyState >= 1 && isFinite(v.currentTime)) {
+                var pos = v.currentTime;
+                setTimeout(function () {
+                  try {
+                    if (entry.hls && entry.hls.audioTrack === matchIdx && !v.paused && Math.abs((v.currentTime || 0) - pos) < 0.05) {
+                      v.currentTime = pos;
+                    }
+                  } catch (e) {}
+                }, 140);
+              }
+            } catch (e) {}
+            return true;
+          }
+          return matchIdx !== -1;
+        }
+        var nat = entry.video && entry.video.audioTracks;
+        if (nat && nat.length > 1) {
+          var found = false;
+          for (var j = 0; j < nat.length; j++) {
+            if (matchesAudioTrack(nat[j], want)) found = true;
+          }
+          if (found) {
+            for (var k = 0; k < nat.length; k++) {
+              nat[k].enabled = matchesAudioTrack(nat[k], want);
+            }
+            return true;
+          }
+        }
+        return false;
+      }
+
       window.XhareWebVideo = {
         prefetch: function (src) {
           if (!src || src.indexOf('.m3u8') === -1 || prefetchedManifests[src]) return;
@@ -179,6 +240,7 @@
             manualLevel: -1,
             cachedLevels: [],
             trackEl: null,
+            desiredAudioLang: '',
             desiredUnmuted: !muted,
             initialized: false,
             buffering: true,
@@ -190,6 +252,9 @@
           };
           registry[viewId] = entry;
 
+          v.addEventListener('loadedmetadata', function () {
+            applyAudioLang(entry);
+          });
           v.addEventListener('loadeddata', function () {
             entry.initialized = true;
             entry.buffering = false;
@@ -259,10 +324,22 @@
             hls.attachMedia(v);
             hls.on(window.Hls.Events.MANIFEST_PARSED, function () {
               entry.cachedLevels = computeLevels(hls);
+              applyAudioLang(entry);
               // Keep poster + spinner visible until loadeddata/playing decodes frame 1.
               notify(viewId);
               if (autoPlay) safePlay(viewId, entry);
             });
+            if (window.Hls.Events.AUDIO_TRACKS_UPDATED) {
+              hls.on(window.Hls.Events.AUDIO_TRACKS_UPDATED, function () {
+                applyAudioLang(entry);
+                notify(viewId);
+              });
+            }
+            if (window.Hls.Events.AUDIO_TRACK_SWITCHED) {
+              hls.on(window.Hls.Events.AUDIO_TRACK_SWITCHED, function () {
+                notify(viewId);
+              });
+            }
             hls.on(window.Hls.Events.LEVEL_SWITCHED, function () { notify(viewId); });
             hls.on(window.Hls.Events.ERROR, function (_ev, data) {
               if (!data || !data.fatal) return;
@@ -322,6 +399,10 @@
             entry.manualLevel = lv;
             entry.hls.currentLevel = lv;
             entry.hls.nextLevel = lv;
+            notify(viewId);
+          } else if (cmd === 'audio') {
+            entry.desiredAudioLang = (arg || '').toString().trim().toLowerCase();
+            applyAudioLang(entry);
             notify(viewId);
           } else if (cmd === 'subtitle') {
             if (entry.trackEl && entry.trackEl.parentNode) {

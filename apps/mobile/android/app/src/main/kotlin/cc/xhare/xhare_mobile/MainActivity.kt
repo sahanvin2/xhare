@@ -208,7 +208,7 @@ class MainActivity : FlutterActivity() {
                             }
                         } catch (_: Exception) {
                             null
-                        } ?: "1.0.11"
+                        } ?: "1.0.12"
 
                         result.success(
                             mapOf(
@@ -231,9 +231,9 @@ class MainActivity : FlutterActivity() {
                                 "deviceModel" to "Android Device",
                                 "deviceCategory" to "Mobile",
                                 "osName" to "Android",
-                                "browserName" to "XHARE Android App v1.0.11",
+                                "browserName" to "XHARE Android App v1.0.12",
                                 "appPlatform" to "ANDROID_APP",
-                                "appVersion" to "1.0.11"
+                                "appVersion" to "1.0.12"
                             )
                         )
                     }

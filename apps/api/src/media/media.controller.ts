@@ -313,7 +313,6 @@ export class MediaController {
       host === "lh3.googleusercontent.com" ||
       host.endsWith(".googleusercontent.com") ||
       host.endsWith(".b-cdn.net") ||
-      host === "a.xhare.cc" ||
       host === "xhare.cc" ||
       host.endsWith(".xhare.cc");
     if (!allowed) {

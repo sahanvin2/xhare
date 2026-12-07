@@ -298,7 +298,7 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                           : 'Watch saved HD videos without internet';
                   return _MenuRow(
                     icon: XhareIcons.download,
-                    iconColor: const Color(0xFF34D399),
+                    iconColor: XhareColors.primary,
                     title: savedCount > 0 || activeCount > 0
                         ? 'Offline Downloads ($savedCount)'
                         : 'Offline Downloads',
@@ -1656,13 +1656,20 @@ class _AuthFormViewState extends State<_AuthFormView> {
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF0E2920).withValues(alpha: 0.45),
+                    gradient: LinearGradient(
+                      colors: [
+                        XhareColors.primary.withValues(alpha: 0.16),
+                        const Color(0xFF170B10),
+                      ],
+                      begin: Alignment.centerLeft,
+                      end: Alignment.centerRight,
+                    ),
                     borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: const Color(0xFF34D399).withValues(alpha: 0.45)),
+                    border: Border.all(color: XhareColors.primary.withValues(alpha: 0.45)),
                   ),
                   child: Row(
                     children: [
-                      const Icon(XhareIcons.download, size: 17, color: Color(0xFF34D399)),
+                      const Icon(XhareIcons.download, size: 17, color: XhareColors.primary),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Column(
@@ -1681,7 +1688,7 @@ class _AuthFormViewState extends State<_AuthFormView> {
                           ],
                         ),
                       ),
-                      const Icon(XhareIcons.arrowRight, size: 14, color: Color(0xFF34D399)),
+                      const Icon(XhareIcons.arrowRight, size: 14, color: Color(0xFFFF4D6D)),
                     ],
                   ),
                 ),

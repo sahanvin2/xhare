@@ -31,8 +31,8 @@ export class VideoDownloadsController {
   }
 
   @Public()
-  @Get(":id/hls-audio")
-  @ApiOperation({ summary: "Return an HLS master/wrapper playlist with the requested audio language marked DEFAULT=YES (zero segment proxying)." })
+  @Get([":id/hls-audio", ":id/hls-audio.m3u8"])
+  @ApiOperation({ summary: "Return an HLS master playlist filtered to the requested audio language (zero segment proxying)." })
   async hlsAudio(
     @Param("id") id: string,
     @Query("lang") lang = "en",

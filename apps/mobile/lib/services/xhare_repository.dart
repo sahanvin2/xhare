@@ -2554,7 +2554,7 @@ class XhareRepository {
       if (cleanQuality.isNotEmpty && cleanQuality.toLowerCase() != 'auto')
         'quality': cleanQuality,
     };
-    return Uri.parse('${AppConfig.apiBaseUrl}/videos/${Uri.encodeComponent(videoId)}/hls-audio')
+    return Uri.parse('${AppConfig.apiBaseUrl}/videos/${Uri.encodeComponent(videoId)}/hls-audio.m3u8')
         .replace(queryParameters: qp)
         .toString();
   }

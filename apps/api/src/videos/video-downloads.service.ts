@@ -253,10 +253,11 @@ export class VideoDownloadsService {
   }
 
   /**
-   * Returns a lightweight rewritten HLS v7 master/wrapper playlist (<1 KB) where the
-   * requested `lang` (e.g. `si` or `en`) is flipped to `DEFAULT=YES,AUTOSELECT=YES` and
-   * all URIs are resolved to direct CDN URLs (`https://cdn.xhare.cc/...`) so native
-   * ExoPlayer / AVPlayer switches audio tracks with zero segment traffic on the VPS.
+   * Returns a lightweight rewritten HLS v7 master/wrapper playlist (<1 KB) where only
+   * the requested `lang` (e.g. `si` or `en`) audio track is retained with
+   * `DEFAULT=YES,AUTOSELECT=YES` (non-matching audio tracks are omitted so Android
+   * ExoPlayer on English-locale devices cannot override DEFAULT=YES back to English)
+   * and all URIs are resolved to direct CDN URLs (`https://cdn.xhare.cc/...`).
    */
   async buildAudioSelectedPlaylist(videoId: string, rawLang: string, rawQuality?: string): Promise<string> {
     const video = await this.prisma.client.video.findUnique({
@@ -267,19 +268,37 @@ export class VideoDownloadsService {
       throw new NotFoundException("Video not found.");
     }
     const cleanQuality = (rawQuality || "").trim().toLowerCase();
+    const targetHeight = /^\d{3,4}p$/.test(cleanQuality) ? parseInt(cleanQuality, 10) : 0;
     let baseUrl = this.masterHlsUrl(video);
-    if (cleanQuality && /^\d{3,4}p$/.test(cleanQuality)) {
+    let text = baseUrl ? await this.media.fetchPlaylistText(baseUrl) : null;
+    // Only fall back to standalone variant playlist when master lacks external audio tracks.
+    if (targetHeight > 0 && (!text || !text.includes("TYPE=AUDIO"))) {
       const qAsset = video.assets.find((a) => a.type === `hls_${cleanQuality}`);
       if (qAsset) {
         const candidate = qAsset.url?.startsWith("https://") ? qAsset.url : this.storage.publicUrl(qAsset.key);
-        if (candidate.startsWith("https://")) baseUrl = candidate;
+        if (candidate.startsWith("https://")) {
+          const qText = await this.media.fetchPlaylistText(candidate);
+          if (qText) {
+            baseUrl = candidate;
+            text = qText;
+          }
+        }
       }
     }
     if (!baseUrl) throw new NotFoundException("HLS playlist unavailable.");
-    const text = await this.media.fetchPlaylistText(baseUrl);
     if (!text) throw new NotFoundException("HLS playlist could not be loaded.");
 
-    const want = (rawLang || "en").trim().toLowerCase();
+    const want = (rawLang || "en").trim().toLowerCase().replace(/[^a-z0-9-]/g, "") || "en";
+    const matchesAudioLine = (ln: string) => {
+      if (new RegExp(`LANGUAGE="${want}(?:-[^"]*)?"`, "i").test(ln)) return true;
+      if (want === "si") {
+        return /LANGUAGE="sin(?:-[^"]*)?"/i.test(ln) || /NAME="[^"]*(?:sinhala|සිංහල)[^"]*"/i.test(ln);
+      }
+      if (want === "en") {
+        return /LANGUAGE="eng(?:-[^"]*)?"/i.test(ln) || /NAME="[^"]*(?:english|original)[^"]*"/i.test(ln);
+      }
+      return false;
+    };
     const resolveAbs = (uri: string) => {
       try {
         return new URL(uri, baseUrl).toString();
@@ -290,36 +309,70 @@ export class VideoDownloadsService {
 
     const lines = text.split(/\r?\n/);
     const hasWantLang = lines.some(
-      (ln) =>
-        ln.startsWith("#EXT-X-MEDIA:") &&
-        ln.includes("TYPE=AUDIO") &&
-        new RegExp(`LANGUAGE="${want}(?:-[^"]*)?"`, "i").test(ln),
+      (ln) => ln.startsWith("#EXT-X-MEDIA:") && ln.includes("TYPE=AUDIO") && matchesAudioLine(ln),
     );
+    const hasTargetVariant =
+      targetHeight > 0 &&
+      lines.some(
+        (ln) =>
+          ln.startsWith("#EXT-X-STREAM-INF:") &&
+          new RegExp(`RESOLUTION=\\d+x${targetHeight}(?:[^0-9]|$)`, "i").test(ln),
+      );
 
-    const out = lines.map((raw) => {
+    const out: string[] = [];
+    let skipNextUri = false;
+    for (const raw of lines) {
       const ln = raw.trim();
-      if (!ln) return "";
+      if (!ln) {
+        out.push("");
+        continue;
+      }
+      if (skipNextUri) {
+        if (!ln.startsWith("#")) {
+          skipNextUri = false;
+          continue;
+        }
+        skipNextUri = false;
+      }
       if (ln.startsWith("#EXT-X-MEDIA:") && ln.includes("TYPE=AUDIO")) {
         let updated = ln.replace(/URI="([^"]+)"/g, (_, u: string) => `URI="${resolveAbs(u)}"`);
         if (hasWantLang) {
-          const isMatch = new RegExp(`LANGUAGE="${want}(?:-[^"]*)?"`, "i").test(updated);
+          if (!matchesAudioLine(updated)) {
+            continue;
+          }
           if (/DEFAULT=(?:YES|NO)/.test(updated)) {
-            updated = updated.replace(/DEFAULT=(?:YES|NO)/, `DEFAULT=${isMatch ? "YES" : "NO"}`);
+            updated = updated.replace(/DEFAULT=(?:YES|NO)/, "DEFAULT=YES");
           } else {
-            updated += `,DEFAULT=${isMatch ? "YES" : "NO"}`;
+            updated += ",DEFAULT=YES";
           }
           if (/AUTOSELECT=(?:YES|NO)/.test(updated)) {
-            updated = updated.replace(/AUTOSELECT=(?:YES|NO)/, `AUTOSELECT=${isMatch ? "YES" : "NO"}`);
+            updated = updated.replace(/AUTOSELECT=(?:YES|NO)/, "AUTOSELECT=YES");
+          } else {
+            updated += ",AUTOSELECT=YES";
           }
         }
-        return updated;
+        out.push(updated);
+        continue;
+      }
+      if (hasTargetVariant && ln.startsWith("#EXT-X-STREAM-INF:")) {
+        const isMatch = new RegExp(`RESOLUTION=\\d+x${targetHeight}(?:[^0-9]|$)`, "i").test(ln);
+        if (!isMatch) {
+          skipNextUri = true;
+          continue;
+        }
+        out.push(ln);
+        continue;
       }
       if (ln.startsWith("#EXT-X-MAP:")) {
-        return ln.replace(/URI="([^"]+)"/g, (_, u: string) => `URI="${resolveAbs(u)}"`);
+        out.push(ln.replace(/URI="([^"]+)"/g, (_, u: string) => `URI="${resolveAbs(u)}"`));
+        continue;
       }
-      if (ln.startsWith("#")) return ln;
-      return resolveAbs(ln);
-    });
+      if (ln.startsWith("#")) {
+        out.push(ln);
+        continue;
+      }
+      out.push(resolveAbs(ln));
+    }
     return `${out.join("\n").trimEnd()}\n`;
   }
 }
