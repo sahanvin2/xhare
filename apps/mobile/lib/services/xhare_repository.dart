@@ -340,24 +340,63 @@ class XhareRepository {
     return XhareVideo.fromJson(Map<String, dynamic>.from(res as Map));
   }
 
-  Future<List<XhareVideo>> fetchUserVideos(
+  Future<
+    ({
+      List<XhareVideo> items,
+      String? nextCursor,
+      bool hasMore,
+      int total,
+      int longCount,
+    })
+  >
+  fetchUserVideosPage(
     String userId, {
+    String? cursor,
+    int limit = 48,
     String? status,
   }) async {
     final res = await _api.get(
       '/videos/user/$userId',
       query: {
-        'limit': 40,
+        'limit': limit,
+        if (cursor != null && cursor.isNotEmpty) 'cursor': cursor,
         if (status != null && status.isNotEmpty) 'status': status,
       },
     );
-    final items = (res is Map && res['items'] is List)
-        ? res['items'] as List
+    final map = res is Map ? Map<String, dynamic>.from(res) : null;
+    final rawItems = (map != null && map['items'] is List)
+        ? map['items'] as List
         : (res is List ? res : const []);
-    return items
+    final items = rawItems
         .whereType<Map>()
         .map((e) => XhareVideo.fromJson(Map<String, dynamic>.from(e)))
         .toList();
+    final nextCursor = map?['nextCursor']?.toString();
+    final cleanCursor =
+        (nextCursor != null && nextCursor.isNotEmpty) ? nextCursor : null;
+    final hasMore = map?['hasMore'] == true && cleanCursor != null;
+    final total =
+        (map?['total'] is num) ? (map!['total'] as num).toInt() : items.length;
+    final longCount = (map?['longCount'] is num)
+        ? (map!['longCount'] as num).toInt()
+        : items
+            .where((v) => v.kind.toUpperCase() == 'LONG' || v.durationMs >= 60000)
+            .length;
+    return (
+      items: items,
+      nextCursor: cleanCursor,
+      hasMore: hasMore,
+      total: total,
+      longCount: longCount,
+    );
+  }
+
+  Future<List<XhareVideo>> fetchUserVideos(
+    String userId, {
+    String? status,
+  }) async {
+    final page = await fetchUserVideosPage(userId, limit: 48, status: status);
+    return page.items;
   }
 
   Future<List<XhareVideo>> fetchSavedVideos() async {

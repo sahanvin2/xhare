@@ -36,6 +36,11 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> with SingleTi
   late final TabController _tabs;
   XhareUser? _profile;
   List<XhareVideo> _videos = [];
+  String? _videosNextCursor;
+  bool _videosHasMore = false;
+  bool _loadingMoreVideos = false;
+  int _videosTotal = 0;
+  int _longVideosTotal = 0;
   List<XharePost> _posts = [];
   List<XharePlaylist> _playlists = [];
   bool _loading = true;
@@ -62,16 +67,37 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> with SingleTi
     try {
       final user = await _repo.fetchPublicProfile(widget.usernameOrId);
       final results = await Future.wait([
-        _repo.fetchUserVideos(user.id).catchError((_) => <XhareVideo>[]),
+        _repo.fetchUserVideosPage(user.id, limit: 48).catchError(
+              (_) => (
+                items: <XhareVideo>[],
+                nextCursor: null,
+                hasMore: false,
+                total: 0,
+                longCount: 0,
+              ),
+            ),
         _repo.fetchPosts(authorId: user.id).catchError((_) => <XharePost>[]),
         _repo.fetchUserPlaylists(user.id).catchError((_) => <XharePlaylist>[]),
       ]);
+      final videoPage = results[0]
+          as ({
+            List<XhareVideo> items,
+            String? nextCursor,
+            bool hasMore,
+            int total,
+            int longCount,
+          });
       if (mounted) {
         setState(() {
           _profile = user;
           _following = user.isFollowing;
           _followerCount = user.followerCount;
-          _videos = results[0] as List<XhareVideo>;
+          _videos = videoPage.items;
+          _videosNextCursor = videoPage.nextCursor;
+          _videosHasMore = videoPage.hasMore;
+          _videosTotal = videoPage.total > 0 ? videoPage.total : videoPage.items.length;
+          _longVideosTotal = videoPage.longCount;
+          _loadingMoreVideos = false;
           _posts = results[1] as List<XharePost>;
           _playlists = results[2] as List<XharePlaylist>;
           _loading = false;
@@ -122,7 +148,37 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> with SingleTi
     }
   }
 
-  Widget _buildVideoGrid(List<XhareVideo> list, String emptyMsg) {
+  Future<void> _loadMoreVideos() async {
+    final userId = _profile?.id;
+    if (userId == null || userId.isEmpty) return;
+    if (_loadingMoreVideos || !_videosHasMore || _videosNextCursor == null) return;
+    setState(() => _loadingMoreVideos = true);
+    try {
+      final page = await _repo.fetchUserVideosPage(
+        userId,
+        cursor: _videosNextCursor,
+        limit: 48,
+      );
+      if (!mounted) return;
+      final existing = _videos.map((v) => v.id).toSet();
+      final merged = [
+        ..._videos,
+        ...page.items.where((v) => existing.add(v.id)),
+      ];
+      setState(() {
+        _videos = merged;
+        _videosNextCursor = page.nextCursor;
+        _videosHasMore = page.hasMore;
+        if (page.total > _videosTotal) _videosTotal = page.total;
+        if (page.longCount > _longVideosTotal) _longVideosTotal = page.longCount;
+        _loadingMoreVideos = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loadingMoreVideos = false);
+    }
+  }
+
+  Widget _buildVideoGrid(List<XhareVideo> list, String emptyMsg, {bool paginate = false}) {
     if (list.isEmpty) {
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
@@ -134,25 +190,72 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> with SingleTi
         ],
       );
     }
-    return GridView.builder(
+    final showFooter = paginate && (_videosHasMore || _loadingMoreVideos);
+    final grid = CustomScrollView(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(12, 12, 12, 40),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 3,
-        crossAxisSpacing: 8,
-        mainAxisSpacing: 8,
-        childAspectRatio: 0.72,
-      ),
-      itemCount: list.length,
-      itemBuilder: (_, i) {
-        final v = list[i];
-        return XhareVideoGridCard(
-          video: v,
-          onTap: () => Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => VideoWatchScreen(video: v)),
+      slivers: [
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(12, 12, 12, showFooter ? 12 : 40),
+          sliver: SliverGrid(
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 3,
+              crossAxisSpacing: 8,
+              mainAxisSpacing: 8,
+              childAspectRatio: 0.72,
+            ),
+            delegate: SliverChildBuilderDelegate(
+              (_, i) {
+                final v = list[i];
+                return XhareVideoGridCard(
+                  video: v,
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => VideoWatchScreen(video: v)),
+                  ),
+                );
+              },
+              childCount: list.length,
+            ),
           ),
-        );
+        ),
+        if (showFooter)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 6, 16, 44),
+              child: Center(
+                child: _loadingMoreVideos
+                    ? const SizedBox(
+                        width: 24,
+                        height: 24,
+                        child: CircularProgressIndicator(strokeWidth: 2.2),
+                      )
+                    : OutlinedButton(
+                        onPressed: _loadMoreVideos,
+                        style: OutlinedButton.styleFrom(
+                          shape: const StadiumBorder(),
+                          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                        ),
+                        child: Text(
+                          'Load more (${_videos.length} of ${_videosTotal > _videos.length ? _videosTotal : _videos.length})',
+                          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
+                        ),
+                      ),
+              ),
+            ),
+          ),
+      ],
+    );
+    if (!paginate) return grid;
+    return NotificationListener<ScrollNotification>(
+      onNotification: (notif) {
+        if (_videosHasMore &&
+            !_loadingMoreVideos &&
+            notif.metrics.axis == Axis.vertical &&
+            notif.metrics.pixels >= notif.metrics.maxScrollExtent - 380) {
+          _loadMoreVideos();
+        }
+        return false;
       },
+      child: grid,
     );
   }
 
@@ -690,9 +793,9 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> with SingleTi
                           unselectedLabelColor: context.palette.textMuted,
                           labelStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
                           tabs: [
-                            Tab(text: 'Videos (${_videos.length})'),
-                            Tab(text: 'Long videos (${longVideos.length})'),
-                            Tab(text: 'Posts (${_posts.length})'),
+                            Tab(text: 'Videos (${formatCompactCount(_videosTotal > _videos.length ? _videosTotal : _videos.length)})'),
+                            Tab(text: 'Long videos (${formatCompactCount(_longVideosTotal > longVideos.length ? _longVideosTotal : longVideos.length)})'),
+                            Tab(text: 'Posts (${formatCompactCount(_posts.length)})'),
                             Tab(text: 'Playlists (${_playlists.length})'),
                             Tab(text: 'Pinned (${pinnedVideos.length})'),
                             const Tab(text: 'About'),
@@ -707,8 +810,8 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> with SingleTi
                   : TabBarView(
                 controller: _tabs,
                 children: [
-                  _buildVideoGrid(_videos, 'No published videos yet.'),
-                  _buildVideoGrid(longVideos, 'No long-form videos yet.'),
+                  _buildVideoGrid(_videos, 'No published videos yet.', paginate: true),
+                  _buildVideoGrid(longVideos, 'No long-form videos yet.', paginate: true),
                   ListView(
                     physics: const AlwaysScrollableScrollPhysics(),
                     padding: const EdgeInsets.fromLTRB(12, 12, 12, 40),

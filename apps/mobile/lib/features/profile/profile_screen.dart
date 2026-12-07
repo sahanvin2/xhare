@@ -40,6 +40,11 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
   final _repo = XhareRepository.instance;
   late final TabController _tabs;
   List<XhareVideo> _videos = [];
+  String? _videosNextCursor;
+  bool _videosHasMore = false;
+  bool _loadingMoreVideos = false;
+  int _videosTotal = 0;
+  int _longVideosTotal = 0;
   List<XharePost> _posts = [];
   List<XharePlaylist> _playlists = [];
   List<XhareVideo> _saved = [];
@@ -70,6 +75,11 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
     } else if (me == null) {
       _loadedId = null;
       _videos = [];
+      _videosNextCursor = null;
+      _videosHasMore = false;
+      _loadingMoreVideos = false;
+      _videosTotal = 0;
+      _longVideosTotal = 0;
       _posts = [];
       _playlists = [];
       _saved = [];
@@ -80,15 +90,36 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
   Future<void> _loadAll(String userId) async {
     try {
       final results = await Future.wait([
-        _repo.fetchUserVideos(userId).catchError((_) => <XhareVideo>[]),
+        _repo.fetchUserVideosPage(userId, limit: 48).catchError(
+              (_) => (
+                items: <XhareVideo>[],
+                nextCursor: null,
+                hasMore: false,
+                total: 0,
+                longCount: 0,
+              ),
+            ),
         _repo.fetchPosts(authorId: userId).catchError((_) => <XharePost>[]),
         _repo.fetchMyPlaylists().catchError((_) => <XharePlaylist>[]),
         _repo.fetchSavedVideos().catchError((_) => <XhareVideo>[]),
         _repo.fetchLikedVideos().catchError((_) => <XhareVideo>[]),
       ]);
+      final videoPage = results[0]
+          as ({
+            List<XhareVideo> items,
+            String? nextCursor,
+            bool hasMore,
+            int total,
+            int longCount,
+          });
       if (mounted) {
         setState(() {
-          _videos = results[0] as List<XhareVideo>;
+          _videos = videoPage.items;
+          _videosNextCursor = videoPage.nextCursor;
+          _videosHasMore = videoPage.hasMore;
+          _videosTotal = videoPage.total > 0 ? videoPage.total : videoPage.items.length;
+          _longVideosTotal = videoPage.longCount;
+          _loadingMoreVideos = false;
           _posts = results[1] as List<XharePost>;
           _playlists = results[2] as List<XharePlaylist>;
           _saved = results[3] as List<XhareVideo>;
@@ -96,6 +127,32 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
         });
       }
     } catch (_) {}
+  }
+
+  Future<void> _loadMoreVideos() async {
+    final userId = _loadedId;
+    if (userId == null || userId.isEmpty) return;
+    if (_loadingMoreVideos || !_videosHasMore || _videosNextCursor == null) return;
+    setState(() => _loadingMoreVideos = true);
+    try {
+      final page = await _repo.fetchUserVideosPage(
+        userId,
+        cursor: _videosNextCursor,
+        limit: 48,
+      );
+      if (!mounted) return;
+      final existing = _videos.map((v) => v.id).toSet();
+      setState(() {
+        _videos = [..._videos, ...page.items.where((v) => existing.add(v.id))];
+        _videosNextCursor = page.nextCursor;
+        _videosHasMore = page.hasMore;
+        if (page.total > _videosTotal) _videosTotal = page.total;
+        if (page.longCount > _longVideosTotal) _longVideosTotal = page.longCount;
+        _loadingMoreVideos = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loadingMoreVideos = false);
+    }
   }
 
   Future<void> _showCreatePlaylistDialog() async {
@@ -768,7 +825,13 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
     );
   }
 
-  Widget _buildVideoGrid(List<XhareVideo> list, String emptyMsg, {bool manage = false, XhareUser? me}) {
+  Widget _buildVideoGrid(
+    List<XhareVideo> list,
+    String emptyMsg, {
+    bool manage = false,
+    XhareUser? me,
+    bool paginate = false,
+  }) {
     if (list.isEmpty) {
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
@@ -780,49 +843,96 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
         ],
       );
     }
-    return GridView.builder(
+    final showFooter = paginate && (_videosHasMore || _loadingMoreVideos);
+    final grid = CustomScrollView(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 3,
-        childAspectRatio: 0.72,
-        crossAxisSpacing: 8,
-        mainAxisSpacing: 8,
-      ),
-      itemCount: list.length,
-      itemBuilder: (_, i) {
-        final v = list[i];
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            XhareVideoGridCard(
-              video: v,
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => VideoWatchScreen(video: v)),
+      slivers: [
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(12, 12, 12, showFooter ? 12 : 96),
+          sliver: SliverGrid(
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 3,
+              childAspectRatio: 0.72,
+              crossAxisSpacing: 8,
+              mainAxisSpacing: 8,
+            ),
+            delegate: SliverChildBuilderDelegate(
+              (_, i) {
+                final v = list[i];
+                return Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    XhareVideoGridCard(
+                      video: v,
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => VideoWatchScreen(video: v)),
+                      ),
+                    ),
+                    if (manage && me != null)
+                      Positioned(
+                        top: 6,
+                        right: 6,
+                        child: InkWell(
+                          onTap: () => _showVideoActions(v, me),
+                          borderRadius: BorderRadius.circular(14),
+                          child: Container(
+                            width: 26,
+                            height: 26,
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.72),
+                              shape: BoxShape.circle,
+                              border: Border.all(color: Colors.white24),
+                            ),
+                            child: const Icon(XhareIcons.moreDotsVertical, size: 14, color: Colors.white),
+                          ),
+                        ),
+                      ),
+                  ],
+                );
+              },
+              childCount: list.length,
+            ),
+          ),
+        ),
+        if (showFooter)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 6, 16, 96),
+              child: Center(
+                child: _loadingMoreVideos
+                    ? const SizedBox(
+                        width: 24,
+                        height: 24,
+                        child: CircularProgressIndicator(strokeWidth: 2.2),
+                      )
+                    : OutlinedButton(
+                        onPressed: _loadMoreVideos,
+                        style: OutlinedButton.styleFrom(
+                          shape: const StadiumBorder(),
+                          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                        ),
+                        child: Text(
+                          'Load more (${_videos.length} of ${_videosTotal > _videos.length ? _videosTotal : _videos.length})',
+                          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
+                        ),
+                      ),
               ),
             ),
-            if (manage && me != null)
-              Positioned(
-                top: 6,
-                right: 6,
-                child: InkWell(
-                  onTap: () => _showVideoActions(v, me),
-                  borderRadius: BorderRadius.circular(14),
-                  child: Container(
-                    width: 26,
-                    height: 26,
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.72),
-                      shape: BoxShape.circle,
-                      border: Border.all(color: Colors.white24),
-                    ),
-                    child: const Icon(XhareIcons.moreDotsVertical, size: 14, color: Colors.white),
-                  ),
-                ),
-              ),
-          ],
-        );
+          ),
+      ],
+    );
+    if (!paginate) return grid;
+    return NotificationListener<ScrollNotification>(
+      onNotification: (notif) {
+        if (_videosHasMore &&
+            !_loadingMoreVideos &&
+            notif.metrics.axis == Axis.vertical &&
+            notif.metrics.pixels >= notif.metrics.maxScrollExtent - 380) {
+          _loadMoreVideos();
+        }
+        return false;
       },
+      child: grid,
     );
   }
 
@@ -1191,8 +1301,8 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                   unselectedLabelColor: context.palette.textMuted,
                   labelStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5),
                   tabs: [
-                    Tab(text: "${context.l10n.t('tab.videos')} (${_videos.length})"),
-                    Tab(text: "${context.l10n.t('tab.longVideos')} (${longVideos.length})"),
+                    Tab(text: "${context.l10n.t('tab.videos')} (${formatCompactCount(_videosTotal > _videos.length ? _videosTotal : _videos.length)})"),
+                    Tab(text: "${context.l10n.t('tab.longVideos')} (${formatCompactCount(_longVideosTotal > longVideos.length ? _longVideosTotal : longVideos.length)})"),
                     Tab(text: "${context.l10n.t('tab.posts')} (${_posts.length})"),
                     Tab(text: "${context.l10n.t('tab.playlists')} (${_playlists.length})"),
                     Tab(text: "${context.l10n.t('tab.pinned')} (${pinnedVideos.length})"),
@@ -1208,8 +1318,8 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
         body: TabBarView(
           controller: _tabs,
           children: [
-            _buildVideoGrid(_videos, 'No published videos yet.', manage: true, me: me),
-            _buildVideoGrid(longVideos, 'No long-form videos yet.', manage: true, me: me),
+            _buildVideoGrid(_videos, 'No published videos yet.', manage: true, me: me, paginate: true),
+            _buildVideoGrid(longVideos, 'No long-form videos yet.', manage: true, me: me, paginate: true),
             ListView(
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(14, 12, 14, 96),
