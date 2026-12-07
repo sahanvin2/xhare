@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.media.MediaRecorder
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Environment
@@ -32,6 +33,10 @@ class MainActivity : FlutterActivity() {
     private var pendingAudioResult: MethodChannel.Result? = null
     private var pendingSubtitleResult: MethodChannel.Result? = null
     private var pendingPushPermission: MethodChannel.Result? = null
+    private var pendingMicPermission: MethodChannel.Result? = null
+    private var voiceRecorder: MediaRecorder? = null
+    private var voiceFile: File? = null
+    private var voiceStartedAtMs: Long = 0L
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -43,6 +48,9 @@ class MainActivity : FlutterActivity() {
         XhareMessagingService.createChannel(this)
         XhareMessagingService.onTokenChanged = { token ->
             runOnUiThread { pushChannel?.invokeMethod("onPushToken", token) }
+        }
+        XhareMessagingService.onPushReceived = { payload ->
+            runOnUiThread { pushChannel?.invokeMethod("onPushReceived", payload) }
         }
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
@@ -81,10 +89,46 @@ class MainActivity : FlutterActivity() {
                     }
                 }
                 "getInitialNotification" -> {
-                    val opened = intent.getBooleanExtra("xhare_notification", false) || intent.hasExtra("google.message_id")
-                    intent.removeExtra("xhare_notification")
-                    intent.removeExtra("google.message_id")
-                    result.success(opened)
+                    val data = extractNotificationPayload(intent)
+                    result.success(data != null)
+                }
+                "getInitialNotificationData" -> {
+                    result.success(extractNotificationPayload(intent))
+                }
+                "setActiveConversation" -> {
+                    val cid = call.argument<String>("conversationId")?.trim().orEmpty()
+                    XhareMessagingService.activeConversationId = if (cid.isEmpty()) null else cid
+                    if (cid.isNotEmpty()) {
+                        XhareMessagingService.clearConversationNotification(this, cid)
+                    }
+                    result.success(true)
+                }
+                "startVoiceRecord" -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+                        checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        pendingMicPermission?.success(mapOf("ok" to false, "error" to "Microphone permission required."))
+                        pendingMicPermission = result
+                        requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 9415)
+                    } else {
+                        result.success(beginVoiceRecording())
+                    }
+                }
+                "stopVoiceRecord" -> {
+                    result.success(finishVoiceRecording())
+                }
+                "cancelVoiceRecord" -> {
+                    abortVoiceRecording()
+                    result.success(true)
+                }
+                "getVoiceAmplitude" -> {
+                    val amp = try {
+                        val raw = voiceRecorder?.maxAmplitude ?: 0
+                        (raw.toDouble() / 32767.0).coerceIn(0.0, 1.0)
+                    } catch (_: Exception) {
+                        0.0
+                    }
+                    result.success(amp)
                 }
                 "shareText" -> {
                     val title = call.argument<String>("title") ?: "XHARE"
@@ -164,7 +208,7 @@ class MainActivity : FlutterActivity() {
                             }
                         } catch (_: Exception) {
                             null
-                        } ?: "1.0.10"
+                        } ?: "1.0.11"
 
                         result.success(
                             mapOf(
@@ -187,9 +231,9 @@ class MainActivity : FlutterActivity() {
                                 "deviceModel" to "Android Device",
                                 "deviceCategory" to "Mobile",
                                 "osName" to "Android",
-                                "browserName" to "XHARE Android App v1.0.10",
+                                "browserName" to "XHARE Android App v1.0.11",
                                 "appPlatform" to "ANDROID_APP",
-                                "appVersion" to "1.0.10"
+                                "appVersion" to "1.0.11"
                             )
                         )
                     }
@@ -350,10 +394,9 @@ class MainActivity : FlutterActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (intent.getBooleanExtra("xhare_notification", false) || intent.hasExtra("google.message_id")) {
-            pushChannel?.invokeMethod("onNotificationOpen", null)
-            intent.removeExtra("xhare_notification")
-            intent.removeExtra("google.message_id")
+        val payload = extractNotificationPayload(intent)
+        if (payload != null) {
+            pushChannel?.invokeMethod("onNotificationOpen", payload)
         }
         val link = captureAuthLink(intent)
         if (link != null) {
@@ -366,16 +409,136 @@ class MainActivity : FlutterActivity() {
         if (requestCode == 9413) {
             pendingPushPermission?.success(grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED)
             pendingPushPermission = null
+        } else if (requestCode == 9415) {
+            val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+            val cb = pendingMicPermission
+            pendingMicPermission = null
+            if (granted) {
+                cb?.success(beginVoiceRecording())
+            } else {
+                cb?.success(mapOf("ok" to false, "error" to "Microphone permission denied. Allow mic access in Settings to send voice notes."))
+            }
         }
     }
 
     override fun onDestroy() {
         XhareMessagingService.onTokenChanged = null
+        XhareMessagingService.onPushReceived = null
+        XhareMessagingService.activeConversationId = null
+        abortVoiceRecording()
         pendingPushPermission?.success(false)
         pendingPushPermission = null
+        pendingMicPermission?.success(mapOf("ok" to false, "error" to "Activity closed"))
+        pendingMicPermission = null
         pendingSubtitleResult?.success(null)
         pendingSubtitleResult = null
         super.onDestroy()
+    }
+
+    private fun extractNotificationPayload(intent: Intent?): Map<String, String>? {
+        if (intent == null) return null
+        val hasMarker = intent.getBooleanExtra("xhare_notification", false) ||
+            intent.hasExtra("google.message_id") ||
+            !intent.getStringExtra("conversationId").isNullOrEmpty()
+        if (!hasMarker) return null
+        val payload = HashMap<String, String>()
+        for (key in XhareMessagingService.PAYLOAD_KEYS) {
+            val v = intent.getStringExtra(key)
+            if (!v.isNullOrEmpty()) payload[key] = v
+            intent.removeExtra(key)
+        }
+        intent.removeExtra("xhare_notification")
+        intent.removeExtra("google.message_id")
+        return payload
+    }
+
+    private fun beginVoiceRecording(): Map<String, Any> {
+        abortVoiceRecording()
+        return try {
+            val outFile = File(cacheDir, "xhare_voice_${System.currentTimeMillis()}.m4a")
+            val rec = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                MediaRecorder(this)
+            } else {
+                @Suppress("DEPRECATION")
+                MediaRecorder()
+            }
+            rec.setAudioSource(MediaRecorder.AudioSource.MIC)
+            rec.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            rec.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            rec.setAudioEncodingBitRate(64000)
+            rec.setAudioSamplingRate(44100)
+            rec.setAudioChannels(1)
+            rec.setMaxDuration(180_000) // 3 minute cap
+            rec.setOutputFile(outFile.absolutePath)
+            rec.prepare()
+            rec.start()
+            voiceRecorder = rec
+            voiceFile = outFile
+            voiceStartedAtMs = System.currentTimeMillis()
+            mapOf("ok" to true)
+        } catch (e: Exception) {
+            abortVoiceRecording()
+            mapOf("ok" to false, "error" to (e.message ?: "Could not start voice recording."))
+        }
+    }
+
+    private fun finishVoiceRecording(): Map<String, Any> {
+        val rec = voiceRecorder
+        val file = voiceFile
+        val elapsed = (System.currentTimeMillis() - voiceStartedAtMs).coerceAtLeast(0L)
+        voiceRecorder = null
+        voiceFile = null
+        voiceStartedAtMs = 0L
+        if (rec == null || file == null) {
+            return mapOf("ok" to false, "error" to "No active recording.")
+        }
+        try {
+            rec.stop()
+        } catch (_: Exception) {
+            // Short taps (<400ms) throw RuntimeException on MediaRecorder.stop()
+            try { rec.release() } catch (_: Exception) {}
+            try { file.delete() } catch (_: Exception) {}
+            return mapOf("ok" to false, "tooShort" to true, "error" to "Hold or record a little longer.")
+        }
+        try { rec.release() } catch (_: Exception) {}
+        return try {
+            if (!file.exists() || file.length() < 512) {
+                file.delete()
+                mapOf("ok" to false, "tooShort" to true, "error" to "Recording was too short.")
+            } else if (file.length() > 11 * 1024 * 1024) {
+                file.delete()
+                mapOf("ok" to false, "error" to "Voice note exceeds size limit.")
+            } else {
+                val bytes = file.readBytes()
+                file.delete()
+                val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                mapOf(
+                    "ok" to true,
+                    "durationMs" to elapsed.toInt(),
+                    "mimeType" to "audio/mp4",
+                    "sizeBytes" to bytes.size,
+                    "dataUri" to "data:audio/mp4;base64,$b64"
+                )
+            }
+        } catch (e: Exception) {
+            try { file.delete() } catch (_: Exception) {}
+            mapOf("ok" to false, "error" to (e.message ?: "Failed to save voice note."))
+        }
+    }
+
+    private fun abortVoiceRecording() {
+        val rec = voiceRecorder
+        val file = voiceFile
+        voiceRecorder = null
+        voiceFile = null
+        voiceStartedAtMs = 0L
+        if (rec != null) {
+            try { rec.stop() } catch (_: Exception) {}
+            try { rec.release() } catch (_: Exception) {}
+        }
+        if (file != null) {
+            try { file.delete() } catch (_: Exception) {}
+        }
     }
 
     private fun captureAuthLink(intent: Intent?): String? {

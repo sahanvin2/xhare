@@ -124,4 +124,54 @@ class XhareNativeBridgeImpl {
       return false;
     }
   }
+
+  static Future<void> setActiveConversation(String? conversationId) async {
+    if (defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      await _channel.invokeMethod<void>('setActiveConversation', {
+        'conversationId': conversationId ?? '',
+      });
+    } catch (_) {}
+  }
+
+  static Future<Map<String, dynamic>> startVoiceRecord() async {
+    if (defaultTargetPlatform != TargetPlatform.android) {
+      return {'ok': false, 'error': 'Voice recording is available on Android and xhare.cc web.'};
+    }
+    try {
+      final raw = await _channel.invokeMapMethod<String, dynamic>('startVoiceRecord');
+      return raw ?? {'ok': false, 'error': 'Could not start recording.'};
+    } catch (e) {
+      return {'ok': false, 'error': e.toString()};
+    }
+  }
+
+  static Future<Map<String, dynamic>> stopVoiceRecord() async {
+    if (defaultTargetPlatform != TargetPlatform.android) {
+      return {'ok': false, 'error': 'Unsupported platform.'};
+    }
+    try {
+      final raw = await _channel.invokeMapMethod<String, dynamic>('stopVoiceRecord');
+      return raw ?? {'ok': false, 'error': 'Could not finish recording.'};
+    } catch (e) {
+      return {'ok': false, 'error': e.toString()};
+    }
+  }
+
+  static Future<void> cancelVoiceRecord() async {
+    if (defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      await _channel.invokeMethod<void>('cancelVoiceRecord');
+    } catch (_) {}
+  }
+
+  static Future<double> getVoiceAmplitude() async {
+    if (defaultTargetPlatform != TargetPlatform.android) return 0.0;
+    try {
+      final raw = await _channel.invokeMethod<num>('getVoiceAmplitude');
+      return (raw?.toDouble() ?? 0.0).clamp(0.0, 1.0);
+    } catch (_) {
+      return 0.0;
+    }
+  }
 }

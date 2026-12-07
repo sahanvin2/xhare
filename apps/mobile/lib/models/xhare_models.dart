@@ -1312,6 +1312,59 @@ class XhareReplyPreview {
       );
 }
 
+class XhareChatAttachment {
+  final String id;
+  final String type; // image | audio
+  final String url;
+  final String key;
+  final String mimeType;
+  final int sizeBytes;
+  final int width;
+  final int height;
+  final int durationMs;
+
+  const XhareChatAttachment({
+    this.id = '',
+    required this.type,
+    required this.url,
+    this.key = '',
+    this.mimeType = '',
+    this.sizeBytes = 0,
+    this.width = 0,
+    this.height = 0,
+    this.durationMs = 0,
+  });
+
+  bool get isImage => type.toLowerCase() == 'image';
+  bool get isAudio => type.toLowerCase() == 'audio';
+
+  factory XhareChatAttachment.fromJson(Map<String, dynamic> json) =>
+      XhareChatAttachment(
+        id: (json['id'] ?? '').toString(),
+        type: (json['type'] ?? 'image').toString().toLowerCase() == 'audio'
+            ? 'audio'
+            : 'image',
+        url: AppConfig.resolveMediaUrl((json['url'] ?? '').toString()),
+        key: (json['key'] ?? '').toString(),
+        mimeType: (json['mimeType'] ?? json['mime_type'] ?? '').toString(),
+        sizeBytes: _asInt(json['sizeBytes'] ?? json['size_bytes']),
+        width: _asInt(json['width']),
+        height: _asInt(json['height']),
+        durationMs: _asInt(json['durationMs'] ?? json['duration_ms']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'type': type,
+        'url': url,
+        if (key.isNotEmpty) 'key': key,
+        if (mimeType.isNotEmpty) 'mimeType': mimeType,
+        if (sizeBytes > 0) 'sizeBytes': sizeBytes,
+        if (width > 0) 'width': width,
+        if (height > 0) 'height': height,
+        if (durationMs > 0) 'durationMs': durationMs,
+      };
+}
+
 class XhareMessage {
   final String id;
   final String conversationId;
@@ -1324,6 +1377,7 @@ class XhareMessage {
   final String? replyToId;
   final XhareReplyPreview? replyTo;
   final XhareChatSharedCard? sharedCard;
+  final List<XhareChatAttachment> attachments;
   final List<XhareMessageReaction> reactions;
 
   const XhareMessage({
@@ -1338,8 +1392,23 @@ class XhareMessage {
     this.replyToId,
     this.replyTo,
     this.sharedCard,
+    this.attachments = const [],
     this.reactions = const [],
   });
+
+  XhareChatAttachment? get imageAttachment {
+    for (final a in attachments) {
+      if (a.isImage && a.url.isNotEmpty) return a;
+    }
+    return null;
+  }
+
+  XhareChatAttachment? get audioAttachment {
+    for (final a in attachments) {
+      if (a.isAudio && a.url.isNotEmpty) return a;
+    }
+    return null;
+  }
 
   XhareMessage copyWith({
     List<XhareMessageReaction>? reactions,
@@ -1356,12 +1425,14 @@ class XhareMessage {
         replyToId: replyToId,
         replyTo: replyTo,
         sharedCard: sharedCard,
+        attachments: attachments,
         reactions: reactions ?? this.reactions,
       );
 
   factory XhareMessage.fromJson(Map<String, dynamic> json) {
     final rawCard = json['sharedCard'] ?? json['shared_card'];
     final rawReply = json['replyTo'];
+    final rawAttachments = json['attachments'];
     final rawReactions = json['reactions'];
     return XhareMessage(
       id: (json['id'] ?? '').toString(),
@@ -1381,6 +1452,13 @@ class XhareMessage {
       sharedCard: rawCard is Map && (rawCard['url'] ?? '').toString().isNotEmpty
           ? XhareChatSharedCard.fromJson(Map<String, dynamic>.from(rawCard))
           : null,
+      attachments: rawAttachments is List
+          ? rawAttachments
+              .whereType<Map>()
+              .map((e) => XhareChatAttachment.fromJson(Map<String, dynamic>.from(e)))
+              .where((a) => a.url.isNotEmpty)
+              .toList()
+          : const [],
       reactions: rawReactions is List
           ? rawReactions
               .whereType<Map>()

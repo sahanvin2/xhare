@@ -50,4 +50,16 @@ class XhareNativeBridgeImpl {
     required String displayName,
   }) async =>
       false;
+
+  static Future<void> setActiveConversation(String? conversationId) async {}
+
+  static Future<Map<String, dynamic>> startVoiceRecord() async =>
+      {'ok': false, 'error': 'Use xhare.cc desktop/mobile web or the Android app for voice notes.'};
+
+  static Future<Map<String, dynamic>> stopVoiceRecord() async =>
+      {'ok': false, 'error': 'Unsupported in Flutter web preview.'};
+
+  static Future<void> cancelVoiceRecord() async {}
+
+  static Future<double> getVoiceAmplitude() async => 0.0;
 }

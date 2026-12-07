@@ -224,8 +224,8 @@ export function VideoDownloaderView({ id }: { id: string }) {
 
   return (
     <PageShell className="max-w-4xl pb-16">
-      {/* Top breadcrumb & actions */}
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+      {/* Top breadcrumb & actions — reserve right room on desktop so fixed auth pills never overlap Share */}
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3 md:pr-48 2xl:pr-0">
         <Link
           href={watchHref}
           className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface-1 px-4 py-2 text-xs font-bold text-fg transition-all hover:border-fg/30 hover:bg-surface-2 active:scale-95 shadow-sm"

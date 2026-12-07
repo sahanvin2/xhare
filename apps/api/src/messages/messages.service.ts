@@ -1,7 +1,13 @@
+import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import * as fs from "node:fs/promises";
+import * as os from "node:os";
+import * as path from "node:path";
+import { promisify } from "node:util";
 import {
   BadRequestException,
   ForbiddenException,
+  Inject,
   Injectable,
   Logger,
   NotFoundException,
@@ -10,7 +16,24 @@ import {
 import { z } from "zod";
 import { MAX_MESSAGE } from "@xhare/config";
 import { MessageType, Prisma } from "@xhare/db";
+import { optimizeImageBuffer } from "../common/image-optimizer";
+import { STORAGE_PROVIDER, type StorageProvider } from "../common/providers/storage.provider";
+import { NotificationsService } from "../notifications/notifications.service";
 import { PrismaService } from "../prisma/prisma.service";
+
+const execFileAsync = promisify(execFile);
+
+export interface ChatAttachmentPayload {
+  id?: string;
+  type: "image" | "audio";
+  url: string;
+  key?: string;
+  mimeType?: string;
+  sizeBytes?: number;
+  width?: number;
+  height?: number;
+  durationMs?: number;
+}
 
 export type SharedCardKind =
   | "video"
@@ -75,12 +98,43 @@ const sharedCardSchema = z
   })
   .optional();
 
+const attachmentInputSchema = z
+  .object({
+    type: z.enum(["image", "audio"]),
+    url: z.string().min(1).max(1200),
+    key: z.string().max(400).optional(),
+    mimeType: z.string().max(120).optional(),
+    sizeBytes: z.number().int().min(0).max(20 * 1024 * 1024).optional(),
+    width: z.number().int().min(0).max(12000).optional(),
+    height: z.number().int().min(0).max(12000).optional(),
+    durationMs: z.number().int().min(0).max(600_000).optional(),
+  })
+  .optional();
+
+const uploadChatMediaSchema = z.object({
+  kind: z.enum(["image", "audio"]),
+  dataUri: z.string().min(16).max(22 * 1024 * 1024),
+  filename: z.string().max(160).optional(),
+  mimeType: z.string().max(120).optional(),
+  durationMs: z.number().int().min(0).max(600_000).optional(),
+  width: z.number().int().min(0).max(12000).optional(),
+  height: z.number().int().min(0).max(12000).optional(),
+});
+
 const sendMessageSchema = z.object({
   body: z.string().max(MAX_MESSAGE).optional().default(""),
   type: z.string().optional(),
   replyToId: z.string().min(1).max(120).optional().nullable(),
   sharedCard: sharedCardSchema.nullable(),
+  attachment: attachmentInputSchema.nullable(),
 });
+
+function formatVoiceDuration(durationMs?: number | null): string {
+  const sec = Math.max(0, Math.round((durationMs || 0) / 1000));
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${m}:${s < 10 ? "0" : ""}${s}`;
+}
 
 const toggleReactionSchema = z.object({
   emoji: z.string().trim().min(1).max(16),
@@ -321,7 +375,160 @@ export class MessagesService implements OnModuleInit {
   private readonly logger = new Logger(MessagesService.name);
   private schemaReady = false;
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Inject(STORAGE_PROVIDER) private readonly storage: StorageProvider,
+    private readonly notifications: NotificationsService,
+  ) {}
+
+  async getTotalUnreadCount(userId: string): Promise<{ count: number }> {
+    const rows = await this.prisma.client.$queryRaw<Array<{ cnt: bigint | number }>>(Prisma.sql`
+      SELECT COUNT(*)::int AS cnt
+      FROM messages m
+      JOIN conversation_members cm
+        ON cm.conversation_id = m.conversation_id AND cm.user_id = ${userId}
+      WHERE cm.deleted_at IS NULL
+        AND m.deleted_at IS NULL
+        AND m.sender_id <> ${userId}
+        AND (cm.last_read_at IS NULL OR m.created_at > cm.last_read_at)
+    `);
+    const count = Math.min(999, Math.max(0, Number(rows[0]?.cnt ?? 0) || 0));
+    return { count };
+  }
+
+  async uploadChatMedia(userId: string, raw: unknown) {
+    const parsed = uploadChatMediaSchema.safeParse(raw);
+    if (!parsed.success) {
+      throw new BadRequestException("Invalid chat attachment payload.");
+    }
+    const { kind, dataUri, durationMs, width, height } = parsed.data;
+    const match = /^data:([^;,]+);base64,([A-Za-z0-9+/=\s]+)$/i.exec(dataUri.trim());
+    if (!match) {
+      throw new BadRequestException("Attachment must be a base64 data URI.");
+    }
+    const detectedMime = (parsed.data.mimeType || match[1] || "").split(";")[0]!.trim().toLowerCase();
+    const rawBuffer = Buffer.from(match[2]!.replace(/\s+/g, ""), "base64");
+    if (rawBuffer.length === 0) {
+      throw new BadRequestException("Attachment file is empty.");
+    }
+    const maxBytes = kind === "image" ? 12 * 1024 * 1024 : 12 * 1024 * 1024;
+    if (rawBuffer.length > maxBytes) {
+      throw new BadRequestException("Attachment exceeds 12 MB limit.");
+    }
+
+    const cleanUser = userId.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 48) || "user";
+    const id = randomUUID().replace(/-/g, "").slice(0, 20);
+    const apiOrigin = (process.env.NEXT_PUBLIC_SITE_URL || "https://xhare.cc").replace(/\/+$/, "");
+
+    if (kind === "image") {
+      const allowedImg = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif", "image/heic", "image/heif"]);
+      const inMime = allowedImg.has(detectedMime) ? (detectedMime === "image/jpg" ? "image/jpeg" : detectedMime) : "image/jpeg";
+      let outBuf: Buffer = rawBuffer;
+      let outMime = inMime;
+      let outExt = inMime === "image/png" ? ".png" : inMime === "image/webp" ? ".webp" : inMime === "image/gif" ? ".gif" : ".jpg";
+
+      if (inMime !== "image/gif") {
+        try {
+          const opt = await optimizeImageBuffer(rawBuffer, inMime, { maxWidth: 1600, quality: 84 });
+          outBuf = opt.buffer;
+          outMime = opt.contentType;
+          outExt = outMime === "image/webp" ? ".webp" : outMime === "image/png" ? ".png" : ".jpg";
+        } catch {
+          // Keep original image buffer if sharp cannot transform (e.g. exotic HEIC).
+        }
+      }
+
+      const key = `uploads/chat-images/${cleanUser}/${Date.now()}-${id}${outExt}`;
+      await this.storage.uploadBuffer(key, outBuf, outMime);
+      const url = `${apiOrigin}/api/v1/media/view?key=${encodeURIComponent(key)}`;
+      return {
+        ok: true,
+        type: "image" as const,
+        key,
+        url,
+        mimeType: outMime,
+        sizeBytes: outBuf.length,
+        ...(width ? { width } : {}),
+        ...(height ? { height } : {}),
+      };
+    }
+
+    // Voice note (audio)
+    const allowedAudio = new Set([
+      "audio/mp4",
+      "audio/m4a",
+      "audio/x-m4a",
+      "audio/aac",
+      "audio/mpeg",
+      "audio/mp3",
+      "audio/webm",
+      "audio/ogg",
+      "audio/opus",
+      "audio/wav",
+      "audio/x-wav",
+      "audio/3gpp",
+      "video/webm", // Chrome occasionally labels audio-only MediaRecorder blob as video/webm
+    ]);
+    if (!allowedAudio.has(detectedMime)) {
+      throw new BadRequestException(`Unsupported voice note format: ${detectedMime || "unknown"}`);
+    }
+
+    let outBuf: Buffer = rawBuffer;
+    let outMime = detectedMime === "video/webm" ? "audio/webm" : detectedMime === "audio/x-m4a" || detectedMime === "audio/m4a" ? "audio/mp4" : detectedMime;
+    let outExt =
+      outMime === "audio/mp4"
+        ? ".m4a"
+        : outMime === "audio/aac"
+          ? ".aac"
+          : outMime === "audio/mpeg" || outMime === "audio/mp3"
+            ? ".mp3"
+            : outMime === "audio/ogg" || outMime === "audio/opus"
+              ? ".ogg"
+              : outMime === "audio/wav" || outMime === "audio/x-wav"
+                ? ".wav"
+                : outMime === "audio/3gpp"
+                  ? ".3gp"
+                  : ".webm";
+
+    // Transcode webm/ogg/wav/3gp voice notes to universal AAC .m4a so Android, iOS, Safari,
+    // Chrome, Edge, and Firefox all play voice notes with zero codec failures.
+    if (outExt === ".webm" || outExt === ".ogg" || outExt === ".wav" || outExt === ".3gp") {
+      const tmpIn = path.join(os.tmpdir(), `xhare_vn_${id}_in${outExt}`);
+      const tmpOut = path.join(os.tmpdir(), `xhare_vn_${id}_out.m4a`);
+      try {
+        await fs.writeFile(tmpIn, rawBuffer);
+        await execFileAsync(
+          "ffmpeg",
+          ["-y", "-i", tmpIn, "-vn", "-c:a", "aac", "-b:a", "64k", "-ac", "1", "-ar", "44100", "-movflags", "+faststart", tmpOut],
+          { timeout: 20_000 },
+        );
+        const transcoded = await fs.readFile(tmpOut);
+        if (transcoded.length > 256) {
+          outBuf = transcoded;
+          outMime = "audio/mp4";
+          outExt = ".m4a";
+        }
+      } catch (err) {
+        this.logger.warn(`Voice note ffmpeg transcode skipped (${outExt}): ${err instanceof Error ? err.message : String(err)}`);
+      } finally {
+        await fs.unlink(tmpIn).catch(() => {});
+        await fs.unlink(tmpOut).catch(() => {});
+      }
+    }
+
+    const key = `uploads/chat-audio/${cleanUser}/${Date.now()}-${id}${outExt}`;
+    await this.storage.uploadBuffer(key, outBuf, outMime);
+    const url = `${apiOrigin}/api/v1/media/view?key=${encodeURIComponent(key)}`;
+    return {
+      ok: true,
+      type: "audio" as const,
+      key,
+      url,
+      mimeType: outMime,
+      sizeBytes: outBuf.length,
+      durationMs: Math.max(0, Math.min(600_000, Number(durationMs) || 0)),
+    };
+  }
 
   async onModuleInit(): Promise<void> {
     await this.ensureExtendedSchema();
@@ -561,17 +768,29 @@ export class MessagesService implements OnModuleInit {
       .map((m) => m.conversation.messages[0]?.id)
       .filter((id): id is string => Boolean(id));
     const cardByMsgId = new Map<string, SharedCardPayload>();
+    const attByMsgId = new Map<string, { type: string; durationMs: number | null }>();
     if (lastMsgIds.length > 0) {
-      const cardRows = await this.prisma.client.$queryRaw<
-        Array<{ id: string; shared_card: SharedCardPayload | null }>
-      >(Prisma.sql`
-        SELECT id, shared_card
-        FROM messages
-        WHERE id IN (${Prisma.join(lastMsgIds)})
-          AND shared_card IS NOT NULL
-      `);
+      const [cardRows, attRows] = await Promise.all([
+        this.prisma.client.$queryRaw<
+          Array<{ id: string; shared_card: SharedCardPayload | null }>
+        >(Prisma.sql`
+          SELECT id, shared_card
+          FROM messages
+          WHERE id IN (${Prisma.join(lastMsgIds)})
+            AND shared_card IS NOT NULL
+        `),
+        this.prisma.client.messageAttachment.findMany({
+          where: { messageId: { in: lastMsgIds } },
+          select: { messageId: true, type: true, durationMs: true },
+        }),
+      ]);
       for (const r of cardRows) {
         if (r.shared_card) cardByMsgId.set(r.id, r.shared_card);
+      }
+      for (const a of attRows) {
+        if (!attByMsgId.has(a.messageId)) {
+          attByMsgId.set(a.messageId, { type: a.type, durationMs: a.durationMs });
+        }
       }
     }
 
@@ -601,8 +820,22 @@ export class MessagesService implements OnModuleInit {
       const conv = m.conversation;
       const lastMsg = conv.messages[0];
       const storedCard = lastMsg ? cardByMsgId.get(lastMsg.id) ?? null : null;
+      const storedAtt = lastMsg ? attByMsgId.get(lastMsg.id) ?? null : null;
       let lastMessagePreview = lastMsg?.body || "";
-      if (storedCard) {
+      if (storedAtt) {
+        const rawNote = (lastMsg?.body || "").trim();
+        const isPlaceholder = rawNote === "📷 Photo" || rawNote.startsWith("🎤 Voice message");
+        if (storedAtt.type.toLowerCase() === "image" || lastMsg?.type === MessageType.IMAGE) {
+          lastMessagePreview = rawNote && !isPlaceholder ? `📷 ${rawNote.slice(0, 80)}` : "📷 Photo";
+        } else {
+          const dur = storedAtt.durationMs ? ` (${formatVoiceDuration(storedAtt.durationMs)})` : "";
+          lastMessagePreview = `🎤 Voice message${dur}`;
+        }
+      } else if (lastMsg?.type === MessageType.IMAGE && !lastMessagePreview.trim()) {
+        lastMessagePreview = "📷 Photo";
+      } else if (lastMsg?.type === MessageType.AUDIO && !storedCard && !lastMessagePreview.trim()) {
+        lastMessagePreview = "🎤 Voice message";
+      } else if (storedCard) {
         lastMessagePreview = summarizeCardPreview(storedCard);
       } else if (lastMsg?.body) {
         const ref = parseSharedUrlFromBody(lastMsg.body);
@@ -1031,7 +1264,7 @@ export class MessagesService implements OnModuleInit {
     if (rows.length === 0) return [];
     const ids = rows.map((r) => r.id);
 
-    const [extRows, reactionMap] = await Promise.all([
+    const [extRows, reactionMap, attachmentRows] = await Promise.all([
       this.prisma.client.$queryRaw<
         Array<{ id: string; reply_to_id: string | null; shared_card: SharedCardPayload | null }>
       >(Prisma.sql`
@@ -1040,7 +1273,31 @@ export class MessagesService implements OnModuleInit {
         WHERE id IN (${Prisma.join(ids)})
       `),
       this.getReactionSummaries(ids),
+      this.prisma.client.messageAttachment.findMany({
+        where: { messageId: { in: ids } },
+        orderBy: { createdAt: "asc" },
+      }),
     ]);
+
+    const attachmentsByMsgId = new Map<string, ChatAttachmentPayload[]>();
+    for (const a of attachmentRows) {
+      const list = attachmentsByMsgId.get(a.messageId) ?? [];
+      const resolvedUrl = a.url ? resolveMediaUrl(a.url) || a.url : (a.key ? resolveMediaUrl(a.key) || "" : "");
+      if (resolvedUrl) {
+        list.push({
+          id: a.id,
+          type: a.type.toLowerCase() === "audio" ? "audio" : "image",
+          url: resolvedUrl,
+          ...(a.key ? { key: a.key } : {}),
+          ...(a.mimeType ? { mimeType: a.mimeType } : {}),
+          ...(a.sizeBytes != null ? { sizeBytes: a.sizeBytes } : {}),
+          ...(a.width != null ? { width: a.width } : {}),
+          ...(a.height != null ? { height: a.height } : {}),
+          ...(a.durationMs != null ? { durationMs: a.durationMs } : {}),
+        });
+        attachmentsByMsgId.set(a.messageId, list);
+      }
+    }
 
     const extById = new Map(extRows.map((e) => [e.id, e]));
     const replyIds = Array.from(
@@ -1053,6 +1310,7 @@ export class MessagesService implements OnModuleInit {
         Array<{
           id: string;
           sender_id: string;
+          type: string | null;
           body: string | null;
           deleted_at: Date | null;
           shared_card: SharedCardPayload | null;
@@ -1060,18 +1318,23 @@ export class MessagesService implements OnModuleInit {
           username: string | null;
         }>
       >(Prisma.sql`
-        SELECT m.id, m.sender_id, m.body, m.deleted_at, m.shared_card, u.display_name, u.username
+        SELECT m.id, m.sender_id, m.type::text AS type, m.body, m.deleted_at, m.shared_card, u.display_name, u.username
         FROM messages m
         LEFT JOIN users u ON u.id = m.sender_id
         WHERE m.id IN (${Prisma.join(replyIds)})
       `);
       for (const rr of rRows) {
         const card = rr.shared_card;
+        const rType = (rr.type || "TEXT").toUpperCase();
         const text = rr.deleted_at
           ? "Message unsent"
-          : card
-            ? extractCleanCaption(rr.body || "", card) || summarizeCardPreview(card)
-            : (rr.body || "").slice(0, 140);
+          : rType === "IMAGE"
+            ? (rr.body && rr.body !== "📷 Photo" ? `📷 ${rr.body}` : "📷 Photo")
+            : rType === "AUDIO" && !card
+              ? "🎤 Voice message"
+              : card
+                ? extractCleanCaption(rr.body || "", card) || summarizeCardPreview(card)
+                : (rr.body || "").slice(0, 140);
         replyMap.set(rr.id, {
           id: rr.id,
           senderId: rr.sender_id,
@@ -1117,7 +1380,14 @@ export class MessagesService implements OnModuleInit {
       const ext = extById.get(row.id);
       const card = hydratedCards.get(row.id) ?? null;
       const body = this.decryptBody(row.body || "");
-      const cleanBody = extractCleanCaption(body, card);
+      const attachments = attachmentsByMsgId.get(row.id) ?? [];
+      let cleanBody = extractCleanCaption(body, card);
+      if (attachments.length > 0) {
+        const trimmed = cleanBody.trim();
+        if (trimmed === "📷 Photo" || /^🎤 Voice message(?:\s*\(\d+:\d{2}\))?$/.test(trimmed)) {
+          cleanBody = "";
+        }
+      }
       const replyToId = ext?.reply_to_id ?? null;
       return {
         ...row,
@@ -1126,6 +1396,7 @@ export class MessagesService implements OnModuleInit {
         replyToId,
         replyTo: replyToId ? replyMap.get(replyToId) ?? null : null,
         sharedCard: card,
+        attachments,
         reactions: reactionMap.get(row.id) ?? [],
         sender: row.sender
           ? {
@@ -1196,9 +1467,28 @@ export class MessagesService implements OnModuleInit {
       }
     }
 
+    const attachmentInput = input.attachment ?? null;
+    if (attachmentInput) {
+      const u = attachmentInput.url.trim();
+      const allowedUrl =
+        u.startsWith("https://xhare.cc/") ||
+        u.startsWith("https://cdn.xhare.cc/") ||
+        u.startsWith("/api/v1/media/view?");
+      if (!allowedUrl) {
+        throw new BadRequestException("Invalid chat attachment URL.");
+      }
+    }
+
+    const attachmentFallbackText = attachmentInput
+      ? attachmentInput.type === "image"
+        ? "📷 Photo"
+        : `🎤 Voice message${attachmentInput.durationMs ? ` (${formatVoiceDuration(attachmentInput.durationMs)})` : ""}`
+      : "";
+
     const bodyText =
       input.body.trim() ||
-      (resolvedCard ? `${resolvedCard.title}\n${resolvedCard.url}` : "");
+      (resolvedCard ? `${resolvedCard.title}\n${resolvedCard.url}` : "") ||
+      attachmentFallbackText;
     if (!bodyText) {
       throw new BadRequestException("Message cannot be empty.");
     }
@@ -1213,13 +1503,17 @@ export class MessagesService implements OnModuleInit {
     }
 
     const reqType = (input.type || "").toUpperCase();
-    const messageType: MessageType = VALID_MESSAGE_TYPES.has(reqType)
-      ? (reqType as MessageType)
-      : resolvedCard?.kind === "video"
-        ? MessageType.VIDEO
-        : resolvedCard?.kind === "music"
-          ? MessageType.AUDIO
-          : MessageType.TEXT;
+    const messageType: MessageType = attachmentInput
+      ? attachmentInput.type === "image"
+        ? MessageType.IMAGE
+        : MessageType.AUDIO
+      : VALID_MESSAGE_TYPES.has(reqType)
+        ? (reqType as MessageType)
+        : resolvedCard?.kind === "video"
+          ? MessageType.VIDEO
+          : resolvedCard?.kind === "music"
+            ? MessageType.AUDIO
+            : MessageType.TEXT;
 
     const message = await this.prisma.client.message.create({
       data: {
@@ -1235,6 +1529,25 @@ export class MessagesService implements OnModuleInit {
       },
     });
 
+    if (attachmentInput) {
+      const normalizedAttUrl = attachmentInput.url.startsWith("/")
+        ? `${(process.env.NEXT_PUBLIC_SITE_URL || "https://xhare.cc").replace(/\/+$/, "")}${attachmentInput.url}`
+        : attachmentInput.url;
+      await this.prisma.client.messageAttachment.create({
+        data: {
+          messageId: message.id,
+          type: attachmentInput.type,
+          url: normalizedAttUrl,
+          key: attachmentInput.key ?? null,
+          mimeType: attachmentInput.mimeType ?? null,
+          sizeBytes: attachmentInput.sizeBytes ?? null,
+          width: attachmentInput.width ?? null,
+          height: attachmentInput.height ?? null,
+          durationMs: attachmentInput.durationMs ?? null,
+        },
+      });
+    }
+
     if (validReplyToId || resolvedCard) {
       await this.prisma.client.$executeRaw(Prisma.sql`
         UPDATE messages
@@ -1249,8 +1562,69 @@ export class MessagesService implements OnModuleInit {
       data: { lastMessageId: message.id, lastMessageAt: message.createdAt },
     });
 
+    // Dispatch non-blocking push notifications (FCM + Web Push + in-app) to other non-muted members.
+    const senderName = message.sender?.displayName || message.sender?.username || "Someone";
+    const senderUsername = message.sender?.username || "user";
+    const senderAvatar = resolveMediaUrl(message.sender?.avatarKey) || "";
+    const rawCaption = input.body.trim();
+    const pushBody = attachmentInput
+      ? attachmentInput.type === "image"
+        ? rawCaption
+          ? `📷 ${rawCaption.slice(0, 120)}`
+          : "📷 Sent a photo"
+        : `🎤 Voice message${attachmentInput.durationMs ? ` (${formatVoiceDuration(attachmentInput.durationMs)})` : ""}`
+      : resolvedCard
+        ? summarizeCardPreview(resolvedCard).slice(0, 140)
+        : bodyText.slice(0, 140);
+
+    void this.prisma.client.conversationMember
+      .findMany({
+        where: { conversationId, userId: { not: userId }, deletedAt: null, muted: false },
+        select: { userId: true },
+      })
+      .then((recipients) =>
+        Promise.all(
+          recipients.map((rec) =>
+            this.notifications
+              .dispatch({
+                userId: rec.userId,
+                type: "MESSAGE",
+                actorId: userId,
+                title: senderName,
+                body: pushBody,
+                data: {
+                  type: "MESSAGE",
+                  targetType: "conversation",
+                  targetId: conversationId,
+                  targetUrl: `/messages?conv=${encodeURIComponent(conversationId)}`,
+                  url: `/messages?conv=${encodeURIComponent(conversationId)}`,
+                  conversationId,
+                  messageId: message.id,
+                  senderId: userId,
+                  senderName,
+                  senderUsername,
+                  senderAvatar,
+                },
+              })
+              .catch(() => {}),
+          ),
+        ),
+      )
+      .catch(() => {});
+
     const [enriched] = await this.enrichMessages([message]);
-    return enriched ?? { ...message, body: bodyText, cleanBody: bodyText, replyToId: validReplyToId, replyTo: null, sharedCard: resolvedCard, reactions: [] };
+    return (
+      enriched ?? {
+        ...message,
+        body: bodyText,
+        cleanBody: attachmentInput ? rawCaption : bodyText,
+        replyToId: validReplyToId,
+        replyTo: null,
+        sharedCard: resolvedCard,
+        attachments: [],
+        reactions: [],
+      }
+    );
   }
 
   /**

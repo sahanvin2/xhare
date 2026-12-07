@@ -18,6 +18,18 @@ export class MessagesController {
     return this.messages.listContacts(userId, q);
   }
 
+  @Get("unread-count")
+  @ApiBearerAuth()
+  unreadCount(@CurrentUser("id") userId: string) {
+    return this.messages.getTotalUnreadCount(userId);
+  }
+
+  @Post("media")
+  @ApiBearerAuth()
+  uploadMedia(@CurrentUser("id") userId: string, @Body() body: unknown) {
+    return this.messages.uploadChatMedia(userId, body);
+  }
+
   @Get("quick-share")
   @ApiBearerAuth()
   quickShare(@Query("q") q?: string) {
@@ -90,7 +102,9 @@ export class MessagesController {
 
   @Post("conversations/:id/read")
   @ApiBearerAuth()
-  markRead(@CurrentUser("id") userId: string, @Param("id") conversationId: string) {
-    return this.messages.markRead(userId, conversationId);
+  async markRead(@CurrentUser("id") userId: string, @Param("id") conversationId: string) {
+    const result = await this.messages.markRead(userId, conversationId);
+    await this.gateway.broadcastRead(conversationId, userId);
+    return result;
   }
 }

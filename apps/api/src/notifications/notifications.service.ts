@@ -320,7 +320,7 @@ function buildTargetUrl(
     case "wallet":
       return "/wallet";
     case "conversation":
-      return "/messages";
+      return targetId ? `/messages?conv=${encodeURIComponent(targetId)}` : "/messages";
     case "live":
       return "/live";
     case "studio":

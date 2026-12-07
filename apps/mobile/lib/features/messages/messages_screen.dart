@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../core/config/app_config.dart';
@@ -8,6 +9,7 @@ import '../../core/socket/socket_service.dart';
 import '../../core/theme/xhare_icons.dart';
 import '../../core/theme/xhare_theme.dart';
 import '../../models/xhare_models.dart';
+import '../../services/xhare_native_bridge.dart';
 import '../../services/xhare_repository.dart';
 import '../../state/app_state.dart';
 import '../../widgets/xhare_widgets.dart';
@@ -18,6 +20,7 @@ import '../music/music_hub_screen.dart';
 import '../posts/post_detail_screen.dart';
 import '../profile/public_profile_screen.dart';
 import '../videos/video_watch_screen.dart';
+import 'chat_media_widgets.dart';
 
 /// Direct Messaging screen wired to `/messages/*` REST + `/messages` Socket.IO
 /// with Quick Contacts bar, real-time messaging, and centered Login prompt for guests.
@@ -34,6 +37,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
   List<XhareAuthor> _quickContacts = [];
   bool _loading = true;
   StreamSubscription<Map<String, dynamic>>? _msgSub;
+  StreamSubscription<Map<String, dynamic>>? _readSub;
   String? _loadedUserId;
 
   @override
@@ -52,11 +56,15 @@ class _MessagesScreenState extends State<MessagesScreen> {
     _msgSub = SocketService.instance.messageEvents.listen((_) {
       if (mounted) _load();
     });
+    _readSub = SocketService.instance.readEvents.listen((_) {
+      if (mounted) _load();
+    });
   }
 
   @override
   void dispose() {
     _msgSub?.cancel();
+    _readSub?.cancel();
     super.dispose();
   }
 
@@ -77,8 +85,11 @@ class _MessagesScreenState extends State<MessagesScreen> {
         _repo.fetchContacts().catchError((_) => <XhareAuthor>[]),
       ]);
       if (mounted) {
+        final convList = results[0] as List<XhareConversation>;
+        final totalUnread = convList.fold<int>(0, (sum, c) => sum + c.unreadCount);
+        XhareStateScope.of(context).setUnreadMessages(totalUnread);
         setState(() {
-          _convs = results[0] as List<XhareConversation>;
+          _convs = convList;
           _quickContacts = (results[1] as List<XhareAuthor>).take(12).toList();
           _loading = false;
         });
@@ -454,6 +465,15 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
   Timer? _peerTypingTimer;
   Timer? _highlightTimer;
   Timer? _heartTimer;
+  bool _hasDraftText = false;
+  Uint8List? _pendingPhotoBytes;
+  String? _pendingPhotoName;
+  bool _recordingVoice = false;
+  bool _uploadingMedia = false;
+  Duration _recordElapsed = Duration.zero;
+  DateTime? _recordStartedAt;
+  Timer? _recordTimer;
+  final List<double> _recordLevels = <double>[];
 
   StreamSubscription<Map<String, dynamic>>? _sub;
   StreamSubscription<Map<String, dynamic>>? _rxSub;
@@ -464,6 +484,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
   void initState() {
     super.initState();
     SocketService.instance.joinConversation(widget.conversation.id);
+    unawaited(XhareNativeBridge.setActiveConversation(widget.conversation.id));
     _sub = SocketService.instance.messageEvents.listen((raw) {
       if (raw['conversationId']?.toString() != widget.conversation.id) return;
       final msg = XhareMessage.fromJson(raw);
@@ -530,6 +551,12 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
   void dispose() {
     SocketService.instance.sendTyping(widget.conversation.id, false);
     SocketService.instance.leaveConversation(widget.conversation.id);
+    unawaited(XhareNativeBridge.setActiveConversation(null));
+    if (_recordingVoice) {
+      unawaited(XhareNativeBridge.cancelVoiceRecord());
+    }
+    _recordTimer?.cancel();
+    unawaited(XhareVoicePlaybackHub.instance.stopAll());
     _sub?.cancel();
     _rxSub?.cancel();
     _delSub?.cancel();
@@ -549,6 +576,10 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
       final list = await _repo.fetchMessages(widget.conversation.id);
       await _repo.markConversationRead(widget.conversation.id);
       if (mounted) {
+        if (widget.conversation.unreadCount > 0) {
+          XhareStateScope.of(context).decrementUnreadMessages(widget.conversation.unreadCount);
+        }
+        unawaited(XhareStateScope.of(context).refreshUnreadMessageCount());
         setState(() {
           _messages = list;
           _loading = false;
@@ -606,17 +637,221 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
     SocketService.instance.sendTyping(widget.conversation.id, typing);
   }
 
+  Future<void> _pickPhoto() async {
+    if (_sending || _uploadingMedia || _recordingVoice) return;
+    final palette = context.palette;
+    final source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Container(
+        padding: const EdgeInsets.fromLTRB(18, 12, 18, 22),
+        decoration: BoxDecoration(
+          color: palette.surface1,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+          border: Border.all(color: palette.border),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 38,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: 14),
+                decoration: BoxDecoration(
+                  color: palette.border,
+                  borderRadius: BorderRadius.circular(99),
+                ),
+              ),
+              ListTile(
+                leading: const CircleAvatar(
+                  backgroundColor: Color(0x26FE2C55),
+                  child: Icon(XhareIcons.picture, size: 18, color: XhareColors.primary),
+                ),
+                title: const Text('Photo Library', style: TextStyle(fontWeight: FontWeight.w800)),
+                subtitle: Text('Pick a photo to send in chat', style: TextStyle(fontSize: 12, color: palette.textMuted)),
+                onTap: () => Navigator.of(ctx).pop(ImageSource.gallery),
+              ),
+              ListTile(
+                leading: const CircleAvatar(
+                  backgroundColor: Color(0x2625F4EE),
+                  child: Icon(Icons.photo_camera_outlined, size: 19, color: XhareColors.accent),
+                ),
+                title: const Text('Take Photo', style: TextStyle(fontWeight: FontWeight.w800)),
+                subtitle: Text('Capture with your camera', style: TextStyle(fontSize: 12, color: palette.textMuted)),
+                onTap: () => Navigator.of(ctx).pop(ImageSource.camera),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (source == null || !mounted) return;
+    try {
+      final picker = ImagePicker();
+      final picked = await picker.pickImage(
+        source: source,
+        maxWidth: 1600,
+        maxHeight: 1600,
+        imageQuality: 85,
+      );
+      if (picked == null || !mounted) return;
+      final bytes = await picked.readAsBytes();
+      if (bytes.length > 11 * 1024 * 1024) {
+        if (mounted) showXhareToast(context, 'Photo exceeds 11 MB limit.', isError: true);
+        return;
+      }
+      if (!mounted) return;
+      setState(() {
+        _pendingPhotoBytes = bytes;
+        _pendingPhotoName = picked.name;
+      });
+    } catch (e) {
+      if (mounted) showXhareToast(context, 'Could not pick photo: $e', isError: true);
+    }
+  }
+
+  Future<void> _startVoiceRecording() async {
+    if (_sending || _uploadingMedia || _recordingVoice) return;
+    unawaited(XhareVoicePlaybackHub.instance.stopAll());
+    HapticFeedback.mediumImpact();
+    final res = await XhareNativeBridge.startVoiceRecord();
+    if (!mounted) return;
+    if (res['ok'] != true) {
+      showXhareToast(
+        context,
+        (res['error'] ?? 'Could not start voice recording.').toString(),
+        isError: true,
+      );
+      return;
+    }
+    _recordTimer?.cancel();
+    _recordLevels
+      ..clear()
+      ..addAll(const [0.16, 0.2, 0.14]);
+    _recordStartedAt = DateTime.now();
+    setState(() {
+      _recordingVoice = true;
+      _recordElapsed = Duration.zero;
+    });
+    _recordTimer = Timer.periodic(const Duration(milliseconds: 140), (_) async {
+      if (!mounted || !_recordingVoice) return;
+      final started = _recordStartedAt ?? DateTime.now();
+      final elapsed = DateTime.now().difference(started);
+      final amp = await XhareNativeBridge.getVoiceAmplitude();
+      if (!mounted || !_recordingVoice) return;
+      setState(() {
+        _recordElapsed = elapsed;
+        _recordLevels.add(0.14 + amp * 0.86);
+        if (_recordLevels.length > 48) _recordLevels.removeAt(0);
+      });
+      if (elapsed.inSeconds >= 178) {
+        unawaited(_sendVoiceRecording());
+      }
+    });
+  }
+
+  Future<void> _cancelVoiceRecording() async {
+    _recordTimer?.cancel();
+    _recordTimer = null;
+    await XhareNativeBridge.cancelVoiceRecord();
+    if (mounted) {
+      setState(() {
+        _recordingVoice = false;
+        _recordElapsed = Duration.zero;
+        _recordLevels.clear();
+      });
+    }
+  }
+
+  Future<void> _sendVoiceRecording() async {
+    if (!_recordingVoice || _uploadingMedia) return;
+    _recordTimer?.cancel();
+    _recordTimer = null;
+    setState(() => _uploadingMedia = true);
+    final reply = _replyingTo;
+    try {
+      final res = await XhareNativeBridge.stopVoiceRecord();
+      if (!mounted) return;
+      if (res['ok'] != true) {
+        setState(() {
+          _recordingVoice = false;
+          _uploadingMedia = false;
+          _recordElapsed = Duration.zero;
+        });
+        showXhareToast(
+          context,
+          (res['error'] ?? 'Voice note could not be recorded.').toString(),
+          isError: res['tooShort'] != true,
+        );
+        return;
+      }
+      final dataUri = (res['dataUri'] ?? '').toString();
+      final durationMs = (res['durationMs'] is num) ? (res['durationMs'] as num).toInt() : _recordElapsed.inMilliseconds;
+      final uploaded = await _repo.uploadChatMedia(
+        kind: 'audio',
+        dataUri: dataUri,
+        filename: 'voice_${DateTime.now().millisecondsSinceEpoch}.m4a',
+        mimeType: (res['mimeType'] ?? 'audio/mp4').toString(),
+        durationMs: durationMs,
+      );
+      final created = await _repo.sendMessage(
+        widget.conversation.id,
+        '',
+        replyToId: reply?.id,
+        attachment: uploaded,
+        type: 'AUDIO',
+      );
+      if (mounted) {
+        setState(() {
+          _recordingVoice = false;
+          _uploadingMedia = false;
+          _recordElapsed = Duration.zero;
+          _recordLevels.clear();
+          _replyingTo = null;
+          if (!_messages.any((m) => m.id == created.id)) {
+            _messages = [..._messages, created];
+          }
+        });
+        _scrollToBottom(animate: true);
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _recordingVoice = false;
+          _uploadingMedia = false;
+          _recordElapsed = Duration.zero;
+          _recordLevels.clear();
+        });
+        showXhareToast(context, e.toString(), isError: true);
+      }
+    }
+  }
+
   Future<void> _send({XhareChatSharedCard? card}) async {
     final text = _ctrl.text.trim();
-    if (text.isEmpty && card == null) return;
-    if (_sending) return;
+    final photoBytes = _pendingPhotoBytes;
+    final photoName = _pendingPhotoName;
+    if (text.isEmpty && card == null && photoBytes == null) return;
+    if (_sending || _uploadingMedia) return;
     final reply = _replyingTo;
     setState(() {
       _sending = true;
+      _uploadingMedia = photoBytes != null;
       _replyingTo = null;
     });
     _emitTyping(false);
     try {
+      XhareChatAttachment? uploadedAtt;
+      if (photoBytes != null) {
+        final dataUri = XhareRepository.encodeImageDataUri(photoBytes, photoName ?? 'photo.jpg');
+        uploadedAtt = await _repo.uploadChatMedia(
+          kind: 'image',
+          dataUri: dataUri,
+          filename: photoName ?? 'photo.jpg',
+        );
+      }
       final body = card != null
           ? (text.isNotEmpty ? '$text\n${card.url}' : '${card.title}\n${card.url}')
           : text;
@@ -625,14 +860,20 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
         body,
         replyToId: reply?.id,
         sharedCard: card,
-        type: card?.kind == 'video' ? 'VIDEO' : null,
+        attachment: uploadedAtt,
+        type: uploadedAtt != null ? 'IMAGE' : (card?.kind == 'video' ? 'VIDEO' : null),
       );
       if (mounted) {
         _ctrl.clear();
-        if (!_messages.any((m) => m.id == created.id)) {
-          setState(() => _messages = [..._messages, created]);
-          _scrollToBottom(animate: true);
-        }
+        setState(() {
+          _hasDraftText = false;
+          _pendingPhotoBytes = null;
+          _pendingPhotoName = null;
+          if (!_messages.any((m) => m.id == created.id)) {
+            _messages = [..._messages, created];
+          }
+        });
+        _scrollToBottom(animate: true);
       }
     } catch (e) {
       if (mounted) {
@@ -640,7 +881,12 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
         showXhareToast(context, e.toString(), isError: true);
       }
     } finally {
-      if (mounted) setState(() => _sending = false);
+      if (mounted) {
+        setState(() {
+          _sending = false;
+          _uploadingMedia = false;
+        });
+      }
     }
   }
 
@@ -711,8 +957,12 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
     HapticFeedback.selectionClick();
     final me = XhareStateScope.of(context).me;
     final bodyPreview = (msg.cleanBody != null && msg.cleanBody!.trim().isNotEmpty)
-        ? msg.cleanBody!.trim()
-        : (msg.sharedCard != null ? msg.sharedCard!.title : msg.body);
+        ? (msg.imageAttachment != null ? '📷 ${msg.cleanBody!.trim()}' : msg.cleanBody!.trim())
+        : msg.imageAttachment != null
+            ? '📷 Photo'
+            : msg.audioAttachment != null
+                ? '🎤 Voice message'
+                : (msg.sharedCard != null ? msg.sharedCard!.title : msg.body);
     setState(() {
       _replyingTo = XhareReplyPreview(
         id: msg.id,
@@ -1161,17 +1411,22 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                                   _toggleReaction(m, '❤️', showHeartPop: true),
                                                 ),
                                                 onLongPress: () => _showMessageActions(m, isMe),
-                                                child: card != null && displayText.isEmpty
+                                                child: card != null &&
+                                                        displayText.isEmpty &&
+                                                        m.imageAttachment == null &&
+                                                        m.audioAttachment == null
                                                     ? _MobileSharedCardTile(
                                                         card: card,
                                                         isMe: isMe,
                                                         onTap: () => _openSharedCard(card),
                                                       )
                                                     : Container(
-                                                        padding: const EdgeInsets.symmetric(
-                                                          horizontal: 13,
-                                                          vertical: 9,
-                                                        ),
+                                                        padding: m.imageAttachment != null && displayText.isEmpty && card == null
+                                                            ? const EdgeInsets.all(4)
+                                                            : const EdgeInsets.symmetric(
+                                                                horizontal: 13,
+                                                                vertical: 9,
+                                                              ),
                                                         decoration: BoxDecoration(
                                                           color: isMe
                                                               ? XhareColors.primary
@@ -1193,6 +1448,23 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                                               ? CrossAxisAlignment.end
                                                               : CrossAxisAlignment.start,
                                                           children: [
+                                                            if (m.imageAttachment != null) ...[
+                                                              XhareChatImageBubble(
+                                                                attachment: m.imageAttachment!,
+                                                                caption: displayText,
+                                                              ),
+                                                              if (displayText.isNotEmpty)
+                                                                const SizedBox(height: 6),
+                                                            ],
+                                                            if (m.audioAttachment != null) ...[
+                                                              XhareChatVoiceBubble(
+                                                                messageId: m.id,
+                                                                attachment: m.audioAttachment!,
+                                                                isMe: isMe,
+                                                              ),
+                                                              if (displayText.isNotEmpty)
+                                                                const SizedBox(height: 6),
+                                                            ],
                                                             if (displayText.isNotEmpty)
                                                               Text(
                                                                 displayText,
@@ -1399,51 +1671,139 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                         ],
                       ),
                     ),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      IconButton(
-                        tooltip: 'Send Video or Game',
-                        onPressed: _openQuickShareSheet,
-                        style: IconButton.styleFrom(
-                          backgroundColor: palette.surface2,
-                          side: BorderSide(color: palette.border),
-                        ),
-                        icon: const Icon(XhareIcons.plus, size: 17),
+                  if (_pendingPhotoBytes != null)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: palette.surface2,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: palette.border),
                       ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: TextField(
-                          controller: _ctrl,
-                          focusNode: _focusNode,
-                          minLines: 1,
-                          maxLines: 4,
-                          onChanged: (v) => _emitTyping(v.trim().isNotEmpty),
-                          textInputAction: TextInputAction.send,
-                          onSubmitted: (_) => _send(),
-                          decoration: InputDecoration(
-                            hintText: 'Message @${widget.conversation.peer.username}...',
-                            isDense: true,
+                      child: Row(
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(10),
+                            child: Image.memory(
+                              _pendingPhotoBytes!,
+                              width: 54,
+                              height: 54,
+                              fit: BoxFit.cover,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Photo ready to send',
+                                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
+                                ),
+                                Text(
+                                  _uploadingMedia ? 'Uploading photo...' : 'Add an optional caption below',
+                                  style: TextStyle(fontSize: 11, color: palette.textMuted),
+                                ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(XhareIcons.cross, size: 15),
+                            onPressed: _sending
+                                ? null
+                                : () => setState(() {
+                                      _pendingPhotoBytes = null;
+                                      _pendingPhotoName = null;
+                                    }),
+                          ),
+                        ],
+                      ),
+                    ),
+                  if (_recordingVoice)
+                    XhareChatVoiceRecorderBar(
+                      elapsed: _recordElapsed,
+                      levels: _recordLevels,
+                      sending: _uploadingMedia,
+                      onCancel: () => unawaited(_cancelVoiceRecording()),
+                      onSend: () => unawaited(_sendVoiceRecording()),
+                    )
+                  else
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        IconButton(
+                          tooltip: 'Send Video or Game',
+                          onPressed: _openQuickShareSheet,
+                          style: IconButton.styleFrom(
+                            backgroundColor: palette.surface2,
+                            side: BorderSide(color: palette.border),
+                          ),
+                          icon: const Icon(XhareIcons.plus, size: 17),
+                        ),
+                        const SizedBox(width: 4),
+                        IconButton(
+                          tooltip: 'Send Photo',
+                          onPressed: _pickPhoto,
+                          style: IconButton.styleFrom(
+                            backgroundColor: palette.surface2,
+                            side: BorderSide(color: palette.border),
+                          ),
+                          icon: const Icon(XhareIcons.picture, size: 16),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: TextField(
+                            controller: _ctrl,
+                            focusNode: _focusNode,
+                            minLines: 1,
+                            maxLines: 4,
+                            onChanged: (v) {
+                              final hasText = v.trim().isNotEmpty;
+                              if (hasText != _hasDraftText) {
+                                setState(() => _hasDraftText = hasText);
+                              }
+                              _emitTyping(hasText);
+                            },
+                            textInputAction: TextInputAction.send,
+                            onSubmitted: (_) => _send(),
+                            decoration: InputDecoration(
+                              hintText: _pendingPhotoBytes != null
+                                  ? 'Add a caption...'
+                                  : 'Message @${widget.conversation.peer.username}...',
+                              isDense: true,
+                            ),
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 6),
-                      IconButton.filled(
-                        onPressed: _sending ? null : () => _send(),
-                        style: IconButton.styleFrom(
-                          backgroundColor: XhareColors.primary,
-                          foregroundColor: Colors.white,
-                        ),
-                        icon: _sending
-                            ? const SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                              )
-                            : const Icon(XhareIcons.paperPlane, color: Colors.white, size: 17),
-                      ),
-                    ],
-                  ),
+                        const SizedBox(width: 6),
+                        if (_hasDraftText || _pendingPhotoBytes != null || _sending)
+                          IconButton.filled(
+                            onPressed: _sending ? null : () => _send(),
+                            style: IconButton.styleFrom(
+                              backgroundColor: XhareColors.primary,
+                              foregroundColor: Colors.white,
+                            ),
+                            icon: _sending
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                  )
+                                : const Icon(XhareIcons.paperPlane, color: Colors.white, size: 17),
+                          )
+                        else
+                          IconButton.filled(
+                            tooltip: 'Record voice message',
+                            onPressed: () => unawaited(_startVoiceRecording()),
+                            style: IconButton.styleFrom(
+                              backgroundColor: palette.surface2,
+                              foregroundColor: palette.text,
+                              side: BorderSide(color: palette.border),
+                            ),
+                            icon: const Icon(Icons.mic_rounded, size: 19),
+                          ),
+                      ],
+                    ),
                 ],
               ),
             ),

@@ -13,11 +13,14 @@ self.addEventListener('push', function (event) {
     }
   } catch (e) {}
 
+  const convId = payload.data && payload.data.conversationId;
   event.waitUntil(
     self.registration.showNotification(payload.title, {
       body: payload.body,
       icon: payload.icon || '/icon.png',
       badge: payload.badge || '/favicon-32x32.png',
+      tag: convId ? 'conv_' + convId : undefined,
+      renotify: Boolean(convId),
       data: payload.data,
     })
   );
@@ -25,7 +28,11 @@ self.addEventListener('push', function (event) {
 
 self.addEventListener('notificationclick', function (event) {
   event.notification.close();
-  const targetUrl = (event.notification.data && event.notification.data.url) || '/inbox';
+  const d = event.notification.data || {};
+  const targetUrl =
+    d.targetUrl ||
+    d.url ||
+    (d.conversationId ? '/messages?conv=' + encodeURIComponent(d.conversationId) : '/inbox');
   event.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (clientList) {
       for (let i = 0; i < clientList.length; i++) {

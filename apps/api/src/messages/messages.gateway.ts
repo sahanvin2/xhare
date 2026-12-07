@@ -119,6 +119,14 @@ export class MessagesGateway implements OnGatewayConnection, OnGatewayDisconnect
     await this.broadcastToConversation(conversationId, "message:deleted", payload);
   }
 
+  async broadcastRead(conversationId: string, userId: string): Promise<void> {
+    const rooms = [`conversation:${conversationId}`, `user:${userId}`];
+    this.server.to(rooms).emit("read:update", {
+      conversationId,
+      userId,
+    });
+  }
+
   @SubscribeMessage("typing")
   async typing(
     @ConnectedSocket() client: Socket,
@@ -146,10 +154,7 @@ export class MessagesGateway implements OnGatewayConnection, OnGatewayDisconnect
     const userId = this.userIdOf(client);
     if (!userId || !body?.conversationId) return;
     await this.messages.markRead(userId, body.conversationId);
-    client.to(`conversation:${body.conversationId}`).emit("read:update", {
-      conversationId: body.conversationId,
-      userId,
-    });
+    await this.broadcastRead(body.conversationId, userId);
   }
 
   private userIdOf(client: Socket): string | undefined {

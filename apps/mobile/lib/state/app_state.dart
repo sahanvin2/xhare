@@ -41,21 +41,53 @@ class XhareAppState extends ChangeNotifier with WidgetsBindingObserver {
     ApiClient.instance.onTokenRefreshed = (token) {
       SocketService.instance.updateToken(token);
     };
-    _notifSub = SocketService.instance.notificationEvents.listen((_) {
+    _notifSub = SocketService.instance.notificationEvents.listen((event) {
+      final type = (event['type'] ?? '').toString().toUpperCase();
+      if (type == 'MESSAGE') {
+        final data = event['data'] is Map ? event['data'] as Map : const {};
+        final cid = (data['conversationId'] ?? '').toString();
+        if (cid.isNotEmpty && cid == SocketService.instance.activeConversationId) {
+          return;
+        }
+      }
       incrementUnreadNotifications();
     });
+    _msgSub = SocketService.instance.messageEvents.listen((event) {
+      final meId = _me?.id;
+      if (meId == null) return;
+      final senderId = (event['senderId'] ?? '').toString();
+      final convId = (event['conversationId'] ?? '').toString();
+      if (senderId.isNotEmpty &&
+          senderId != meId &&
+          convId != SocketService.instance.activeConversationId) {
+        incrementUnreadMessages();
+      }
+    });
+    _readSub = SocketService.instance.readEvents.listen((event) {
+      final meId = _me?.id;
+      if (meId == null) return;
+      if ((event['userId'] ?? '').toString() == meId) {
+        unawaited(refreshUnreadMessageCount());
+      }
+    });
+    XharePushService.instance.onNotificationReceived = (_) {
+      if (_me != null) unawaited(refreshUnreadCount());
+    };
   }
 
   final bool autoFetch;
 
   final XhareRepository _repo = XhareRepository.instance;
   StreamSubscription<Map<String, dynamic>>? _notifSub;
+  StreamSubscription<Map<String, dynamic>>? _msgSub;
+  StreamSubscription<Map<String, dynamic>>? _readSub;
   bool _observingLifecycle = false;
 
   XhareUser? _me;
   ThemeMode _themeMode = ThemeMode.dark;
   bool _ready = false;
   int _unreadNotifications = 0;
+  int _unreadMessages = 0;
   String _languageCode = 'en';
   int _languageMutation = 0;
   Map<String, dynamic> _languagePrefs = <String, dynamic>{
@@ -71,6 +103,7 @@ class XhareAppState extends ChangeNotifier with WidgetsBindingObserver {
   bool get isDark => _themeMode == ThemeMode.dark;
   bool get isReady => _ready;
   int get unreadNotifications => _unreadNotifications;
+  int get unreadMessages => _unreadMessages;
   bool get needsProfileOnboarding =>
       _me != null &&
       (_me!.birthday.trim().isEmpty || _me!.gender.trim().isEmpty);
@@ -285,17 +318,61 @@ class XhareAppState extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> refreshUnreadCount() async {
     if (_me == null) {
+      final changed = _unreadNotifications != 0 || _unreadMessages != 0;
       _unreadNotifications = 0;
-      notifyListeners();
+      _unreadMessages = 0;
+      if (changed) notifyListeners();
       return;
     }
     try {
-      final count = await _repo.fetchUnreadNotificationCount();
-      if (_unreadNotifications != count) {
-        _unreadNotifications = count;
+      final results = await Future.wait([
+        _repo.fetchUnreadNotificationCount().catchError((_) => _unreadNotifications),
+        _repo.fetchUnreadMessageCount().catchError((_) => _unreadMessages),
+      ]);
+      final notifCount = results[0];
+      final msgCount = results[1];
+      if (_unreadNotifications != notifCount || _unreadMessages != msgCount) {
+        _unreadNotifications = notifCount;
+        _unreadMessages = msgCount;
         notifyListeners();
       }
     } catch (_) {}
+  }
+
+  Future<void> refreshUnreadMessageCount() async {
+    if (_me == null) {
+      if (_unreadMessages != 0) {
+        _unreadMessages = 0;
+        notifyListeners();
+      }
+      return;
+    }
+    try {
+      final count = await _repo.fetchUnreadMessageCount();
+      if (_unreadMessages != count) {
+        _unreadMessages = count;
+        notifyListeners();
+      }
+    } catch (_) {}
+  }
+
+  void setUnreadMessages(int count) {
+    final clamped = count.clamp(0, 999);
+    if (_unreadMessages == clamped) return;
+    _unreadMessages = clamped;
+    notifyListeners();
+  }
+
+  void incrementUnreadMessages() {
+    if (_unreadMessages >= 999) return;
+    _unreadMessages += 1;
+    notifyListeners();
+  }
+
+  void decrementUnreadMessages(int by) {
+    if (by <= 0 || _unreadMessages <= 0) return;
+    _unreadMessages = (_unreadMessages - by).clamp(0, 999);
+    notifyListeners();
   }
 
   void clearUnreadNotifications() {
@@ -444,6 +521,7 @@ class XhareAppState extends ChangeNotifier with WidgetsBindingObserver {
     SocketService.instance.disconnect();
     _me = null;
     _unreadNotifications = 0;
+    _unreadMessages = 0;
     notifyListeners();
   }
 
@@ -452,6 +530,7 @@ class XhareAppState extends ChangeNotifier with WidgetsBindingObserver {
     SocketService.instance.disconnect();
     _me = null;
     _unreadNotifications = 0;
+    _unreadMessages = 0;
     notifyListeners();
   }
 
@@ -461,7 +540,10 @@ class XhareAppState extends ChangeNotifier with WidgetsBindingObserver {
       WidgetsBinding.instance.removeObserver(this);
       _observingLifecycle = false;
     }
+    XharePushService.instance.onNotificationReceived = null;
     _notifSub?.cancel();
+    _msgSub?.cancel();
+    _readSub?.cancel();
     super.dispose();
   }
 }

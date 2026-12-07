@@ -323,7 +323,8 @@ class _XhareBottomNav extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final me = XhareStateScope.of(context).me;
+    final appState = XhareStateScope.of(context);
+    final me = appState.me;
     final palette = context.palette;
 
     return Container(
@@ -364,6 +365,7 @@ class _XhareBottomNav extends StatelessWidget {
                 icon: currentIndex == 2 ? XhareIcons.commentSolid : XhareIcons.comments,
                 label: context.l10n.t('dock.messages'),
                 active: currentIndex == 2,
+                badgeCount: appState.unreadMessages,
                 onTap: () => onSelect(2),
               ),
               _NavItem(
@@ -418,6 +420,7 @@ class _NavItem extends StatelessWidget {
   final bool active;
   final String? avatarUrl;
   final String? displayName;
+  final int badgeCount;
   final VoidCallback onTap;
 
   const _NavItem({
@@ -428,6 +431,7 @@ class _NavItem extends StatelessWidget {
     required this.active,
     this.avatarUrl,
     this.displayName,
+    this.badgeCount = 0,
     required this.onTap,
   });
 
@@ -435,6 +439,16 @@ class _NavItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final color = active ? XhareColors.primary : palette.textMuted;
+    final iconWidget = avatarUrl != null && avatarUrl!.isNotEmpty
+        ? XhareAvatar(
+            imageUrl: avatarUrl!,
+            name: displayName ?? 'U',
+            radius: 13,
+            ring: active,
+          )
+        : maskAsset != null
+            ? XhareMaskIcon(assetPath: maskAsset!, size: 23, color: color)
+            : Icon(icon, color: color, size: 23);
     return Expanded(
       child: Tooltip(
         message: label,
@@ -445,16 +459,37 @@ class _NavItem extends StatelessWidget {
           child: SizedBox(
             height: 54,
             child: Center(
-              child: avatarUrl != null && avatarUrl!.isNotEmpty
-                  ? XhareAvatar(
-                      imageUrl: avatarUrl!,
-                      name: displayName ?? 'U',
-                      radius: 13,
-                      ring: active,
+              child: badgeCount > 0
+                  ? Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        iconWidget,
+                        Positioned(
+                          right: -9,
+                          top: -6,
+                          child: Container(
+                            constraints: const BoxConstraints(minWidth: 17, minHeight: 17),
+                            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                            decoration: BoxDecoration(
+                              color: XhareColors.primary,
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(color: palette.bg, width: 1.5),
+                            ),
+                            alignment: Alignment.center,
+                            child: Text(
+                              badgeCount > 99 ? '99+' : '$badgeCount',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w900,
+                                height: 1.0,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     )
-                  : maskAsset != null
-                      ? XhareMaskIcon(assetPath: maskAsset!, size: 23, color: color)
-                      : Icon(icon, color: color, size: 23),
+                  : iconWidget,
             ),
           ),
         ),

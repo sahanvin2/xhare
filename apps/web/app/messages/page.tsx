@@ -7,6 +7,12 @@ import { io, type Socket } from 'socket.io-client';
 
 import { Avatar, Button, Dropdown, EmptyState, Icon, useToast } from '@xhare/ui';
 
+import {
+  ChatImageBubble,
+  ChatImageLightbox,
+  ChatVoiceBubble,
+  formatVoiceTime,
+} from '@/components/ChatMediaBubbles';
 import { PageShell } from '@/components/PageShell';
 import { getApiBase } from '@/lib/api-base';
 import { getUserById } from '@/lib/mock/db';
@@ -282,6 +288,8 @@ export default function MessagesPage() {
   const applyIncomingMessage = useMessagesStore((state) => state.applyIncomingMessage);
   const applyReactionUpdate = useMessagesStore((state) => state.applyReactionUpdate);
   const applyDeletedMessage = useMessagesStore((state) => state.applyDeletedMessage);
+  const applyReadUpdate = useMessagesStore((state) => state.applyReadUpdate);
+  const uploadChatMedia = useMessagesStore((state) => state.uploadChatMedia);
   const setReportTarget = useUI((state) => state.setReportTarget);
   const toast = useToast();
 
@@ -306,6 +314,24 @@ export default function MessagesPage() {
   const [quickVideos, setQuickVideos] = useState<ChatSharedCard[]>([]);
   const [quickGames, setQuickGames] = useState<ChatSharedCard[]>([]);
 
+  // Photo attachment & voice note recorder state
+  const [pendingPhoto, setPendingPhoto] = useState<{ dataUri: string; name: string; mimeType: string } | null>(null);
+  const [uploadingMedia, setUploadingMedia] = useState(false);
+  const [lightbox, setLightbox] = useState<{ src: string; caption?: string } | null>(null);
+  const [recordingVoice, setRecordingVoice] = useState(false);
+  const [recordSeconds, setRecordSeconds] = useState(0);
+  const [recordLevels, setRecordLevels] = useState<number[]>([0.2, 0.25, 0.18]);
+  const [deepLinkConvId, setDeepLinkConvId] = useState<string | null>(null);
+
+  const photoInputRef = useRef<HTMLInputElement>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+  const recordStartedAtRef = useRef<number>(0);
+  const recordIntervalRef = useRef<number | undefined>(undefined);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const cancelVoiceRef = useRef<boolean>(false);
+
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const socketRef = useRef<Socket | null>(null);
@@ -317,6 +343,11 @@ export default function MessagesPage() {
 
   useEffect(() => {
     setMounted(true);
+    if (typeof window !== 'undefined') {
+      const sp = new URLSearchParams(window.location.search);
+      const conv = (sp.get('conv') || sp.get('conversation') || '').trim();
+      if (conv) setDeepLinkConvId(conv);
+    }
   }, []);
 
   // Initial sync + slow 25s fallback poll (Socket.IO handles instant delivery)
@@ -387,6 +418,12 @@ export default function MessagesPage() {
           }
         }
       });
+
+      sock.on('read:update', (payload: { conversationId?: string; userId?: string }) => {
+        if (payload?.conversationId && payload?.userId) {
+          applyReadUpdate(payload.conversationId, payload.userId, me?.id);
+        }
+      });
     })();
 
     return () => {
@@ -396,13 +433,19 @@ export default function MessagesPage() {
       socketRef.current = null;
       setSocketConnected(false);
     };
-  }, [mounted, isLoggedIn, accessToken, me?.id, applyIncomingMessage, applyReactionUpdate, applyDeletedMessage]);
+  }, [mounted, isLoggedIn, accessToken, me?.id, applyIncomingMessage, applyReactionUpdate, applyDeletedMessage, applyReadUpdate]);
 
   useEffect(() => {
+    if (deepLinkConvId && threads.some((t) => t.id === deepLinkConvId)) {
+      setActiveId(deepLinkConvId);
+      setMobileThreadOpen(true);
+      setDeepLinkConvId(null);
+      return;
+    }
     if (!activeId && threads[0]?.id) {
       setActiveId(threads[0].id);
     }
-  }, [activeId, threads]);
+  }, [activeId, threads, deepLinkConvId]);
 
   const activeThread = threads.find((t) => t.id === activeId) ?? threads[0] ?? null;
   const other = activeThread
@@ -495,17 +538,221 @@ export default function MessagesPage() {
     socketRef.current.emit('typing', { conversationId: cid, typing });
   };
 
+  const cleanupVoiceRecorder = useCallback(() => {
+    window.clearInterval(recordIntervalRef.current);
+    recordIntervalRef.current = undefined;
+    try {
+      mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
+    } catch {}
+    mediaStreamRef.current = null;
+    try {
+      void audioCtxRef.current?.close();
+    } catch {}
+    audioCtxRef.current = null;
+    mediaRecorderRef.current = null;
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      cancelVoiceRef.current = true;
+      try {
+        if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+          mediaRecorderRef.current.stop();
+        }
+      } catch {}
+      cleanupVoiceRecorder();
+    };
+  }, [cleanupVoiceRecorder]);
+
+  const stageImageFile = (file: File) => {
+    if (!file.type.startsWith('image/')) {
+      toast.error('Please select an image file (JPG, PNG, WebP, or GIF).');
+      return;
+    }
+    if (file.size > 11 * 1024 * 1024) {
+      toast.error('Image exceeds 11 MB limit.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setPendingPhoto({
+          dataUri: reader.result,
+          name: file.name || 'photo.jpg',
+          mimeType: file.type || 'image/jpeg',
+        });
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const startVoiceRecording = async () => {
+    if (!activeThread || recordingVoice || uploadingMedia) return;
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      toast.error('Voice recording is not supported in this browser.');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      mediaStreamRef.current = stream;
+      const preferredTypes = [
+        'audio/mp4',
+        'audio/webm;codecs=opus',
+        'audio/webm',
+        'audio/ogg;codecs=opus',
+      ];
+      const chosenMime = preferredTypes.find((t) => MediaRecorder.isTypeSupported(t)) || '';
+      const recorder = chosenMime ? new MediaRecorder(stream, { mimeType: chosenMime }) : new MediaRecorder(stream);
+      audioChunksRef.current = [];
+      cancelVoiceRef.current = false;
+      recordStartedAtRef.current = Date.now();
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) audioChunksRef.current.push(ev.data);
+      };
+
+      const targetThread = activeThread;
+      const targetOther = other ?? undefined;
+      const replySnapshot = replyingTo;
+
+      recorder.onstop = () => {
+        const wasCancelled = cancelVoiceRef.current;
+        const durationMs = Math.max(0, Date.now() - recordStartedAtRef.current);
+        const chunks = audioChunksRef.current.slice();
+        const mime = (recorder.mimeType || chosenMime || 'audio/webm').split(';')[0] || 'audio/webm';
+        cleanupVoiceRecorder();
+        setRecordingVoice(false);
+        setRecordSeconds(0);
+        setRecordLevels([0.2, 0.25, 0.18]);
+        if (wasCancelled) return;
+        const blob = new Blob(chunks, { type: mime });
+        if (blob.size < 400 || durationMs < 400) {
+          toast.error('Voice message was too short.');
+          return;
+        }
+        setUploadingMedia(true);
+        const reader = new FileReader();
+        reader.onload = async () => {
+          try {
+            if (typeof reader.result !== 'string') return;
+            const ext = mime.includes('mp4') ? 'm4a' : mime.includes('ogg') ? 'ogg' : 'webm';
+            const uploaded = await uploadChatMedia({
+              kind: 'audio',
+              dataUri: reader.result,
+              filename: `voice_${Date.now()}.${ext}`,
+              mimeType: mime,
+              durationMs,
+              accessToken,
+            });
+            if (!uploaded) {
+              toast.error('Could not upload voice message.');
+              return;
+            }
+            setReplyingTo(null);
+            const ok = await sendMessage(targetThread.otherUserId, '', {
+              attachment: uploaded,
+              replyToId: replySnapshot?.id,
+              replyTo: replySnapshot,
+              accessToken,
+              peerUser: targetOther,
+            });
+            if (!ok) toast.error('Could not send voice message.');
+          } finally {
+            setUploadingMedia(false);
+          }
+        };
+        reader.readAsDataURL(blob);
+      };
+
+      let analyser: AnalyserNode | null = null;
+      let freqData: Uint8Array<ArrayBuffer> | null = null;
+      try {
+        const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        const ctx = new AudioCtx();
+        const src = ctx.createMediaStreamSource(stream);
+        analyser = ctx.createAnalyser();
+        analyser.fftSize = 64;
+        src.connect(analyser);
+        freqData = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
+        audioCtxRef.current = ctx;
+      } catch {}
+
+      mediaRecorderRef.current = recorder;
+      recorder.start(200);
+      setRecordingVoice(true);
+      setRecordSeconds(0);
+      setRecordLevels([0.18, 0.24, 0.2]);
+
+      recordIntervalRef.current = window.setInterval(() => {
+        const elapsedSec = Math.floor((Date.now() - recordStartedAtRef.current) / 1000);
+        setRecordSeconds(elapsedSec);
+        let level = 0.25 + Math.random() * 0.2;
+        if (analyser && freqData) {
+          analyser.getByteTimeDomainData(freqData);
+          let peak = 0;
+          for (let i = 0; i < freqData.length; i++) {
+            const v = Math.abs((freqData[i]! - 128) / 128);
+            if (v > peak) peak = v;
+          }
+          level = Math.max(0.14, Math.min(1, peak * 2.4));
+        }
+        setRecordLevels((prev) => [...prev.slice(-26), level]);
+        if (elapsedSec >= 178 && recorder.state === 'recording') {
+          recorder.stop();
+        }
+      }, 150);
+    } catch {
+      cleanupVoiceRecorder();
+      toast.error('Allow microphone permission to record voice notes.');
+    }
+  };
+
+  const stopVoiceRecording = (cancel: boolean) => {
+    cancelVoiceRef.current = cancel;
+    const rec = mediaRecorderRef.current;
+    if (rec && rec.state !== 'inactive') {
+      rec.stop();
+    } else {
+      cleanupVoiceRecorder();
+      setRecordingVoice(false);
+      setRecordSeconds(0);
+    }
+  };
+
   const handleSend = async () => {
     const body = draft.trim();
-    if (!body || !activeThread) return;
+    const photo = pendingPhoto;
+    if ((!body && !photo) || !activeThread || uploadingMedia) return;
     const replySnapshot = replyingTo;
     setDraft('');
+    setPendingPhoto(null);
     setReplyingTo(null);
     emitTyping(false);
     if (textareaRef.current) {
       textareaRef.current.style.height = 'auto';
     }
+    let uploadedAtt = null;
+    if (photo) {
+      setUploadingMedia(true);
+      try {
+        uploadedAtt = await uploadChatMedia({
+          kind: 'image',
+          dataUri: photo.dataUri,
+          filename: photo.name,
+          mimeType: photo.mimeType,
+          accessToken,
+        });
+        if (!uploadedAtt) {
+          setPendingPhoto(photo);
+          toast.error('Could not upload photo. Please try again.');
+          return;
+        }
+      } finally {
+        setUploadingMedia(false);
+      }
+    }
     const ok = await sendMessage(activeThread.otherUserId, body, {
+      attachment: uploadedAtt,
       replyToId: replySnapshot?.id,
       replyTo: replySnapshot,
       accessToken,
@@ -900,7 +1147,13 @@ export default function MessagesPage() {
                                   senderId: message.senderId,
                                   senderName: 'You',
                                   senderUsername: me?.username || 'you',
-                                  body: displayBody || card?.title || message.body,
+                                  body:
+  displayBody ||
+  (message.attachments?.[0]?.type === 'image'
+    ? '📷 Photo'
+    : message.attachments?.[0]?.type === 'audio'
+      ? '🎤 Voice message'
+      : card?.title || message.body),
                                   sharedCardKind: card?.kind,
                                   sharedCardTitle: card?.title,
                                 });
@@ -988,17 +1241,37 @@ export default function MessagesPage() {
                               </span>
                             )}
 
-                            {card && !displayBody ? (
+                            {card && !displayBody && !(message.attachments && message.attachments.length > 0) ? (
                               <SharedChatCard card={card} fromMe={fromMe} />
                             ) : (
                               <div
                                 className={cn(
-                                  'rounded-2xl px-3.5 py-2 text-sm shadow-sm',
+                                  'rounded-2xl text-sm shadow-sm',
+                                  message.attachments?.some((a) => a.type === 'image') && !displayBody && !card
+                                    ? 'p-1'
+                                    : 'px-3.5 py-2',
                                   fromMe
                                     ? 'rounded-br-sm bg-primary text-white'
                                     : 'rounded-bl-sm border border-line/70 bg-surface-2 text-fg',
                                 )}
                               >
+                                {message.attachments?.map((att, idx) => (
+                                  <div key={att.id || `${message.id}-att-${idx}`} className={displayBody || card ? 'mb-1.5' : ''}>
+                                    {att.type === 'image' ? (
+                                      <ChatImageBubble
+                                        attachment={att}
+                                        caption={displayBody || undefined}
+                                        onOpenLightbox={(src, cap) => setLightbox({ src, caption: cap })}
+                                      />
+                                    ) : (
+                                      <ChatVoiceBubble
+                                        messageId={message.id}
+                                        attachment={att}
+                                        fromMe={fromMe}
+                                      />
+                                    )}
+                                  </div>
+                                ))}
                                 {displayBody ? (
                                   <p className="leading-relaxed whitespace-pre-wrap break-words">
                                     {renderBodyWithLinks(displayBody, fromMe)}
@@ -1084,7 +1357,13 @@ export default function MessagesPage() {
                                       senderId: message.senderId,
                                       senderName: fromMe ? 'You' : other.displayName,
                                       senderUsername: fromMe ? me?.username || 'you' : other.username,
-                                      body: displayBody || card?.title || message.body,
+                                      body:
+  displayBody ||
+  (message.attachments?.[0]?.type === 'image'
+    ? '📷 Photo'
+    : message.attachments?.[0]?.type === 'audio'
+      ? '🎤 Voice message'
+      : card?.title || message.body),
                                       sharedCardKind: card?.kind,
                                       sharedCardTitle: card?.title,
                                     });
@@ -1123,7 +1402,13 @@ export default function MessagesPage() {
                                   senderId: message.senderId,
                                   senderName: other.displayName,
                                   senderUsername: other.username,
-                                  body: displayBody || card?.title || message.body,
+                                  body:
+  displayBody ||
+  (message.attachments?.[0]?.type === 'image'
+    ? '📷 Photo'
+    : message.attachments?.[0]?.type === 'audio'
+      ? '🎤 Voice message'
+      : card?.title || message.body),
                                   sharedCardKind: card?.kind,
                                   sharedCardTitle: card?.title,
                                 });
@@ -1276,53 +1561,170 @@ export default function MessagesPage() {
                     </button>
                   </div>
                 )}
-                <div className="flex items-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setSharePickerOpen((v) => !v)}
-                    title="Send a Video or Game right into chat"
-                    aria-label="Share video or game"
-                    className={cn(
-                      'flex h-10 w-10 shrink-0 items-center justify-center rounded-full border transition-all active:scale-95',
-                      sharePickerOpen
-                        ? 'border-primary bg-primary text-white'
-                        : 'border-line bg-surface-2 text-fg hover:border-primary hover:text-primary',
-                    )}
-                  >
-                    <Icon name={sharePickerOpen ? 'close' : 'plus'} size="sm" />
-                  </button>
-                  <textarea
-                    ref={textareaRef}
-                    rows={1}
-                    value={draft}
-                    onChange={(event) => {
-                      setDraft(event.target.value);
-                      emitTyping(event.target.value.trim().length > 0);
-                      event.target.style.height = 'auto';
-                      event.target.style.height = `${Math.min(event.target.scrollHeight, 140)}px`;
-                    }}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter' && !event.shiftKey) {
-                        if (typeof window !== 'undefined' && window.innerWidth >= 768) {
-                          event.preventDefault();
-                          void handleSend();
+                {pendingPhoto && (
+                  <div className="mb-2 flex items-center gap-3 rounded-2xl border border-line bg-surface-2 p-2">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={pendingPhoto.dataUri}
+                      alt="Photo preview"
+                      className="h-14 w-14 shrink-0 rounded-xl object-cover"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs font-bold text-fg">
+                        {uploadingMedia ? 'Uploading photo...' : 'Photo ready to send'}
+                      </p>
+                      <p className="truncate text-[11px] text-muted">
+                        Add an optional caption or press Send
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={uploadingMedia}
+                      onClick={() => setPendingPhoto(null)}
+                      aria-label="Remove photo"
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-surface-3 text-muted hover:text-fg"
+                    >
+                      <Icon name="close" size={12} />
+                    </button>
+                  </div>
+                )}
+                <input
+                  ref={photoInputRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (file) stageImageFile(file);
+                  }}
+                />
+                {recordingVoice ? (
+                  <div className="flex items-center gap-2.5 rounded-full border border-primary/50 bg-surface-2 px-2.5 py-1.5">
+                    <button
+                      type="button"
+                      onClick={() => stopVoiceRecording(true)}
+                      aria-label="Cancel voice recording"
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-danger/15 text-danger hover:bg-danger/25"
+                    >
+                      <Icon name="close" size={13} />
+                    </button>
+                    <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-primary animate-pulse" />
+                    <span className="text-xs font-black tabular-nums text-fg">
+                      {formatVoiceTime(recordSeconds)}
+                    </span>
+                    <div className="flex h-6 flex-1 items-center justify-end gap-[2.5px] overflow-hidden px-1">
+                      {recordLevels.slice(-26).map((lv, i) => (
+                        <span
+                          key={i}
+                          style={{ height: `${Math.round(4 + lv * 18)}px` }}
+                          className="w-[2.5px] rounded-full bg-primary transition-all duration-100"
+                        />
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => stopVoiceRecording(false)}
+                      aria-label="Send voice message"
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary text-white shadow-sm hover:brightness-110 active:scale-95"
+                    >
+                      <Icon name="send" size="sm" />
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex items-end gap-1.5 sm:gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSharePickerOpen((v) => !v)}
+                      title="Send a Video or Game right into chat"
+                      aria-label="Share video or game"
+                      className={cn(
+                        'flex h-10 w-10 shrink-0 items-center justify-center rounded-full border transition-all active:scale-95',
+                        sharePickerOpen
+                          ? 'border-primary bg-primary text-white'
+                          : 'border-line bg-surface-2 text-fg hover:border-primary hover:text-primary',
+                      )}
+                    >
+                      <Icon name={sharePickerOpen ? 'close' : 'plus'} size="sm" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => photoInputRef.current?.click()}
+                      disabled={uploadingMedia}
+                      title="Send photo"
+                      aria-label="Send photo"
+                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-line bg-surface-2 text-fg transition-all hover:border-accent hover:text-accent active:scale-95 disabled:opacity-40"
+                    >
+                      <svg viewBox="0 0 24 24" className="h-[18px] w-[18px] fill-none stroke-current stroke-[1.8]" aria-hidden="true">
+                        <rect x="3" y="5" width="18" height="14" rx="3" />
+                        <circle cx="8.5" cy="10" r="1.5" className="fill-current stroke-none" />
+                        <path d="M21 15l-4.5-4.5L9 18" strokeLinecap="round" strokeLinejoin="round" />
+                      </svg>
+                    </button>
+                    <textarea
+                      ref={textareaRef}
+                      rows={1}
+                      value={draft}
+                      onChange={(event) => {
+                        setDraft(event.target.value);
+                        emitTyping(event.target.value.trim().length > 0);
+                        event.target.style.height = 'auto';
+                        event.target.style.height = `${Math.min(event.target.scrollHeight, 140)}px`;
+                      }}
+                      onPaste={(event) => {
+                        const items = event.clipboardData?.items;
+                        if (!items) return;
+                        for (let i = 0; i < items.length; i++) {
+                          const it = items[i]!;
+                          if (it.type.startsWith('image/')) {
+                            const f = it.getAsFile();
+                            if (f) {
+                              event.preventDefault();
+                              stageImageFile(f);
+                              break;
+                            }
+                          }
                         }
-                      }
-                    }}
-                    placeholder={`Message @${other.username}...`}
-                    aria-label="Message"
-                    className="min-h-[42px] max-h-[140px] flex-1 resize-none rounded-2xl border border-line bg-surface-2 px-4 py-2.5 text-sm text-fg placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent leading-relaxed"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => void handleSend()}
-                    disabled={!draft.trim()}
-                    aria-label="Send message"
-                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary text-white transition-all hover:brightness-110 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                  >
-                    <Icon name="send" size="md" />
-                  </button>
-                </div>
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter' && !event.shiftKey) {
+                          if (typeof window !== 'undefined' && window.innerWidth >= 768) {
+                            event.preventDefault();
+                            void handleSend();
+                          }
+                        }
+                      }}
+                      placeholder={pendingPhoto ? 'Add a caption...' : `Message @${other.username}...`}
+                      aria-label="Message"
+                      className="min-h-[42px] max-h-[140px] flex-1 resize-none rounded-2xl border border-line bg-surface-2 px-4 py-2.5 text-sm text-fg placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent leading-relaxed"
+                    />
+                    {draft.trim() || pendingPhoto || uploadingMedia ? (
+                      <button
+                        type="button"
+                        onClick={() => void handleSend()}
+                        disabled={uploadingMedia || (!draft.trim() && !pendingPhoto)}
+                        aria-label="Send message"
+                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary text-white transition-all hover:brightness-110 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                      >
+                        <Icon name="send" size="md" />
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void startVoiceRecording()}
+                        title="Record voice message"
+                        aria-label="Record voice message"
+                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-line bg-surface-2 text-fg transition-all hover:border-primary hover:bg-primary/10 hover:text-primary active:scale-95"
+                      >
+                        <svg viewBox="0 0 24 24" className="h-[18px] w-[18px] fill-none stroke-current stroke-[1.9]" aria-hidden="true">
+                          <rect x="9" y="3" width="6" height="11" rx="3" />
+                          <path d="M5 11a7 7 0 0 0 14 0" strokeLinecap="round" />
+                          <path d="M12 18v3m-3 0h6" strokeLinecap="round" />
+                        </svg>
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             </>
           ) : (
@@ -1336,6 +1738,13 @@ export default function MessagesPage() {
           )}
         </section>
       </div>
+      {lightbox && (
+        <ChatImageLightbox
+          src={lightbox.src}
+          caption={lightbox.caption}
+          onClose={() => setLightbox(null)}
+        />
+      )}
     </PageShell>
   );
 }

@@ -287,6 +287,9 @@ export class FcmPushProvider {
       }
     }
 
+    const isMessage = dataStrings.type === "MESSAGE";
+    const convTag = isMessage && dataStrings.conversationId ? `conv_${dataStrings.conversationId}` : undefined;
+
     const res = await fetch(
       `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(this.projectId)}/messages:send`,
       {
@@ -301,10 +304,12 @@ export class FcmPushProvider {
             token: device.token,
             notification: { title: payload.title, body: payload.body },
             android: {
+              priority: isMessage ? "HIGH" : "NORMAL",
               notification: {
-                channel_id: "xhare_activity",
+                channel_id: isMessage ? "xhare_messages" : "xhare_activity",
                 icon: "ic_notification",
                 color: "#FE2C55",
+                ...(convTag ? { tag: convTag } : {}),
               },
             },
             data: dataStrings,

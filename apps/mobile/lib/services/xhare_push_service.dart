@@ -18,7 +18,21 @@ class XharePushService {
   String? _registeredUser;
   bool _listening = false;
   Future<void>? _syncing;
-  VoidCallback? onNotificationOpened;
+  void Function(Map<String, String> payload)? onNotificationOpened;
+  void Function(Map<String, String> payload)? onNotificationReceived;
+
+  static Map<String, String> _normalizePayload(dynamic raw) {
+    final out = <String, String>{};
+    if (raw is Map) {
+      raw.forEach((k, v) {
+        if (k != null && v != null) {
+          final s = v.toString().trim();
+          if (s.isNotEmpty) out[k.toString()] = s;
+        }
+      });
+    }
+    return out;
+  }
 
   bool get supported => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
@@ -41,14 +55,17 @@ class XharePushService {
         if (call.method == 'onPushToken') {
           unawaited(sync());
         } else if (call.method == 'onNotificationOpen' && _userId != null) {
-          onNotificationOpened?.call();
+          onNotificationOpened?.call(_normalizePayload(call.arguments));
+        } else if (call.method == 'onPushReceived' && _userId != null) {
+          onNotificationReceived?.call(_normalizePayload(call.arguments));
         }
       });
     }
     await sync(requestPermission: requestPermission);
     try {
-      if (await _commands.invokeMethod<bool>('getInitialNotification') == true && _userId != null) {
-        onNotificationOpened?.call();
+      final initial = await _commands.invokeMethod<dynamic>('getInitialNotificationData');
+      if (initial is Map && _userId != null) {
+        onNotificationOpened?.call(_normalizePayload(initial));
       }
     } catch (_) {}
   }

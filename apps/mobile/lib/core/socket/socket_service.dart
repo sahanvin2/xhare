@@ -22,13 +22,16 @@ class SocketService {
   final _reactionCtrl = StreamController<Map<String, dynamic>>.broadcast();
   final _deletedCtrl = StreamController<Map<String, dynamic>>.broadcast();
   final _typingCtrl = StreamController<Map<String, dynamic>>.broadcast();
+  final _readCtrl = StreamController<Map<String, dynamic>>.broadcast();
   final _notificationCtrl = StreamController<Map<String, dynamic>>.broadcast();
   final _connectionCtrl = StreamController<bool>.broadcast();
 
+  String? get activeConversationId => _activeConversationId;
   Stream<Map<String, dynamic>> get messageEvents => _messageCtrl.stream;
   Stream<Map<String, dynamic>> get reactionEvents => _reactionCtrl.stream;
   Stream<Map<String, dynamic>> get deletedMessageEvents => _deletedCtrl.stream;
   Stream<Map<String, dynamic>> get typingEvents => _typingCtrl.stream;
+  Stream<Map<String, dynamic>> get readEvents => _readCtrl.stream;
   Stream<Map<String, dynamic>> get notificationEvents =>
       _notificationCtrl.stream;
   Stream<bool> get connectionState => _connectionCtrl.stream;
@@ -89,6 +92,11 @@ class SocketService {
     _messagesSocket!.on('typing:update', (data) {
       if (data is Map) {
         _typingCtrl.add(Map<String, dynamic>.from(data));
+      }
+    });
+    _messagesSocket!.on('read:update', (data) {
+      if (data is Map) {
+        _readCtrl.add(Map<String, dynamic>.from(data));
       }
     });
     _messagesSocket!.connect();

@@ -36,4 +36,19 @@ class XhareNativeBridge {
         filePath: filePath,
         displayName: displayName,
       );
+
+  static Future<void> setActiveConversation(String? conversationId) =>
+      XhareNativeBridgeImpl.setActiveConversation(conversationId);
+
+  static Future<Map<String, dynamic>> startVoiceRecord() =>
+      XhareNativeBridgeImpl.startVoiceRecord();
+
+  static Future<Map<String, dynamic>> stopVoiceRecord() =>
+      XhareNativeBridgeImpl.stopVoiceRecord();
+
+  static Future<void> cancelVoiceRecord() =>
+      XhareNativeBridgeImpl.cancelVoiceRecord();
+
+  static Future<double> getVoiceAmplitude() =>
+      XhareNativeBridgeImpl.getVoiceAmplitude();
 }

@@ -129,7 +129,7 @@ export default function MobileAppDownloadPage() {
                   <p className="text-[11px] font-medium text-muted">Flutter Native Client</p>
                 </div>
                 <div className="rounded-xl bg-surface-2 px-3 py-2 text-[11px] font-semibold text-fg/90">
-                  v1.0.10 · Direct APK
+                  v1.0.11 · Direct APK
                 </div>
                 <a
                   href="/mobile/"

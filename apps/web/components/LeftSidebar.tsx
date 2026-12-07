@@ -10,6 +10,7 @@ import { Logo } from './Logo';
 import { SideSearchDrawer } from './SideSearchDrawer';
 import { getApiBase } from '@/lib/api-base';
 import { useLanguage } from '@/lib/i18n';
+import { io, type Socket } from 'socket.io-client';
 import { useAuth, useMessagesStore, useUI } from '@/lib/store';
 import { cn } from '@/lib/utils';
 
@@ -49,7 +50,11 @@ export function LeftSidebar() {
   const setSidebarCollapsed = useUI((state) => state.setSidebarCollapsed);
   const me = useAuth((state) => state.me);
   const isLoggedIn = useAuth((state) => state.isLoggedIn);
+  const accessToken = useAuth((state) => state.accessToken);
   const threads = useMessagesStore((state) => state.threads);
+  const syncConversations = useMessagesStore((state) => state.syncConversations);
+  const applyIncomingMessage = useMessagesStore((state) => state.applyIncomingMessage);
+  const applyReadUpdate = useMessagesStore((state) => state.applyReadUpdate);
   const unreadDmCount = threads.reduce((acc, t) => acc + (t.unreadCount || 0), 0);
   const { t } = useLanguage();
   const [mounted, setMounted] = useState(false);
@@ -95,6 +100,37 @@ export function LeftSidebar() {
       active = false;
     };
   }, []);
+
+  // Live global DM unread badge sync when user is outside /messages (syncs Mobile <-> Web reads too!)
+  useEffect(() => {
+    if (!mounted || !isLoggedIn || pathname.startsWith('/messages')) return;
+    let cancelled = false;
+    let sock: Socket | null = null;
+    void syncConversations({ accessToken, myUserId: me?.id });
+    void (async () => {
+      const token = accessToken || (await useAuth.getState().ensureAccessToken());
+      if (!token || cancelled) return;
+      const origin = typeof window !== 'undefined' ? window.location.origin : 'https://xhare.cc';
+      sock = io(`${origin}/messages`, {
+        transports: ['websocket', 'polling'],
+        auth: { token },
+        reconnection: true,
+        reconnectionDelay: 2500,
+      });
+      sock.on('message:new', (raw: any) => {
+        applyIncomingMessage(raw, null, me?.id);
+      });
+      sock.on('read:update', (payload: { conversationId?: string; userId?: string }) => {
+        if (payload?.conversationId && payload?.userId) {
+          applyReadUpdate(payload.conversationId, payload.userId, me?.id);
+        }
+      });
+    })();
+    return () => {
+      cancelled = true;
+      sock?.disconnect();
+    };
+  }, [mounted, isLoggedIn, pathname, accessToken, me?.id, syncConversations, applyIncomingMessage, applyReadUpdate]);
 
   const isActive = (href: string): boolean => {
     if (href === '/') return pathname === '/';

@@ -1668,11 +1668,44 @@ class XhareRepository {
         .toList();
   }
 
+  Future<int> fetchUnreadMessageCount() async {
+    final res = await _api.get('/messages/unread-count');
+    if (res is Map && res['count'] is num) {
+      return (res['count'] as num).toInt().clamp(0, 999);
+    }
+    return 0;
+  }
+
+  Future<XhareChatAttachment> uploadChatMedia({
+    required String kind, // image | audio
+    required String dataUri,
+    String? filename,
+    String? mimeType,
+    int? durationMs,
+    int? width,
+    int? height,
+  }) async {
+    final res = await _api.post(
+      '/messages/media',
+      data: {
+        'kind': kind,
+        'dataUri': dataUri,
+        if (filename != null && filename.isNotEmpty) 'filename': filename,
+        if (mimeType != null && mimeType.isNotEmpty) 'mimeType': mimeType,
+        if (durationMs != null && durationMs > 0) 'durationMs': durationMs,
+        if (width != null && width > 0) 'width': width,
+        if (height != null && height > 0) 'height': height,
+      },
+    );
+    return XhareChatAttachment.fromJson(Map<String, dynamic>.from(res as Map));
+  }
+
   Future<XhareMessage> sendMessage(
     String conversationId,
     String body, {
     String? replyToId,
     XhareChatSharedCard? sharedCard,
+    XhareChatAttachment? attachment,
     String? type,
   }) async {
     final res = await _api.post(
@@ -1682,6 +1715,7 @@ class XhareRepository {
         if (type != null && type.isNotEmpty) 'type': type,
         if (replyToId != null && replyToId.isNotEmpty) 'replyToId': replyToId,
         if (sharedCard != null) 'sharedCard': sharedCard.toJson(),
+        if (attachment != null) 'attachment': attachment.toJson(),
       },
     );
     return XhareMessage.fromJson(Map<String, dynamic>.from(res as Map));
