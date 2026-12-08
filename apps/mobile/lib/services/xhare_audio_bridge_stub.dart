@@ -24,7 +24,10 @@ class XhareAudioBridgeImpl {
       return;
     }
     try {
-      final c = VideoPlayerController.networkUrl(uri);
+      final c = VideoPlayerController.networkUrl(
+        uri,
+        videoPlayerOptions: VideoPlayerOptions(allowBackgroundPlayback: true),
+      );
       _ctrl = c;
       await c.initialize();
       c.addListener(() {

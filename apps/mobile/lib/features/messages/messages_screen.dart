@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../core/config/app_config.dart';
+import '../../core/network/api_client.dart';
 import '../../core/socket/socket_service.dart';
 import '../../core/theme/xhare_icons.dart';
 import '../../core/theme/xhare_theme.dart';
@@ -938,7 +939,16 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
               .toList();
         });
       }
-    } catch (_) {}
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _messages = _messages
+              .map((m) => m.id == msg.id ? m.copyWith(reactions: prev) : m)
+              .toList();
+        });
+        showXhareToast(context, ApiClient.extractError(e), isError: true);
+      }
+    }
   }
 
   Future<void> _unsendMessage(XhareMessage msg) async {
@@ -1082,6 +1092,57 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
         );
       },
     );
+  }
+
+  /// Opens raw `xhare.cc/(watch|video|videos|reel|reels|posts)/<id>` links inside the app;
+  /// falls back to the external browser for third-party websites.
+  Future<void> _openExternalOrInAppUrl(String rawUrl) async {
+    final u = Uri.tryParse(rawUrl.trim());
+    if (u == null) return;
+    final host = u.host.toLowerCase();
+    if (host == 'xhare.cc' || host.endsWith('.xhare.cc')) {
+      final segs = u.pathSegments.where((s) => s.isNotEmpty).toList();
+      final qVid = (u.queryParameters['video'] ?? '').trim();
+      if (qVid.isNotEmpty) {
+        await _openSharedCard(XhareChatSharedCard(
+          kind: 'video',
+          id: qVid,
+          url: rawUrl,
+          title: 'Video',
+        ));
+        return;
+      }
+      if (segs.length >= 2) {
+        final head = segs[0].toLowerCase();
+        final id = segs[1].trim();
+        if (id.isNotEmpty &&
+            (head == 'watch' ||
+                head == 'video' ||
+                head == 'videos' ||
+                head == 'reel' ||
+                head == 'reels' ||
+                head == 'embed' ||
+                head == 'download')) {
+          await _openSharedCard(XhareChatSharedCard(
+            kind: 'video',
+            id: id,
+            url: rawUrl,
+            title: 'Video',
+          ));
+          return;
+        }
+        if (id.isNotEmpty && (head == 'post' || head == 'posts')) {
+          await _openSharedCard(XhareChatSharedCard(
+            kind: 'post',
+            id: id,
+            url: rawUrl,
+            title: 'Post',
+          ));
+          return;
+        }
+      }
+    }
+    await launchUrl(u, mode: LaunchMode.externalApplication);
   }
 
   /// Opens ANY shared XHARE card natively right inside the mobile app (zero external browser!).
@@ -1355,159 +1416,186 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                   ),
                                   child: Align(
                                     alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
-                                    child: ConstrainedBox(
-                                      constraints: BoxConstraints(maxWidth: maxW),
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
-                                        children: [
-                                          if (m.replyTo != null)
-                                            GestureDetector(
-                                              onTap: () => _jumpToMessage(m.replyTo!.id),
-                                              child: Container(
-                                                margin: const EdgeInsets.only(bottom: 4),
-                                                padding: const EdgeInsets.symmetric(
-                                                  horizontal: 10,
-                                                  vertical: 5,
-                                                ),
-                                                decoration: BoxDecoration(
-                                                  color: palette.surface2.withValues(alpha: 0.9),
-                                                  borderRadius: BorderRadius.circular(12),
-                                                  border: const Border(
-                                                    left: BorderSide(color: XhareColors.primary, width: 2.5),
-                                                  ),
-                                                ),
-                                                child: Column(
-                                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                                  children: [
-                                                    Text(
-                                                      'Replying to ${m.replyTo!.senderId == myId ? 'yourself' : m.replyTo!.senderName}',
-                                                      maxLines: 1,
-                                                      overflow: TextOverflow.ellipsis,
-                                                      style: const TextStyle(
-                                                        fontSize: 10.5,
-                                                        fontWeight: FontWeight.w800,
-                                                        color: XhareColors.primary,
-                                                      ),
-                                                    ),
-                                                    Text(
-                                                      m.replyTo!.body,
-                                                      maxLines: 1,
-                                                      overflow: TextOverflow.ellipsis,
-                                                      style: TextStyle(
-                                                        fontSize: 11.5,
-                                                        color: palette.textMuted,
-                                                      ),
-                                                    ),
-                                                  ],
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      crossAxisAlignment: CrossAxisAlignment.center,
+                                      children: [
+                                        if (isMe)
+                                          Padding(
+                                            padding: const EdgeInsets.only(right: 4, bottom: 14),
+                                            child: InkWell(
+                                              onTap: () => _showMessageActions(m, isMe),
+                                              borderRadius: BorderRadius.circular(16),
+                                              child: Padding(
+                                                padding: const EdgeInsets.all(5),
+                                                child: Icon(
+                                                  Icons.add_reaction_outlined,
+                                                  size: 16,
+                                                  color: palette.textMuted.withValues(alpha: 0.72),
                                                 ),
                                               ),
                                             ),
-                                          Stack(
-                                            clipBehavior: Clip.none,
+                                          ),
+                                        ConstrainedBox(
+                                          constraints: BoxConstraints(maxWidth: maxW - 26),
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
                                             children: [
-                                              GestureDetector(
-                                                onDoubleTap: () => unawaited(
-                                                  _toggleReaction(m, '❤️', showHeartPop: true),
-                                                ),
-                                                onLongPress: () => _showMessageActions(m, isMe),
-                                                child: card != null &&
-                                                        displayText.isEmpty &&
-                                                        m.imageAttachment == null &&
-                                                        m.audioAttachment == null
-                                                    ? _MobileSharedCardTile(
-                                                        card: card,
-                                                        isMe: isMe,
-                                                        onTap: () => _openSharedCard(card),
-                                                      )
-                                                    : Container(
-                                                        padding: m.imageAttachment != null && displayText.isEmpty && card == null
-                                                            ? const EdgeInsets.all(4)
-                                                            : const EdgeInsets.symmetric(
-                                                                horizontal: 13,
-                                                                vertical: 9,
-                                                              ),
-                                                        decoration: BoxDecoration(
-                                                          color: isMe
-                                                              ? XhareColors.primary
-                                                              : palette.surface2,
-                                                          border: isMe
-                                                              ? null
-                                                              : Border.all(
-                                                                  color: palette.border.withValues(alpha: 0.7),
-                                                                ),
-                                                          borderRadius: BorderRadius.only(
-                                                            topLeft: const Radius.circular(18),
-                                                            topRight: const Radius.circular(18),
-                                                            bottomLeft: Radius.circular(isMe ? 18 : 4),
-                                                            bottomRight: Radius.circular(isMe ? 4 : 18),
+                                              if (m.replyTo != null)
+                                                GestureDetector(
+                                                  onTap: () => _jumpToMessage(m.replyTo!.id),
+                                                  child: Container(
+                                                    margin: const EdgeInsets.only(bottom: 4),
+                                                    padding: const EdgeInsets.symmetric(
+                                                      horizontal: 10,
+                                                      vertical: 5,
+                                                    ),
+                                                    decoration: BoxDecoration(
+                                                      color: palette.surface2.withValues(alpha: 0.9),
+                                                      borderRadius: BorderRadius.circular(12),
+                                                      border: const Border(
+                                                        left: BorderSide(color: XhareColors.primary, width: 2.5),
+                                                      ),
+                                                    ),
+                                                    child: Column(
+                                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                                      children: [
+                                                        Text(
+                                                          'Replying to ${m.replyTo!.senderId == myId ? 'yourself' : m.replyTo!.senderName}',
+                                                          maxLines: 1,
+                                                          overflow: TextOverflow.ellipsis,
+                                                          style: const TextStyle(
+                                                            fontSize: 10.5,
+                                                            fontWeight: FontWeight.w800,
+                                                            color: XhareColors.primary,
                                                           ),
                                                         ),
-                                                        child: Column(
-                                                          crossAxisAlignment: isMe
-                                                              ? CrossAxisAlignment.end
-                                                              : CrossAxisAlignment.start,
-                                                          children: [
-                                                            if (m.imageAttachment != null) ...[
-                                                              XhareChatImageBubble(
-                                                                attachment: m.imageAttachment!,
-                                                                caption: displayText,
-                                                              ),
-                                                              if (displayText.isNotEmpty)
-                                                                const SizedBox(height: 6),
-                                                            ],
-                                                            if (m.audioAttachment != null) ...[
-                                                              XhareChatVoiceBubble(
-                                                                messageId: m.id,
-                                                                attachment: m.audioAttachment!,
-                                                                isMe: isMe,
-                                                              ),
-                                                              if (displayText.isNotEmpty)
-                                                                const SizedBox(height: 6),
-                                                            ],
-                                                            if (displayText.isNotEmpty)
-                                                              Text(
-                                                                displayText,
-                                                                style: TextStyle(
-                                                                  color: isMe
-                                                                      ? XhareColors.onMedia
-                                                                      : palette.text,
-                                                                  fontSize: 14.5,
-                                                                  height: 1.35,
-                                                                ),
-                                                              ),
-                                                            if (card != null) ...[
-                                                              const SizedBox(height: 8),
-                                                              _MobileSharedCardTile(
-                                                                card: card,
-                                                                isMe: isMe,
-                                                                onTap: () => _openSharedCard(card),
-                                                              ),
-                                                            ],
-                                                            if (externalUrl != null) ...[
-                                                              if (displayText.isNotEmpty)
-                                                                const SizedBox(height: 6),
-                                                              InkWell(
-                                                                onTap: () {
-                                                                  final u = Uri.tryParse(externalUrl);
-                                                                  if (u != null) {
-                                                                    launchUrl(
-                                                                      u,
-                                                                      mode: LaunchMode.externalApplication,
-                                                                    );
-                                                                  }
-                                                                },
-                                                                child: Text(
-                                                                  externalUrl,
-                                                                  maxLines: 2,
-                                                                  overflow: TextOverflow.ellipsis,
-                                                                  style: TextStyle(
-                                                                    color: isMe
-                                                                        ? Colors.white
-                                                                        : XhareColors.primary,
-                                                                    fontSize: 12.5,
-                                                                    decoration: TextDecoration.underline,
+                                                        Text(
+                                                          m.replyTo!.body,
+                                                          maxLines: 1,
+                                                          overflow: TextOverflow.ellipsis,
+                                                          style: TextStyle(
+                                                            fontSize: 11.5,
+                                                            color: palette.textMuted,
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    ),
+                                                  ),
+                                                ),
+                                              Stack(
+                                                clipBehavior: Clip.none,
+                                                children: [
+                                                  GestureDetector(
+                                                    behavior: HitTestBehavior.opaque,
+                                                    onDoubleTap: () => unawaited(
+                                                      _toggleReaction(m, '❤️', showHeartPop: true),
+                                                    ),
+                                                    onLongPress: () => _showMessageActions(m, isMe),
+                                                    child: card != null &&
+                                                            displayText.isEmpty &&
+                                                            m.imageAttachment == null &&
+                                                            m.audioAttachment == null
+                                                        ? _MobileSharedCardTile(
+                                                            card: card,
+                                                            isMe: isMe,
+                                                            onTap: () => _openSharedCard(card),
+                                                            onDoubleTap: () => unawaited(
+                                                              _toggleReaction(m, '❤️', showHeartPop: true),
+                                                            ),
+                                                            onLongPress: () => _showMessageActions(m, isMe),
+                                                          )
+                                                        : Container(
+                                                            padding: m.imageAttachment != null && displayText.isEmpty && card == null
+                                                                ? const EdgeInsets.all(4)
+                                                                : const EdgeInsets.symmetric(
+                                                                    horizontal: 13,
+                                                                    vertical: 9,
                                                                   ),
+                                                            decoration: BoxDecoration(
+                                                              color: isMe
+                                                                  ? XhareColors.primary
+                                                                  : palette.surface2,
+                                                              border: isMe
+                                                                  ? null
+                                                                  : Border.all(
+                                                                      color: palette.border.withValues(alpha: 0.7),
+                                                                    ),
+                                                              borderRadius: BorderRadius.only(
+                                                                topLeft: const Radius.circular(18),
+                                                                topRight: const Radius.circular(18),
+                                                                bottomLeft: Radius.circular(isMe ? 18 : 4),
+                                                                bottomRight: Radius.circular(isMe ? 4 : 18),
+                                                              ),
+                                                            ),
+                                                            child: Column(
+                                                              crossAxisAlignment: isMe
+                                                                  ? CrossAxisAlignment.end
+                                                                  : CrossAxisAlignment.start,
+                                                              children: [
+                                                                if (m.imageAttachment != null) ...[
+                                                                  XhareChatImageBubble(
+                                                                    attachment: m.imageAttachment!,
+                                                                    caption: displayText,
+                                                                  ),
+                                                                  if (displayText.isNotEmpty)
+                                                                    const SizedBox(height: 6),
+                                                                ],
+                                                                if (m.audioAttachment != null) ...[
+                                                                  XhareChatVoiceBubble(
+                                                                    messageId: m.id,
+                                                                    attachment: m.audioAttachment!,
+                                                                    isMe: isMe,
+                                                                  ),
+                                                                  if (displayText.isNotEmpty)
+                                                                    const SizedBox(height: 6),
+                                                                ],
+                                                                if (displayText.isNotEmpty)
+                                                                  Text(
+                                                                    displayText,
+                                                                    style: TextStyle(
+                                                                      color: isMe
+                                                                          ? XhareColors.onMedia
+                                                                          : palette.text,
+                                                                      fontSize: 14.5,
+                                                                      height: 1.35,
+                                                                    ),
+                                                                  ),
+                                                                if (card != null) ...[
+                                                                  const SizedBox(height: 8),
+                                                                  _MobileSharedCardTile(
+                                                                    card: card,
+                                                                    isMe: isMe,
+                                                                    onTap: () => _openSharedCard(card),
+                                                                    onDoubleTap: () => unawaited(
+                                                                      _toggleReaction(m, '❤️', showHeartPop: true),
+                                                                    ),
+                                                                    onLongPress: () => _showMessageActions(m, isMe),
+                                                                  ),
+                                                                ],
+                                                                if (externalUrl != null) ...[
+                                                                  if (displayText.isNotEmpty)
+                                                                    const SizedBox(height: 6),
+                                                                  InkWell(
+                                                                    onTap: () => unawaited(
+                                                                      _openExternalOrInAppUrl(externalUrl),
+                                                                    ),
+                                                                    onDoubleTap: () => unawaited(
+                                                                      _toggleReaction(m, '❤️', showHeartPop: true),
+                                                                    ),
+                                                                    onLongPress: () => _showMessageActions(m, isMe),
+                                                                    child: Text(
+                                                                      externalUrl,
+                                                                      maxLines: 2,
+                                                                      overflow: TextOverflow.ellipsis,
+                                                                      style: TextStyle(
+                                                                        color: isMe
+                                                                            ? Colors.white
+                                                                            : XhareColors.primary,
+                                                                        fontSize: 12.5,
+                                                                        decoration: TextDecoration.underline,
+                                                                      ),
                                                                 ),
                                                               ),
                                                             ],
@@ -1599,17 +1687,35 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                           ),
                                           SizedBox(height: m.reactions.isNotEmpty ? 15 : 3),
                                           Padding(
-                                            padding: const EdgeInsets.symmetric(horizontal: 4),
-                                            child: Text(
-                                              formatRelativeTime(m.createdAt),
-                                              style: TextStyle(
-                                                color: palette.textMuted,
-                                                fontSize: 9.8,
+                                                padding: const EdgeInsets.symmetric(horizontal: 4),
+                                                child: Text(
+                                                  formatRelativeTime(m.createdAt),
+                                                  style: TextStyle(
+                                                    color: palette.textMuted,
+                                                    fontSize: 9.8,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        if (!isMe)
+                                          Padding(
+                                            padding: const EdgeInsets.only(left: 4, bottom: 14),
+                                            child: InkWell(
+                                              onTap: () => _showMessageActions(m, isMe),
+                                              borderRadius: BorderRadius.circular(16),
+                                              child: Padding(
+                                                padding: const EdgeInsets.all(5),
+                                                child: Icon(
+                                                  Icons.add_reaction_outlined,
+                                                  size: 16,
+                                                  color: palette.textMuted.withValues(alpha: 0.72),
+                                                ),
                                               ),
                                             ),
                                           ),
-                                        ],
-                                      ),
+                                      ],
                                     ),
                                   ),
                                 ),
@@ -1877,11 +1983,15 @@ class _MobileSharedCardTile extends StatelessWidget {
   final XhareChatSharedCard card;
   final bool isMe;
   final VoidCallback onTap;
+  final VoidCallback? onDoubleTap;
+  final VoidCallback? onLongPress;
 
   const _MobileSharedCardTile({
     required this.card,
     required this.isMe,
     required this.onTap,
+    this.onDoubleTap,
+    this.onLongPress,
   });
 
   Color _parseAccent(String raw) {
@@ -1902,6 +2012,8 @@ class _MobileSharedCardTile extends StatelessWidget {
       final accent = _parseAccent((card.meta['accent'] ?? '#FE2C55').toString());
       return InkWell(
         onTap: onTap,
+        onDoubleTap: onDoubleTap,
+        onLongPress: onLongPress,
         borderRadius: BorderRadius.circular(18),
         child: Container(
           width: 248,
@@ -2038,6 +2150,8 @@ class _MobileSharedCardTile extends StatelessWidget {
       final isSi = card.badge.contains('සිංහල') || card.meta['hasSinhalaAi'] == true;
       return InkWell(
         onTap: onTap,
+        onDoubleTap: onDoubleTap,
+        onLongPress: onLongPress,
         borderRadius: BorderRadius.circular(18),
         child: Container(
           width: 244,
@@ -2089,15 +2203,15 @@ class _MobileSharedCardTile extends StatelessWidget {
                           decoration: BoxDecoration(
                             color: isLive
                                 ? Colors.red.shade600
-                                : (isSi ? XhareColors.accent : Colors.black.withValues(alpha: 0.78)),
+                                : (isSi ? XhareColors.primary : Colors.black.withValues(alpha: 0.78)),
                             borderRadius: BorderRadius.circular(999),
                           ),
                           child: Text(
                             isLive ? '● ${card.badge}' : card.badge,
-                            style: TextStyle(
+                            style: const TextStyle(
                               fontSize: 9.5,
                               fontWeight: FontWeight.w900,
-                              color: isSi ? Colors.black : Colors.white,
+                              color: Colors.white,
                             ),
                           ),
                         ),
@@ -2189,6 +2303,8 @@ class _MobileSharedCardTile extends StatelessWidget {
 
     return InkWell(
       onTap: onTap,
+      onDoubleTap: onDoubleTap,
+      onLongPress: onLongPress,
       borderRadius: BorderRadius.circular(18),
       child: Container(
         width: 244,

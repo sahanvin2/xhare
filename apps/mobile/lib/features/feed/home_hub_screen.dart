@@ -1,8 +1,10 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import '../../core/config/app_config.dart';
 import '../../core/theme/xhare_icons.dart';
 import '../../core/theme/xhare_theme.dart';
 import '../../models/xhare_models.dart';
+import '../../services/xhare_native_bridge.dart';
 import '../../services/xhare_repository.dart';
 import '../../state/app_state.dart';
 import '../../widgets/video_platform_view_stub.dart'
@@ -37,6 +39,17 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
   // All / Videos / Following
   bool _loadingFeed = true;
   bool _loadingReels = false;
+  bool _loadingMoreAll = false;
+  bool _loadingMoreReels = false;
+  bool _loadingMoreFollowing = false;
+  String? _allCursor;
+  String? _allRequestId;
+  bool _allHasMore = true;
+  String? _reelsCursor;
+  String? _reelsRequestId;
+  bool _reelsHasMore = true;
+  String? _followingCursor;
+  bool _followingHasMore = false;
   List<UnifiedFeedEntry> _allItems = [];
   List<XhareVideo> _videoReels = [];
   List<UnifiedFeedEntry> _followingItems = [];
@@ -119,17 +132,50 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
   }
 
   Future<void> _loadForYou() async {
-    setState(() => _loadingFeed = true);
+    setState(() {
+      _loadingFeed = true;
+      _loadingMoreAll = false;
+    });
     try {
-      final list = await _repo.fetchForYouFeed(format: 'all', limit: 28);
+      final page = await _repo.fetchForYouFeedPage(format: 'all', limit: 28);
       if (mounted) {
         setState(() {
-          _allItems = list;
+          _allItems = page.items;
+          _allCursor = page.nextCursor;
+          _allRequestId = page.requestId;
+          _allHasMore = page.hasMore;
           _loadingFeed = false;
         });
       }
     } catch (_) {
       if (mounted) setState(() => _loadingFeed = false);
+    }
+  }
+
+  Future<void> _loadMoreForYou() async {
+    if (_loadingFeed || _loadingMoreAll || !_allHasMore || _allCursor == null) return;
+    setState(() => _loadingMoreAll = true);
+    try {
+      final page = await _repo.fetchForYouFeedPage(
+        format: 'all',
+        limit: 28,
+        cursor: _allCursor,
+        requestId: _allRequestId,
+      );
+      if (!mounted) return;
+      final seen = _allItems.map((e) => e.contentKey).toSet();
+      final fresh = page.items.where((e) => e.contentKey.isEmpty || seen.add(e.contentKey)).toList();
+      setState(() {
+        if (fresh.isNotEmpty) {
+          _allItems = [..._allItems, ...fresh];
+        }
+        _allCursor = page.nextCursor;
+        _allRequestId = page.requestId ?? _allRequestId;
+        _allHasMore = page.hasMore && page.nextCursor != null && fresh.isNotEmpty;
+        _loadingMoreAll = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loadingMoreAll = false);
     }
   }
 
@@ -142,11 +188,14 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
   }
 
   Future<void> _loadVideoReels({bool showNewUpload = false}) async {
-    setState(() => _loadingReels = true);
+    setState(() {
+      _loadingReels = true;
+      _loadingMoreReels = false;
+    });
     try {
-      final list = await _repo.fetchForYouFeed(format: 'video', limit: 30);
+      final page = await _repo.fetchForYouFeedPage(format: 'video', limit: 30);
       final vids = _withRecentUpload(
-        list
+        page.items
             .where((e) => e.video != null && e.video!.videoUrl.isNotEmpty)
             .map((e) => e.video!)
             .toList(),
@@ -154,6 +203,9 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
       if (mounted) {
         setState(() {
           _videoReels = vids;
+          _reelsCursor = page.nextCursor;
+          _reelsRequestId = page.requestId;
+          _reelsHasMore = page.hasMore;
           _loadingReels = false;
           if (showNewUpload) _activeVideoPage = 0;
         });
@@ -170,16 +222,52 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
     }
   }
 
+  Future<void> _loadMoreVideoReels() async {
+    if (_loadingReels || _loadingMoreReels || !_reelsHasMore || _reelsCursor == null) return;
+    setState(() => _loadingMoreReels = true);
+    try {
+      final page = await _repo.fetchForYouFeedPage(
+        format: 'video',
+        limit: 30,
+        cursor: _reelsCursor,
+        requestId: _reelsRequestId,
+      );
+      if (!mounted) return;
+      final seen = _videoReels.map((v) => v.id).toSet();
+      final fresh = page.items
+          .where((e) => e.video != null && e.video!.videoUrl.isNotEmpty && seen.add(e.video!.id))
+          .map((e) => e.video!)
+          .toList();
+      setState(() {
+        if (fresh.isNotEmpty) {
+          _videoReels = [..._videoReels, ...fresh];
+        }
+        _reelsCursor = page.nextCursor;
+        _reelsRequestId = page.requestId ?? _reelsRequestId;
+        _reelsHasMore = page.hasMore && page.nextCursor != null && fresh.isNotEmpty;
+        _loadingMoreReels = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loadingMoreReels = false);
+    }
+  }
+
   Future<void> _loadFollowing() async {
-    setState(() => _loadingFeed = true);
+    setState(() {
+      _loadingFeed = true;
+      _loadingMoreFollowing = false;
+    });
     try {
       final res = await _repo.fetchFollowingFeed(
         authorId: _selectedFollowingCreatorId.isNotEmpty ? _selectedFollowingCreatorId : null,
+        limit: 24,
       );
       if (mounted) {
         setState(() {
           _followingItems = res.items;
           _followedCreators = res.followedCreators;
+          _followingCursor = res.nextCursor;
+          _followingHasMore = res.hasMore;
           for (final c in res.followedCreators) {
             _followedIds.add(c.id);
           }
@@ -188,6 +276,31 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
       }
     } catch (_) {
       if (mounted) setState(() => _loadingFeed = false);
+    }
+  }
+
+  Future<void> _loadMoreFollowing() async {
+    if (_loadingFeed || _loadingMoreFollowing || !_followingHasMore || _followingCursor == null) return;
+    setState(() => _loadingMoreFollowing = true);
+    try {
+      final res = await _repo.fetchFollowingFeed(
+        authorId: _selectedFollowingCreatorId.isNotEmpty ? _selectedFollowingCreatorId : null,
+        cursor: _followingCursor,
+        limit: 24,
+      );
+      if (!mounted) return;
+      final seen = _followingItems.map((e) => e.contentKey).toSet();
+      final fresh = res.items.where((e) => e.contentKey.isEmpty || seen.add(e.contentKey)).toList();
+      setState(() {
+        if (fresh.isNotEmpty) {
+          _followingItems = [..._followingItems, ...fresh];
+        }
+        _followingCursor = res.nextCursor;
+        _followingHasMore = res.hasMore && res.nextCursor != null && fresh.isNotEmpty;
+        _loadingMoreFollowing = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loadingMoreFollowing = false);
     }
   }
 
@@ -305,46 +418,50 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
   @override
   Widget build(BuildContext context) {
     final isVideosMode = _section == HomeSection.videos;
-    return Column(
-      children: [
-        Container(
-          color: isVideosMode ? Colors.black : Theme.of(context).scaffoldBackgroundColor,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                _SectionTab(
-                  label: 'Following',
-                  active: _section == HomeSection.following,
-                  onTap: () => _selectSection(HomeSection.following),
+    return ValueListenableBuilder<bool>(
+      valueListenable: XhareNativeBridge.inPipMode,
+      builder: (context, inPip, _) => Column(
+        children: [
+          if (!inPip)
+            Container(
+              color: isVideosMode ? Colors.black : Theme.of(context).scaffoldBackgroundColor,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    _SectionTab(
+                      label: 'Following',
+                      active: _section == HomeSection.following,
+                      onTap: () => _selectSection(HomeSection.following),
+                    ),
+                    _SectionTab(
+                      label: 'All',
+                      active: _section == HomeSection.all,
+                      onTap: () => _selectSection(HomeSection.all),
+                    ),
+                    _SectionTab(
+                      label: 'Videos',
+                      active: _section == HomeSection.videos,
+                      onTap: () => _selectSection(HomeSection.videos),
+                    ),
+                    _SectionTab(
+                      label: 'Posts',
+                      active: _section == HomeSection.posts,
+                      onTap: () => _selectSection(HomeSection.posts),
+                    ),
+                    _SectionTab(
+                      label: 'Community',
+                      active: _section == HomeSection.community,
+                      onTap: () => _selectSection(HomeSection.community),
+                    ),
+                  ],
                 ),
-                _SectionTab(
-                  label: 'All',
-                  active: _section == HomeSection.all,
-                  onTap: () => _selectSection(HomeSection.all),
-                ),
-                _SectionTab(
-                  label: 'Videos',
-                  active: _section == HomeSection.videos,
-                  onTap: () => _selectSection(HomeSection.videos),
-                ),
-                _SectionTab(
-                  label: 'Posts',
-                  active: _section == HomeSection.posts,
-                  onTap: () => _selectSection(HomeSection.posts),
-                ),
-                _SectionTab(
-                  label: 'Community',
-                  active: _section == HomeSection.community,
-                  onTap: () => _selectSection(HomeSection.community),
-                ),
-              ],
+              ),
             ),
-          ),
-        ),
-        Expanded(child: _buildBody()),
-      ],
+          Expanded(child: _buildBody()),
+        ],
+      ),
     );
   }
 
@@ -353,9 +470,15 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
       case HomeSection.following:
         return _buildFollowingBody();
       case HomeSection.all:
-        return _buildUnifiedList(_allItems, onRefresh: () async {
-          await Future.wait([_loadForYou(), _loadVideoReels()]);
-        });
+        return _buildUnifiedList(
+          _allItems,
+          onRefresh: () async {
+            await Future.wait([_loadForYou(), _loadVideoReels()]);
+          },
+          hasMore: _allHasMore && _allCursor != null,
+          loadingMore: _loadingMoreAll,
+          onLoadMore: _loadMoreForYou,
+        );
       case HomeSection.videos:
         return _buildVerticalVideoReels();
       case HomeSection.posts:
@@ -489,7 +612,13 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
             ),
           ),
         Expanded(
-          child: _buildUnifiedList(_followingItems, onRefresh: _loadFollowing),
+          child: _buildUnifiedList(
+            _followingItems,
+            onRefresh: _loadFollowing,
+            hasMore: _followingHasMore && _followingCursor != null,
+            loadingMore: _loadingMoreFollowing,
+            onLoadMore: _loadMoreFollowing,
+          ),
         ),
       ],
     );
@@ -498,6 +627,9 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
   Widget _buildUnifiedList(
     List<UnifiedFeedEntry> items, {
     required Future<void> Function() onRefresh,
+    bool hasMore = false,
+    bool loadingMore = false,
+    Future<void> Function()? onLoadMore,
   }) {
     if (_loadingFeed) {
       return const Center(child: CircularProgressIndicator());
@@ -519,6 +651,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
         ),
       );
     }
+    final showFooter = hasMore || loadingMore;
     return RefreshIndicator(
       onRefresh: onRefresh,
       child: NotificationListener<ScrollNotification>(
@@ -526,14 +659,51 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
           if (notif.metrics.pixels > 2200 && !XhareStateScope.of(context).isLoggedIn && !_guestPromptShown) {
             _maybePromptGuestLogin();
           }
+          if (onLoadMore != null &&
+              hasMore &&
+              !loadingMore &&
+              notif.metrics.axis == Axis.vertical &&
+              notif.metrics.extentAfter < 700) {
+            onLoadMore();
+          }
           return false;
         },
         child: ListView.separated(
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
-          itemCount: items.length,
-          separatorBuilder: (_, _) => const Divider(height: 28),
+          itemCount: items.length + (showFooter ? 1 : 0),
+          separatorBuilder: (_, idx) =>
+              idx >= items.length - 1 ? const SizedBox(height: 12) : const Divider(height: 28),
           itemBuilder: (ctx, idx) {
+            if (idx >= items.length) {
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                child: Center(
+                  child: loadingMore
+                      ? const SizedBox(
+                          width: 24,
+                          height: 24,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.4,
+                            color: XhareColors.primary,
+                          ),
+                        )
+                      : OutlinedButton.icon(
+                          onPressed: onLoadMore,
+                          style: OutlinedButton.styleFrom(
+                            shape: const StadiumBorder(),
+                            side: BorderSide(color: context.palette.border),
+                            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                          ),
+                          icon: const Icon(XhareIcons.refresh, size: 14),
+                          label: const Text(
+                            'Load more',
+                            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5),
+                          ),
+                        ),
+                ),
+              );
+            }
             final entry = items[idx];
             if (entry.post != null) {
               return _PostFeedCard(
@@ -640,6 +810,9 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
             }
             if (j == i + 1) prefetchWebVideo(videos[j].videoUrl);
           }
+          if (_videoReels.isNotEmpty && i >= videos.length - 5) {
+            _loadMoreVideoReels();
+          }
           if (i >= 3 && !XhareStateScope.of(context).isLoggedIn && !_guestPromptShown) {
             _maybePromptGuestLogin();
           }
@@ -653,6 +826,9 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
           final isFollowing = _followedIds.contains(v.authorId) || v.author.following;
           final captionExpanded = _expandedCaptions.contains(v.id);
           final captionBody = v.caption.trim().isNotEmpty ? v.caption.trim() : v.title;
+          final inPip = XhareNativeBridge.inPipMode.value;
+          final hideOverlay = _reelsCleanMode || inPip;
+          final isAndroid = !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
           return Stack(
             fit: StackFit.expand,
@@ -699,7 +875,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
 
               // Soft readability gradient that fades all the way to the bottom edge
               // (no hard-edged dark band above the dock).
-              if (!_reelsCleanMode)
+              if (!hideOverlay)
                 Positioned(
                   left: 0,
                   right: 0,
@@ -719,54 +895,63 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
                   ),
                 ),
 
-              // Top Controls: Exit Clean (when cleanMode) + Top-Right Mute / Rotate (landscape only) / Fullscreen
-              Positioned(
-                top: 10,
-                left: 14,
-                right: 12,
-                child: Row(
-                  children: [
-                    if (_reelsCleanMode)
-                      InkWell(
-                        onTap: () => setState(() => _reelsCleanMode = false),
-                        borderRadius: BorderRadius.circular(16),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                          decoration: BoxDecoration(
-                            color: Colors.black54,
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(color: Colors.white24),
+              // Top Controls: Exit Clean (when cleanMode) + Top-Right Mute / PiP / Rotate / Fullscreen
+              if (!inPip)
+                Positioned(
+                  top: 10,
+                  left: 14,
+                  right: 12,
+                  child: Row(
+                    children: [
+                      if (_reelsCleanMode)
+                        InkWell(
+                          onTap: () => setState(() => _reelsCleanMode = false),
+                          borderRadius: BorderRadius.circular(16),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: Colors.black54,
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(color: Colors.white24),
+                            ),
+                            child: const Text('Exit Clean',
+                                style: TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w700)),
                           ),
-                          child: const Text('Exit Clean',
-                              style: TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w700)),
                         ),
+                      const Spacer(),
+                      _ReelTopButton(
+                        icon: _reelsMuted ? XhareIcons.volumeMute : XhareIcons.volume,
+                        tooltip: _reelsMuted ? 'Unmute' : 'Mute',
+                        onTap: handle.toggleMute,
                       ),
-                    const Spacer(),
-                    _ReelTopButton(
-                      icon: _reelsMuted ? XhareIcons.volumeMute : XhareIcons.volume,
-                      tooltip: _reelsMuted ? 'Unmute' : 'Mute',
-                      onTap: handle.toggleMute,
-                    ),
-                    if (isLong || _landscapeVideoIds.contains(v.id)) ...[
+                      if (isAndroid) ...[
+                        const SizedBox(width: 8),
+                        _ReelTopButton(
+                          icon: Icons.picture_in_picture_alt_rounded,
+                          tooltip: 'Mini player (PiP)',
+                          onTap: handle.enterPip,
+                        ),
+                      ],
+                      if (isLong || _landscapeVideoIds.contains(v.id)) ...[
+                        const SizedBox(width: 8),
+                        _ReelTopButton(
+                          icon: XhareIcons.rotateRight,
+                          tooltip: 'Rotate fullscreen',
+                          onTap: handle.toggleRotate,
+                        ),
+                      ],
                       const SizedBox(width: 8),
                       _ReelTopButton(
-                        icon: XhareIcons.rotateRight,
-                        tooltip: 'Rotate fullscreen',
-                        onTap: handle.toggleRotate,
+                        icon: XhareIcons.expand,
+                        tooltip: 'Watch Fullscreen',
+                        onTap: () => handle.openTheater(),
                       ),
                     ],
-                    const SizedBox(width: 8),
-                    _ReelTopButton(
-                      icon: XhareIcons.expand,
-                      tooltip: 'Watch Fullscreen',
-                      onTap: () => handle.openTheater(),
-                    ),
-                  ],
+                  ),
                 ),
-              ),
 
               // Bottom-Left Metadata — Lifted cleanly ABOVE the timeline scrubber (`bottom: 66`)
-              if (!_reelsCleanMode)
+              if (!hideOverlay)
                 Positioned(
                   left: 14,
                   right: 78,
@@ -874,7 +1059,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
                 ),
 
               // Right Action Rail — Compact spacing so ALL 7 icons (Avatar, Like, Comment, Save, Gift, Share, ☰ Options) fit cleanly
-              if (!_reelsCleanMode)
+              if (!hideOverlay)
                 Positioned(
                   right: 10,
                   bottom: 14,
@@ -1004,6 +1189,9 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
                           url: xhareWebLink('/watch/${v.id}'),
                           heading: 'Share video',
                           videoId: v.id,
+                          thumbUrl: v.thumbUrl,
+                          authorName: v.author.displayName,
+                          durationMs: v.durationMs,
                           onShared: () => _syncVideoUpdate(v.copyWith(shareCount: v.shareCount + 1)),
                         ),
                       ),
@@ -1508,6 +1696,8 @@ class _PostFeedCard extends StatelessWidget {
                   url: shareLink,
                   heading: 'Share post',
                   postId: post.id,
+                  thumbUrl: post.coverUrl ?? '',
+                  authorName: post.author.displayName,
                   onShared: () => onUpdated(post.copyWith(shareCount: post.shareCount + 1)),
                 ),
               ),
@@ -1784,6 +1974,9 @@ class _VideoFeedCard extends StatelessWidget {
                 url: shareLink,
                 heading: 'Share video',
                 videoId: video.id,
+                thumbUrl: video.thumbUrl,
+                authorName: video.author.displayName,
+                durationMs: video.durationMs,
                 onShared: () => onUpdated(video.copyWith(shareCount: video.shareCount + 1)),
               ),
             ),

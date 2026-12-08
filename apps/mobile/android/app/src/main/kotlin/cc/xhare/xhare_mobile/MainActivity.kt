@@ -4,10 +4,14 @@ import android.app.Activity
 import android.app.ActivityManager
 import android.Manifest
 import android.app.NotificationManager
+import android.app.PictureInPictureParams
 import android.content.pm.PackageManager
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
 import android.media.MediaRecorder
 import android.os.BatteryManager
 import android.os.Build
@@ -15,8 +19,11 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.util.Base64
+import android.util.Rational
+import android.view.WindowManager
 import java.io.File
 import java.io.FileInputStream
+import java.io.FileOutputStream
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -37,6 +44,9 @@ class MainActivity : FlutterActivity() {
     private var voiceRecorder: MediaRecorder? = null
     private var voiceFile: File? = null
     private var voiceStartedAtMs: Long = 0L
+    private var autoPipEnabled: Boolean = false
+    private var pipWidth: Int = 16
+    private var pipHeight: Int = 9
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -51,6 +61,12 @@ class MainActivity : FlutterActivity() {
         }
         XhareMessagingService.onPushReceived = { payload ->
             runOnUiThread { pushChannel?.invokeMethod("onPushReceived", payload) }
+        }
+        XhareMediaPlaybackService.ensureChannel(this)
+        XhareMediaPlaybackService.onMediaAction = { action, isMusic ->
+            runOnUiThread {
+                methodChannel?.invokeMethod("onMediaAction", mapOf("action" to action, "isMusic" to isMusic))
+            }
         }
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
@@ -130,6 +146,75 @@ class MainActivity : FlutterActivity() {
                     }
                     result.success(amp)
                 }
+                "setKeepScreenOn" -> {
+                    val enabled = call.argument<Boolean>("enabled") == true
+                    runOnUiThread {
+                        if (enabled) {
+                            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        } else {
+                            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        }
+                    }
+                    result.success(true)
+                }
+                "setPipConfig" -> {
+                    autoPipEnabled = call.argument<Boolean>("enabled") == true
+                    val w = (call.argument<Int>("width") ?: 16).coerceAtLeast(1)
+                    val h = (call.argument<Int>("height") ?: 9).coerceAtLeast(1)
+                    pipWidth = w
+                    pipHeight = h
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                        packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+                    ) {
+                        try {
+                            setPictureInPictureParams(buildPipParams(w, h, autoPipEnabled))
+                        } catch (_: Exception) {}
+                    }
+                    result.success(true)
+                }
+                "enterPip" -> {
+                    val w = (call.argument<Int>("width") ?: pipWidth).coerceAtLeast(1)
+                    val h = (call.argument<Int>("height") ?: pipHeight).coerceAtLeast(1)
+                    pipWidth = w
+                    pipHeight = h
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                        packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+                    ) {
+                        try {
+                            val ok = enterPictureInPictureMode(buildPipParams(w, h, autoPipEnabled))
+                            result.success(ok)
+                        } catch (_: Exception) {
+                            result.success(false)
+                        }
+                    } else {
+                        result.success(false)
+                    }
+                }
+                "updateMediaNotification" -> {
+                    val active = call.argument<Boolean>("active") == true
+                    if (!active) {
+                        XhareMediaPlaybackService.clear(this)
+                    } else {
+                        val title = call.argument<String>("title") ?: "XHARE"
+                        val subtitle = call.argument<String>("subtitle") ?: ""
+                        val playing = call.argument<Boolean>("playing") == true
+                        val isMusic = call.argument<Boolean>("isMusic") == true
+                        XhareMediaPlaybackService.update(this, title, subtitle, playing, isMusic)
+                    }
+                    result.success(true)
+                }
+                "extractVideoThumb" -> {
+                    val videoPath = call.argument<String>("videoPath") ?: ""
+                    val outPath = call.argument<String>("outPath") ?: ""
+                    if (videoPath.isEmpty() || outPath.isEmpty()) {
+                        result.success(false)
+                    } else {
+                        Thread {
+                            val ok = extractLocalVideoThumbnail(videoPath, outPath)
+                            runOnUiThread { result.success(ok) }
+                        }.start()
+                    }
+                }
                 "shareText" -> {
                     val title = call.argument<String>("title") ?: "XHARE"
                     val text = call.argument<String>("text") ?: ""
@@ -208,7 +293,7 @@ class MainActivity : FlutterActivity() {
                             }
                         } catch (_: Exception) {
                             null
-                        } ?: "1.0.12"
+                        } ?: "1.0.13"
 
                         result.success(
                             mapOf(
@@ -231,9 +316,9 @@ class MainActivity : FlutterActivity() {
                                 "deviceModel" to "Android Device",
                                 "deviceCategory" to "Mobile",
                                 "osName" to "Android",
-                                "browserName" to "XHARE Android App v1.0.12",
+                                "browserName" to "XHARE Android App v1.0.13",
                                 "appPlatform" to "ANDROID_APP",
-                                "appVersion" to "1.0.12"
+                                "appVersion" to "1.0.13"
                             )
                         )
                     }
@@ -425,6 +510,7 @@ class MainActivity : FlutterActivity() {
         XhareMessagingService.onTokenChanged = null
         XhareMessagingService.onPushReceived = null
         XhareMessagingService.activeConversationId = null
+        XhareMediaPlaybackService.onMediaAction = null
         abortVoiceRecording()
         pendingPushPermission?.success(false)
         pendingPushPermission = null
@@ -538,6 +624,88 @@ class MainActivity : FlutterActivity() {
         }
         if (file != null) {
             try { file.delete() } catch (_: Exception) {}
+        }
+    }
+
+    private fun clampPipRatio(width: Int, height: Int): Rational {
+        val raw = width.toDouble() / height.coerceAtLeast(1).toDouble()
+        // Android requires PiP aspect ratio strictly within [1/2.39, 2.39].
+        val clamped = raw.coerceIn(0.45, 2.30)
+        return Rational((clamped * 1000).toInt().coerceAtLeast(450), 1000)
+    }
+
+    private fun buildPipParams(width: Int, height: Int, autoEnter: Boolean): PictureInPictureParams {
+        val builder = PictureInPictureParams.Builder()
+            .setAspectRatio(clampPipRatio(width, height))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setAutoEnterEnabled(autoEnter)
+            builder.setSeamlessResizeEnabled(true)
+        }
+        return builder.build()
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (autoPipEnabled &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.S &&
+            packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+        ) {
+            try {
+                if (!isInPictureInPictureMode) {
+                    enterPictureInPictureMode(buildPipParams(pipWidth, pipHeight, true))
+                }
+            } catch (_: Exception) {}
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        runOnUiThread {
+            methodChannel?.invokeMethod("onPipChanged", isInPictureInPictureMode)
+        }
+    }
+
+    private fun extractLocalVideoThumbnail(videoPath: String, outPath: String): Boolean {
+        val src = File(videoPath)
+        if (!src.exists() || src.length() < 1024) return false
+        val retriever = MediaMetadataRetriever()
+        var bmp: Bitmap? = null
+        var scaled: Bitmap? = null
+        return try {
+            retriever.setDataSource(videoPath)
+            bmp = retriever.getFrameAtTime(1_500_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                ?: retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                ?: retriever.frameAtTime
+            val frame = bmp ?: return false
+            val maxW = 480
+            val outBmp = if (frame.width > maxW && frame.width > 0) {
+                val targetH = ((frame.height.toDouble() * maxW) / frame.width.toDouble()).toInt().coerceAtLeast(1)
+                scaled = Bitmap.createScaledBitmap(frame, maxW, targetH, true)
+                scaled!!
+            } else {
+                frame
+            }
+            val tmp = File("$outPath.tmp")
+            tmp.parentFile?.mkdirs()
+            FileOutputStream(tmp).use { fos ->
+                outBmp.compress(Bitmap.CompressFormat.JPEG, 82, fos)
+            }
+            val dst = File(outPath)
+            if (tmp.exists() && tmp.length() > 256) {
+                if (dst.exists()) dst.delete()
+                tmp.renameTo(dst)
+                true
+            } else {
+                tmp.delete()
+                false
+            }
+        } catch (_: Exception) {
+            false
+        } finally {
+            try { scaled?.recycle() } catch (_: Exception) {}
+            try { bmp?.recycle() } catch (_: Exception) {}
+            try { retriever.release() } catch (_: Exception) {}
         }
     }
 

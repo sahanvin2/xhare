@@ -57,7 +57,7 @@ const APK_STEPS = [
   {
     step: '01',
     title: 'Download the Signed APK',
-    text: 'Tap "Download Direct APK" below on your phone browser to save xhare-android.apk (104.9 MB) to your device.',
+    text: 'Tap "Download Direct APK" below on your phone browser to save xhare-android.apk (105.1 MB) to your device.',
   },
   {
     step: '02',
@@ -122,10 +122,11 @@ export default function MobileAppDownloadPage() {
                 <Icon name="shield" size={12} className="text-emerald-400" />
                 ALTERNATIVE · NO PLAY STORE REQUIRED
               </div>
-              <h2 className="text-lg font-extrabold text-fg">Direct Android APK (v1.0.12)</h2>
+              <h2 className="text-lg font-extrabold text-fg">Direct Android APK (v1.0.13)</h2>
               <p className="text-xs leading-relaxed text-muted">
                 Prefer Google Play Early Access above for a smaller <strong className="text-fg">20.5 MB</strong> download
-                and automatic updates. Need a standalone APK instead? Download the verified signed universal APK below.
+                and automatic updates. Need a standalone APK instead? Download the latest verified signed universal APK below
+                (includes PiP mini player, screen-off audio, wake lock, upgraded offline player &amp; infinite feed scroll).
               </p>
             </div>
             <a
@@ -134,7 +135,7 @@ export default function MobileAppDownloadPage() {
               className="inline-flex shrink-0 items-center justify-center gap-2 rounded-full border border-primary/40 bg-primary/12 px-5 py-2.5 text-xs font-extrabold text-[#ff4d6d] transition-colors hover:bg-primary hover:text-white"
             >
               <Icon name="download" size={15} />
-              <span>v1.0.12 · Direct APK</span>
+              <span>v1.0.13 · Direct APK</span>
             </a>
           </div>
 

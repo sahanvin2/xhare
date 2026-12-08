@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import '../core/config/app_config.dart';
 import 'xhare_audio_bridge.dart';
+import 'xhare_native_bridge.dart';
 import 'xhare_repository.dart';
 
 class XhareMusicTrack {
@@ -118,6 +119,80 @@ class XhareAudioController extends ChangeNotifier {
     );
   }
 
+  static void Function(String action)? videoMediaActionHandler;
+
+  void _syncMediaNotification() {
+    final cur = currentTrack;
+    if (cur == null) {
+      unawaited(XhareNativeBridge.updateMediaNotification(active: false));
+      return;
+    }
+    XhareNativeBridge.setMediaActionListener(_handleNativeMediaAction);
+    unawaited(
+      XhareNativeBridge.updateMediaNotification(
+        active: true,
+        title: cur.title,
+        subtitle: cur.artistName.isNotEmpty ? cur.artistName : 'XHARE Music',
+        playing: _isPlaying,
+        isMusic: true,
+      ),
+    );
+  }
+
+  static void _handleNativeMediaAction(String action, bool isMusic) {
+    if (!isMusic) {
+      videoMediaActionHandler?.call(action);
+      return;
+    }
+    final ctrl = XhareAudioController.instance;
+    switch (action) {
+      case 'play':
+        if (!ctrl._isPlaying) ctrl.togglePlay();
+        break;
+      case 'pause':
+        if (ctrl._isPlaying) ctrl.togglePlay();
+        break;
+      case 'next':
+        unawaited(ctrl.next());
+        break;
+      case 'prev':
+        unawaited(ctrl.prev());
+        break;
+      case 'stop':
+        unawaited(ctrl.close());
+        break;
+    }
+  }
+
+  static void registerVideoMediaSession({
+    required String title,
+    required String subtitle,
+    required bool playing,
+    required void Function(String action) onAction,
+  }) {
+    videoMediaActionHandler = onAction;
+    XhareNativeBridge.setMediaActionListener(_handleNativeMediaAction);
+    unawaited(
+      XhareNativeBridge.updateMediaNotification(
+        active: true,
+        title: title.isNotEmpty ? title : 'XHARE Video',
+        subtitle: subtitle,
+        playing: playing,
+        isMusic: false,
+      ),
+    );
+  }
+
+  static void clearVideoMediaSession() {
+    videoMediaActionHandler = null;
+    if (XhareAudioController.instance.currentTrack != null &&
+        XhareAudioController.instance.isPlaying) {
+      XhareAudioController.instance._syncMediaNotification();
+    } else {
+      unawaited(XhareNativeBridge.updateMediaNotification(active: false));
+    }
+  }
+
   Future<void> playTrack(XhareMusicTrack track, {List<XhareMusicTrack>? queue}) async {
     _flushListen(false);
     if (queue != null && queue.isNotEmpty) {
@@ -138,12 +213,15 @@ class XhareAudioController extends ChangeNotifier {
     _isPlaying = true;
     _trackStartWall = DateTime.now();
     _trackedPlayId = '';
+    _syncMediaNotification();
     notifyListeners();
 
     await XhareAudioBridge.play(track.audioUrl, (playing, pos, dur, ended) {
+      final wasPlaying = _isPlaying;
       _isPlaying = playing;
       _posSec = pos;
       if (dur > 0) _durSec = dur;
+      if (wasPlaying != playing) _syncMediaNotification();
       notifyListeners();
       if (ended) {
         _flushListen(true);
@@ -166,6 +244,7 @@ class XhareAudioController extends ChangeNotifier {
       XhareAudioBridge.resume();
       _isPlaying = true;
     }
+    _syncMediaNotification();
     notifyListeners();
   }
 
@@ -233,6 +312,7 @@ class XhareAudioController extends ChangeNotifier {
     _index = -1;
     _isPlaying = false;
     _posSec = 0;
+    unawaited(XhareNativeBridge.updateMediaNotification(active: false));
     notifyListeners();
   }
 }

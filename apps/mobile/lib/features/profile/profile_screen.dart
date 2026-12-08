@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
@@ -793,19 +794,22 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                 showXhareShareSheet(
                   context,
                   title: video.title,
-                  url: xhareWebLink('/videos/${video.id}'),
+                  url: xhareWebLink('/watch/${video.id}'),
                   heading: 'Share video',
                   videoId: video.id,
+                  thumbUrl: video.thumbUrl,
+                  authorName: me.displayName,
+                  durationMs: video.durationMs,
                 );
               },
             ),
             _MenuRow(
               icon: XhareIcons.copy,
               title: 'Copy video link',
-              subtitle: xhareWebLink('/videos/${video.id}'),
+              subtitle: xhareWebLink('/watch/${video.id}'),
               onTap: () async {
                 Navigator.of(ctx).pop();
-                await Clipboard.setData(ClipboardData(text: xhareWebLink('/videos/${video.id}')));
+                await Clipboard.setData(ClipboardData(text: xhareWebLink('/watch/${video.id}')));
                 if (mounted) showXhareToast(context, 'Video link copied');
               },
             ),
@@ -1251,7 +1255,10 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                               ],
                             ),
                             const SizedBox(height: 12),
-                            Row(
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
                                 FilledButton.icon(
                                   onPressed: () => _showEditProfileSheet(me),
@@ -1259,12 +1266,41 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                                     backgroundColor: XhareColors.primary,
                                     foregroundColor: Colors.white,
                                     shape: const StadiumBorder(),
-                                    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                                   ),
                                   icon: const Icon(XhareIcons.edit, size: 14),
                                   label: Text(context.l10n.t('profile.editProfile'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
                                 ),
-                                const SizedBox(width: 10),
+                                if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+                                  AnimatedBuilder(
+                                    animation: XhareOfflineDownloadManager.instance,
+                                    builder: (ctx, _) {
+                                      final count = XhareOfflineDownloadManager.instance.items.length;
+                                      return OutlinedButton.icon(
+                                        onPressed: () => Navigator.of(context).push(
+                                          MaterialPageRoute(
+                                            builder: (_) => const OfflineDownloadsScreen(),
+                                          ),
+                                        ),
+                                        style: OutlinedButton.styleFrom(
+                                          foregroundColor: context.palette.text,
+                                          backgroundColor: context.palette.surface2,
+                                          side: BorderSide(color: context.palette.border),
+                                          shape: const StadiumBorder(),
+                                          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+                                        ),
+                                        icon: const Icon(
+                                          XhareIcons.download,
+                                          size: 14,
+                                          color: XhareColors.primary,
+                                        ),
+                                        label: Text(
+                                          count > 0 ? 'Downloads ($count)' : 'Downloads',
+                                          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5),
+                                        ),
+                                      );
+                                    },
+                                  ),
                                 InkWell(
                                   onTap: () => showXhareShareSheet(
                                     context,

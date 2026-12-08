@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import '../../core/theme/xhare_icons.dart';
 import '../../core/theme/xhare_theme.dart';
 import '../../l10n/app_strings.dart';
+import '../../services/xhare_native_bridge.dart';
+import '../../services/xhare_offline_downloads.dart';
 import '../../services/xhare_repository.dart';
 import '../../services/xhare_telemetry_service.dart';
 import '../../state/app_state.dart';
@@ -15,6 +18,7 @@ import '../feed/home_hub_screen.dart';
 import '../messages/messages_screen.dart';
 import '../music/music_hub_screen.dart';
 import '../profile/notifications_screen.dart';
+import '../profile/offline_downloads_screen.dart';
 import '../profile/profile_screen.dart';
 
 /// Root XHARE mobile scaffold with compact TopBar (Logo + Notifications + Search)
@@ -44,6 +48,9 @@ class _XhareShellScreenState extends State<XhareShellScreen> {
     super.initState();
     XhareRepository.instance.navigateToVideosTick.addListener(_onNavigateToVideos);
     xhareOnboardingReplayTick.addListener(_onReplayTour);
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      unawaited(XhareOfflineDownloadManager.instance.ensureLoaded());
+    }
     _tourTimer = Timer(const Duration(milliseconds: 1400), () async {
       if (!mounted) return;
       final show = await XhareOnboardingTourOverlay.shouldShow(context);
@@ -173,66 +180,129 @@ class _XhareShellScreenState extends State<XhareShellScreen> {
         systemNavigationBarColor: palette.bg,
         systemNavigationBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
       ),
-      child: Stack(
+      child: ValueListenableBuilder<bool>(
+        valueListenable: XhareNativeBridge.inPipMode,
+        builder: (context, inPip, _) {
+          final showDownloadsShortcut =
+              !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+          return Stack(
         fit: StackFit.expand,
         children: [
           Scaffold(
         body: SafeArea(
+          top: !inPip,
           bottom: false,
           child: Column(
             children: [
-              Container(
-                height: 54,
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                child: Row(
-                  children: [
-                    const XhareBrandLogo(height: 24),
-                    const Spacer(),
-                    IconButton(
-                      tooltip: context.l10n.t('top.notifications'),
-                      onPressed: () => Navigator.of(context).push(
-                        MaterialPageRoute(builder: (_) => const NotificationsScreen()),
-                      ),
-                      icon: Stack(
-                        clipBehavior: Clip.none,
-                        children: [
-                          const Icon(XhareIcons.bell, size: 21),
-                          if (appState.unreadNotifications > 0)
-                            const Positioned(
-                              right: -1,
-                              top: -1,
-                              child: CircleAvatar(
-                                radius: 4.5,
-                                backgroundColor: XhareColors.primary,
+              if (!inPip)
+                Container(
+                  height: 54,
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  child: Row(
+                    children: [
+                      const XhareBrandLogo(height: 24),
+                      const Spacer(),
+                      if (showDownloadsShortcut)
+                        AnimatedBuilder(
+                          animation: XhareOfflineDownloadManager.instance,
+                          builder: (ctx, _) {
+                            final mgr = XhareOfflineDownloadManager.instance;
+                            final savedCount = mgr.items.length;
+                            final activeCount = mgr.activeDownloads.length;
+                            final badgeCount = activeCount > 0 ? activeCount : savedCount;
+                            return IconButton(
+                              tooltip: 'Offline Downloads',
+                              onPressed: () {
+                                XhareVideoPlayerBox.pauseAllPlayers();
+                                Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (_) => const OfflineDownloadsScreen(),
+                                  ),
+                                );
+                              },
+                              icon: Stack(
+                                clipBehavior: Clip.none,
+                                children: [
+                                  Icon(
+                                    XhareIcons.download,
+                                    size: 20,
+                                    color: activeCount > 0 ? XhareColors.primary : null,
+                                  ),
+                                  if (badgeCount > 0)
+                                    Positioned(
+                                      right: -6,
+                                      top: -5,
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 4,
+                                          vertical: 1,
+                                        ),
+                                        constraints: const BoxConstraints(minWidth: 15),
+                                        decoration: BoxDecoration(
+                                          color: XhareColors.primary,
+                                          borderRadius: BorderRadius.circular(999),
+                                        ),
+                                        child: Text(
+                                          badgeCount > 99 ? '99+' : '$badgeCount',
+                                          textAlign: TextAlign.center,
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 8.5,
+                                            fontWeight: FontWeight.w900,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                ],
                               ),
-                            ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    Tooltip(
-                      message: context.l10n.t('top.search'),
-                      child: InkWell(
-                        key: _tourSearchKey,
-                        onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute(builder: (_) => const SearchOverlayScreen()),
+                            );
+                          },
                         ),
-                        borderRadius: BorderRadius.circular(20),
-                        child: Container(
-                          width: 36,
-                          height: 36,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: palette.surface2,
-                            border: Border.all(color: palette.border),
+                      IconButton(
+                        tooltip: context.l10n.t('top.notifications'),
+                        onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute(builder: (_) => const NotificationsScreen()),
+                        ),
+                        icon: Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            const Icon(XhareIcons.bell, size: 21),
+                            if (appState.unreadNotifications > 0)
+                              const Positioned(
+                                right: -1,
+                                top: -1,
+                                child: CircleAvatar(
+                                  radius: 4.5,
+                                  backgroundColor: XhareColors.primary,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Tooltip(
+                        message: context.l10n.t('top.search'),
+                        child: InkWell(
+                          key: _tourSearchKey,
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute(builder: (_) => const SearchOverlayScreen()),
                           ),
-                          child: const Icon(XhareIcons.search, size: 17),
+                          borderRadius: BorderRadius.circular(20),
+                          child: Container(
+                            width: 36,
+                            height: 36,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: palette.surface2,
+                              border: Border.all(color: palette.border),
+                            ),
+                            child: const Icon(XhareIcons.search, size: 17),
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
               Expanded(
                 child: IndexedStack(
                   index: _tabIndex,
@@ -259,35 +329,37 @@ class _XhareShellScreenState extends State<XhareShellScreen> {
             ],
           ),
         ),
-        bottomNavigationBar: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const XhareMiniMusicPlayer(),
-            _XhareBottomNav(
-              currentIndex: _tabIndex,
-              homeKey: _tourHomeKey,
-              discoverKey: _tourDiscoverKey,
-              createKey: _tourCreateKey,
-              messagesKey: _tourMessagesKey,
-              profileKey: _tourProfileKey,
-              onSelect: (idx) {
-                if (idx != 0) {
-                  XhareVideoPlayerBox.pauseAllPlayers();
-                }
-                setState(() => _tabIndex = idx);
-                if (idx >= 0 && idx < _tabPaths.length) {
-                  XhareTelemetryService.instance.trackPage(_tabPaths[idx]);
-                }
-              },
-              onCreateTap: () {
-                XhareVideoPlayerBox.pauseAllPlayers();
-                showCreateActionSheet(context);
-              },
-            ),
-          ],
-        ),
+        bottomNavigationBar: inPip
+            ? null
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const XhareMiniMusicPlayer(),
+                  _XhareBottomNav(
+                    currentIndex: _tabIndex,
+                    homeKey: _tourHomeKey,
+                    discoverKey: _tourDiscoverKey,
+                    createKey: _tourCreateKey,
+                    messagesKey: _tourMessagesKey,
+                    profileKey: _tourProfileKey,
+                    onSelect: (idx) {
+                      if (idx != 0) {
+                        XhareVideoPlayerBox.pauseAllPlayers();
+                      }
+                      setState(() => _tabIndex = idx);
+                      if (idx >= 0 && idx < _tabPaths.length) {
+                        XhareTelemetryService.instance.trackPage(_tabPaths[idx]);
+                      }
+                    },
+                    onCreateTap: () {
+                      XhareVideoPlayerBox.pauseAllPlayers();
+                      showCreateActionSheet(context);
+                    },
+                  ),
+                ],
+              ),
       ),
-          if (_showTour)
+          if (_showTour && !inPip)
             XhareOnboardingTourOverlay(
               steps: _buildTourSteps(),
               onDismiss: () {
@@ -295,6 +367,8 @@ class _XhareShellScreenState extends State<XhareShellScreen> {
               },
             ),
         ],
+      );
+        },
       ),
     );
   }

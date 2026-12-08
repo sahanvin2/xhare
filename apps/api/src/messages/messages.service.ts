@@ -198,7 +198,7 @@ function parseSharedUrlFromBody(body: string): ParsedUrlRef | null {
 
   // Match full http(s) URLs or root-relative XHARE paths
   const urlRe =
-    /(?:https?:\/\/(?:www\.|a\.)?(?:xhare\.cc|localhost(?::\d+)?|127\.0\.0\.1(?::\d+)?))?(\/(?:watch|video|posts?|games?|music|live|communities|@[a-zA-Z0-9._-]+)[^\s)"'<>]*)/gi;
+    /(?:https?:\/\/(?:www\.|a\.)?(?:xhare\.cc|localhost(?::\d+)?|127\.0\.0\.1(?::\d+)?))?(\/(?:watch|videos?|reels?|embed|download|mobile|posts?|games?|music|live|communities|@[a-zA-Z0-9._-]+)[^\s)"'<>]*)/gi;
 
   let m: RegExpExecArray | null;
   while ((m = urlRe.exec(body)) !== null) {
@@ -214,8 +214,22 @@ function parseSharedUrlFromBody(body: string): ParsedUrlRef | null {
     }
     const p = parsed.pathname.replace(/\/+$/, "");
 
-    // Video / Reel: /watch/:id or /video/:id or /download/:id
-    const vidM = /^\/(?:watch|video)\/([a-zA-Z0-9_-]{4,100})$/i.exec(p);
+    // Mobile deep-link: /mobile?video=:id
+    if (p.toLowerCase() === "/mobile") {
+      const mVid = (parsed.searchParams.get("video") || "").trim();
+      if (/^[a-zA-Z0-9_-]{4,100}$/.test(mVid)) {
+        return {
+          kind: "video",
+          id: mVid,
+          rawMatch,
+          canonicalUrl: `${origin}/watch/${encodeURIComponent(mVid)}`,
+        };
+      }
+      continue;
+    }
+
+    // Video / Reel: /watch/:id, /video/:id, /videos/:id, /reel/:id, /reels/:id, /embed/:id, /download/:id
+    const vidM = /^\/(?:watch|videos?|reels?|embed|download)\/([a-zA-Z0-9_-]{4,100})$/i.exec(p);
     if (vidM?.[1]) {
       const id = vidM[1];
       return {
@@ -982,11 +996,21 @@ export class MessagesService implements OnModuleInit {
             deletedAt: true,
             author: { select: { username: true, displayName: true, avatarKey: true } },
             category: { select: { name: true, slug: true } },
-            assets: { where: { type: "subtitle" }, select: { key: true } },
+            assets: {
+              where: { type: { in: ["subtitle", "thumbnail", "poster", "thumb"] } },
+              select: { type: true, key: true, url: true },
+            },
           },
         });
         if (video && !video.deletedAt) {
-          const hasSi = video.assets.some((a) => a.key.endsWith("/si-ai.vtt"));
+          const hasSi = video.assets.some((a) => a.type === "subtitle" && a.key.endsWith("/si-ai.vtt"));
+          const thumbAsset = video.assets.find(
+            (a) => a.type === "thumbnail" || a.type === "poster" || a.type === "thumb",
+          );
+          const rawThumb =
+            video.thumbKey ||
+            (thumbAsset?.url?.startsWith("http") ? thumbAsset.url : thumbAsset?.key) ||
+            "";
           const authorHandle = video.author ? `@${video.author.username}` : "XHARE";
           const catName = video.category?.name ? ` · ${video.category.name}` : "";
           return {
@@ -995,7 +1019,7 @@ export class MessagesService implements OnModuleInit {
             url: ref.canonicalUrl,
             title: (video.title || "Watch video on XHARE").slice(0, 160),
             subtitle: `${authorHandle}${catName}`,
-            thumbUrl: resolveMediaUrl(video.thumbKey),
+            thumbUrl: resolveMediaUrl(rawThumb),
             avatarUrl: resolveMediaUrl(video.author?.avatarKey),
             durationMs: video.durationMs ?? 0,
             badge: hasSi ? "සිංහල AI" : video.kind === "LONG" ? "VIDEO" : "REEL",
@@ -1346,26 +1370,46 @@ export class MessagesService implements OnModuleInit {
       }
     }
 
-    // Lazily hydrate legacy messages that contain XHARE share URLs without a saved shared_card
+    // Lazily hydrate legacy & encrypted messages that contain XHARE share URLs
     const hydratedCards = new Map<string, SharedCardPayload | null>();
     await Promise.all(
       rows.map(async (row) => {
+        const plainBody = this.decryptBody(row.body || "");
         const ext = extById.get(row.id);
         if (ext?.shared_card) {
-          hydratedCards.set(row.id, {
+          let card: SharedCardPayload = {
             ...ext.shared_card,
             url: normalizeXhareUrl(ext.shared_card.url),
             thumbUrl: ext.shared_card.thumbUrl ? resolveMediaUrl(ext.shared_card.thumbUrl) : undefined,
             avatarUrl: ext.shared_card.avatarUrl ? resolveMediaUrl(ext.shared_card.avatarUrl) : undefined,
-          });
+          };
+          if (
+            (card.kind === "video" || card.kind === "post") &&
+            (!card.thumbUrl || card.title.startsWith("Shared "))
+          ) {
+            const ref = parseSharedUrlFromBody(card.url || plainBody);
+            if (ref) {
+              const fresh = await this.hydrateCardFromRef(ref, plainBody);
+              card = {
+                ...card,
+                title: card.title.startsWith("Shared ") && fresh.title ? fresh.title : card.title,
+                subtitle: card.subtitle || fresh.subtitle,
+                thumbUrl: card.thumbUrl || fresh.thumbUrl,
+                avatarUrl: card.avatarUrl || fresh.avatarUrl,
+                durationMs: card.durationMs || fresh.durationMs,
+                badge: card.badge || fresh.badge,
+              };
+            }
+          }
+          hydratedCards.set(row.id, card);
           return;
         }
-        const ref = row.body ? parseSharedUrlFromBody(row.body) : null;
+        const ref = plainBody ? parseSharedUrlFromBody(plainBody) : null;
         if (!ref) {
           hydratedCards.set(row.id, null);
           return;
         }
-        const card = await this.hydrateCardFromRef(ref, row.body || "");
+        const card = await this.hydrateCardFromRef(ref, plainBody);
         hydratedCards.set(row.id, card);
         // Backfill shared_card quietly so future fetches are instant O(1)
         this.prisma.client

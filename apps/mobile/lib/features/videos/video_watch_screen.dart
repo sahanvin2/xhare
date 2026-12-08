@@ -1,8 +1,10 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import '../../core/config/app_config.dart';
 import '../../core/theme/xhare_icons.dart';
 import '../../core/theme/xhare_theme.dart';
 import '../../models/xhare_models.dart';
+import '../../services/xhare_native_bridge.dart';
 import '../../services/xhare_repository.dart';
 import '../../services/xhare_telemetry_service.dart';
 import '../../state/app_state.dart';
@@ -32,6 +34,7 @@ class _VideoWatchScreenState extends State<VideoWatchScreen> {
   final _scrollCtrl = ScrollController();
   final _commentCtrl = TextEditingController();
   final XharePlayerHandle _playerHandle = XharePlayerHandle();
+  final GlobalKey _playerKey = GlobalKey();
 
   late XhareVideo _video;
   bool _following = false;
@@ -223,75 +226,95 @@ class _VideoWatchScreenState extends State<VideoWatchScreen> {
     final shareLink = xhareWebLink('/watch/${_video.id}');
     final durLabel = _video.durationMs > 0 ? formatDurationMs(_video.durationMs) : '';
 
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) Navigator.of(context).pop(_video);
+    final isAndroid = !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+    final playerWidget = XhareVideoPlayerBox(
+      key: _playerKey,
+      videoId: _video.id,
+      creatorId: _video.authorId,
+      videoUrl: _video.videoUrl,
+      qualityStreams: _video.qualityStreams,
+      thumbUrl: _video.thumbUrl,
+      title: _video.title,
+      durationMs: _video.durationMs,
+      viewCount: _video.viewCount,
+      autoPlay: true,
+      looping: !_autoplayNext,
+      fit: BoxFit.contain,
+      watchMode: true,
+      onDoubleTapLike: () {
+        if (!_video.liked) {
+          _toggleLike();
+        }
       },
-      child: Scaffold(
-        backgroundColor: Colors.black,
-        appBar: AppBar(
+      handle: _playerHandle,
+    );
+
+    return ValueListenableBuilder<bool>(
+      valueListenable: XhareNativeBridge.inPipMode,
+      builder: (context, inPip, _) => PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) Navigator.of(context).pop(_video);
+        },
+        child: Scaffold(
           backgroundColor: Colors.black,
-          leading: IconButton(
-            icon: const Icon(XhareIcons.angleLeft, size: 19),
-            onPressed: () => Navigator.of(context).pop(_video),
-          ),
-          title: const XhareBrandLogo(height: 22),
-          actions: [
-            IconButton(
-              icon: const Icon(XhareIcons.share, size: 18),
-              onPressed: () => showXhareShareSheet(
-                context,
-                title: _video.title,
-                url: shareLink,
-                heading: 'Share video',
-                videoId: _video.id,
-                onShared: () {
-                  if (mounted) setState(() => _video = _video.copyWith(shareCount: _video.shareCount + 1));
-                },
-              ),
-            ),
-          ],
-        ),
-        body: RefreshIndicator(
-          onRefresh: _loadVideoDetails,
-          child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            controller: _scrollCtrl,
-            padding: const EdgeInsets.fromLTRB(14, 4, 14, 44),
-            children: [
-            // Rounded 16:9 Watch Player with -10s / +10s / Quality / CC / Rotate / Fullscreen
-            Container(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: XhareColors.darkBorder),
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: AspectRatio(
-                aspectRatio: 16 / 9,
-                child: XhareVideoPlayerBox(
-                  key: ValueKey('watch-${_video.id}'),
-                  videoId: _video.id,
-                  creatorId: _video.authorId,
-                  videoUrl: _video.videoUrl,
-                  qualityStreams: _video.qualityStreams,
-                  thumbUrl: _video.thumbUrl,
-                  title: _video.title,
-                  durationMs: _video.durationMs,
-                  viewCount: _video.viewCount,
-                  autoPlay: true,
-                  looping: !_autoplayNext,
-                  fit: BoxFit.contain,
-                  watchMode: true,
-                  onDoubleTapLike: () {
-                    if (!_video.liked) {
-                      _toggleLike();
-                    }
-                  },
-                  handle: _playerHandle,
+          appBar: inPip
+              ? null
+              : AppBar(
+                  backgroundColor: Colors.black,
+                  leading: IconButton(
+                    icon: const Icon(XhareIcons.angleLeft, size: 19),
+                    onPressed: () => Navigator.of(context).pop(_video),
+                  ),
+                  title: const XhareBrandLogo(height: 22),
+                  actions: [
+                    if (isAndroid)
+                      IconButton(
+                        tooltip: 'Mini player (PiP)',
+                        icon: const Icon(Icons.picture_in_picture_alt_rounded, size: 19),
+                        onPressed: () => _playerHandle.enterPip(),
+                      ),
+                    IconButton(
+                      icon: const Icon(XhareIcons.share, size: 18),
+                      onPressed: () => showXhareShareSheet(
+                        context,
+                        title: _video.title,
+                        url: shareLink,
+                        heading: 'Share video',
+                        videoId: _video.id,
+                        thumbUrl: _video.thumbUrl,
+                        authorName: _video.author.displayName,
+                        durationMs: _video.durationMs,
+                        onShared: () {
+                          if (mounted) {
+                            setState(() => _video = _video.copyWith(shareCount: _video.shareCount + 1));
+                          }
+                        },
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-            ),
+          body: inPip
+              ? SizedBox.expand(child: playerWidget)
+              : RefreshIndicator(
+                  onRefresh: _loadVideoDetails,
+                  child: ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    controller: _scrollCtrl,
+                    padding: const EdgeInsets.fromLTRB(14, 4, 14, 44),
+                    children: [
+                      // Rounded 16:9 Watch Player with -10s / +10s / Quality / CC / Rotate / PiP / Fullscreen
+                      Container(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(color: XhareColors.darkBorder),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: AspectRatio(
+                          aspectRatio: 16 / 9,
+                          child: playerWidget,
+                        ),
+                      ),
             const SizedBox(height: 14),
 
             // Category + Duration row
@@ -844,6 +867,7 @@ class _VideoWatchScreenState extends State<VideoWatchScreen> {
             ),
             ],
           ),
+        ),
         ),
       ),
     );

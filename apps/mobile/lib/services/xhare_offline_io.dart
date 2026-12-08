@@ -32,6 +32,22 @@ Future<void> offlineDeleteFile(String path) async {
   } catch (_) {}
 }
 
+Future<bool> offlineRenameFile(String fromPath, String toPath) async {
+  if (fromPath.isEmpty || toPath.isEmpty) return false;
+  try {
+    final src = File(fromPath);
+    if (!await src.exists()) return false;
+    final dst = File(toPath);
+    if (await dst.exists()) {
+      await dst.delete();
+    }
+    await src.rename(toPath);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
 Widget? offlineFileImage(String path, {BoxFit fit = BoxFit.cover}) {
   if (!offlineFileExists(path)) return null;
   return Image.file(
@@ -43,5 +59,8 @@ Widget? offlineFileImage(String path, {BoxFit fit = BoxFit.cover}) {
 
 VideoPlayerController? createOfflineFileVideoController(String path) {
   if (!offlineFileExists(path)) return null;
-  return VideoPlayerController.file(File(path));
+  return VideoPlayerController.file(
+    File(path),
+    videoPlayerOptions: VideoPlayerOptions(allowBackgroundPlayback: true),
+  );
 }

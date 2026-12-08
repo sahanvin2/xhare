@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:js_interop';
+import 'package:flutter/foundation.dart';
 
 @JS('XhareWebNative.share')
 external JSBoolean _webShare(JSString title, JSString text, JSString url);
@@ -8,6 +9,11 @@ external JSBoolean _webShare(JSString title, JSString text, JSString url);
 external JSString _webClientTelemetry();
 
 class XhareNativeBridgeImpl {
+  static final ValueNotifier<bool> inPipMode = ValueNotifier<bool>(false);
+
+  static void setMediaActionListener(
+    void Function(String action, bool isMusic)? listener,
+  ) {}
   static Future<bool> shareViaSystem({
     required String title,
     required String text,
@@ -62,4 +68,28 @@ class XhareNativeBridgeImpl {
   static Future<void> cancelVoiceRecord() async {}
 
   static Future<double> getVoiceAmplitude() async => 0.0;
+
+  static Future<void> setKeepScreenOn(bool enabled) async {}
+
+  static Future<bool> enterPip({int width = 16, int height = 9}) async => false;
+
+  static Future<void> setPipConfig({
+    required bool enabled,
+    int width = 16,
+    int height = 9,
+  }) async {}
+
+  static Future<void> updateMediaNotification({
+    required bool active,
+    String title = 'XHARE',
+    String subtitle = '',
+    bool playing = true,
+    bool isMusic = true,
+  }) async {}
+
+  static Future<bool> extractVideoThumb({
+    required String videoPath,
+    required String outPath,
+  }) async =>
+      false;
 }

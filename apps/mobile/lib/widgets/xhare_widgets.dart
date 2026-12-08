@@ -16,6 +16,7 @@ import '../features/profile/help_wallet_screens.dart';
 import '../features/profile/offline_downloads_screen.dart';
 import '../models/xhare_models.dart';
 import '../services/xhare_audio_bridge.dart';
+import '../services/xhare_audio_controller.dart';
 import '../services/xhare_native_bridge.dart';
 import '../services/xhare_offline_downloads.dart';
 import '../services/xhare_p2p_router.dart';
@@ -941,6 +942,73 @@ class _XhareShareSheetBodyState extends State<_XhareShareSheetBody> {
     }
   }
 
+  XhareChatSharedCard? _buildShareCard() {
+    final normalizedUrl = AppConfig.normalizeXhareUrl(widget.url);
+    final vid = widget.videoId?.trim() ?? '';
+    if (vid.isNotEmpty) {
+      return XhareChatSharedCard(
+        kind: 'video',
+        id: vid,
+        url: normalizedUrl.isNotEmpty ? normalizedUrl : xhareWebLink('/watch/$vid'),
+        title: widget.title.trim().isNotEmpty ? widget.title.trim() : 'XHARE Video',
+        subtitle: widget.authorName.trim(),
+        thumbUrl: widget.thumbUrl.trim(),
+        durationMs: widget.durationMs,
+      );
+    }
+    final pid = widget.postId?.trim() ?? '';
+    if (pid.isNotEmpty) {
+      return XhareChatSharedCard(
+        kind: 'post',
+        id: pid,
+        url: normalizedUrl.isNotEmpty ? normalizedUrl : xhareWebLink('/posts/$pid'),
+        title: widget.title.trim().isNotEmpty ? widget.title.trim() : 'XHARE Post',
+        subtitle: widget.authorName.trim(),
+        thumbUrl: widget.thumbUrl.trim(),
+      );
+    }
+    final u = Uri.tryParse(normalizedUrl);
+    if (u != null && (u.host.toLowerCase() == 'xhare.cc' || u.host.toLowerCase().endsWith('.xhare.cc'))) {
+      final segs = u.pathSegments.where((s) => s.isNotEmpty).toList();
+      if (segs.length >= 2) {
+        final head = segs[0].toLowerCase();
+        final id = segs[1].trim();
+        if (id.isNotEmpty &&
+            (head == 'watch' || head == 'video' || head == 'videos' || head == 'reel' || head == 'reels')) {
+          return XhareChatSharedCard(
+            kind: 'video',
+            id: id,
+            url: normalizedUrl,
+            title: widget.title.trim().isNotEmpty ? widget.title.trim() : 'XHARE Video',
+            subtitle: widget.authorName.trim(),
+            thumbUrl: widget.thumbUrl.trim(),
+            durationMs: widget.durationMs,
+          );
+        }
+        if (id.isNotEmpty && (head == 'post' || head == 'posts')) {
+          return XhareChatSharedCard(
+            kind: 'post',
+            id: id,
+            url: normalizedUrl,
+            title: widget.title.trim().isNotEmpty ? widget.title.trim() : 'XHARE Post',
+            subtitle: widget.authorName.trim(),
+            thumbUrl: widget.thumbUrl.trim(),
+          );
+        }
+      } else if (segs.length == 1 && segs[0].startsWith('@') && segs[0].length > 1) {
+        return XhareChatSharedCard(
+          kind: 'profile',
+          id: segs[0].substring(1),
+          url: normalizedUrl,
+          title: widget.title.trim().isNotEmpty ? widget.title.trim() : segs[0],
+          subtitle: segs[0],
+          thumbUrl: widget.thumbUrl.trim(),
+        );
+      }
+    }
+    return null;
+  }
+
   Future<void> _sendToContact(XhareAuthor peer) async {
     if (!await requireSignedIn(context)) return;
     if (!mounted) return;
@@ -948,7 +1016,17 @@ class _XhareShareSheetBodyState extends State<_XhareShareSheetBody> {
     if (me == null) return;
     try {
       final conv = await _repo.createConversation(peer.id, me.id);
-      await _repo.sendMessage(conv.id, '${widget.title}\n${widget.url}');
+      final card = _buildShareCard();
+      if (card != null) {
+        await _repo.sendMessage(
+          conv.id,
+          card.url,
+          sharedCard: card,
+          type: card.kind == 'video' ? 'VIDEO' : null,
+        );
+      } else {
+        await _repo.sendMessage(conv.id, '${widget.title}\n${widget.url}');
+      }
       _recordShare('chat');
       if (mounted) {
         Navigator.of(context).pop();
@@ -2921,6 +2999,7 @@ class XharePlayerHandle {
   VoidCallback? _toggleMute;
   VoidCallback? _openTheater;
   VoidCallback? _toggleRotate;
+  VoidCallback? _enterPip;
   bool Function()? _isMuted;
 
   void attach({
@@ -2928,12 +3007,14 @@ class XharePlayerHandle {
     required VoidCallback toggleMute,
     required VoidCallback openTheater,
     required VoidCallback toggleRotate,
+    VoidCallback? enterPip,
     required bool Function() isMuted,
   }) {
     _openOptions = openOptions;
     _toggleMute = toggleMute;
     _openTheater = openTheater;
     _toggleRotate = toggleRotate;
+    _enterPip = enterPip;
     _isMuted = isMuted;
   }
 
@@ -2942,6 +3023,7 @@ class XharePlayerHandle {
     _toggleMute = null;
     _openTheater = null;
     _toggleRotate = null;
+    _enterPip = null;
     _isMuted = null;
   }
 
@@ -2949,6 +3031,7 @@ class XharePlayerHandle {
   void toggleMute() => _toggleMute?.call();
   void openTheater() => _openTheater?.call();
   void toggleRotate() => _toggleRotate?.call();
+  void enterPip() => _enterPip?.call();
   bool get isMuted => _isMuted?.call() ?? true;
 }
 
@@ -3038,6 +3121,126 @@ class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox>
   static final Set<_XhareVideoPlayerBoxState> _instances = <_XhareVideoPlayerBoxState>{};
   static final Map<String, List<_XhareAudioTrackOption>> _audioTrackCache = {};
   static const String _prefAudioLangKey = 'xhare_preferred_audio_lang';
+  static const String _prefBgVideoPlayKey = 'xhare_bg_video_play';
+  static bool backgroundPlayEnabled = true;
+  static bool _bgPrefLoaded = false;
+
+  bool _holdingWakeLock = false;
+  bool _ownsVideoMediaSession = false;
+  bool _inPip = false;
+
+  bool get _isAndroidNative =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  Future<void> _loadBgPlayPref() async {
+    if (_bgPrefLoaded) return;
+    _bgPrefLoaded = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getBool(_prefBgVideoPlayKey);
+      if (saved != null) {
+        backgroundPlayEnabled = saved;
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _setBgPlayEnabled(bool enabled) async {
+    backgroundPlayEnabled = enabled;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_prefBgVideoPlayKey, enabled);
+    } catch (_) {}
+    _syncPipConfig(_nativePlaying);
+    if (!enabled && _ownsVideoMediaSession) {
+      _ownsVideoMediaSession = false;
+      XhareAudioController.clearVideoMediaSession();
+    }
+  }
+
+  void _syncWakeLock(bool wantOn) {
+    if (!_isAndroidNative) return;
+    if (wantOn == _holdingWakeLock) return;
+    _holdingWakeLock = wantOn;
+    unawaited(XhareNativeBridge.setKeepScreenOn(wantOn));
+  }
+
+  void _syncPipConfig(bool playing) {
+    if (!_isAndroidNative) return;
+    final sz = _nativeCtrl?.value.size;
+    final w = (sz != null && sz.width > 0) ? sz.width.round() : 16;
+    final h = (sz != null && sz.height > 0) ? sz.height.round() : 9;
+    unawaited(XhareNativeBridge.setPipConfig(
+      enabled: playing && backgroundPlayEnabled,
+      width: w,
+      height: h,
+    ));
+  }
+
+  void _onPipModeChanged() {
+    if (!mounted) return;
+    final next = XhareNativeBridge.inPipMode.value;
+    if (next != _inPip) {
+      setState(() => _inPip = next);
+    }
+  }
+
+  void _handleBgMediaAction(String action) {
+    final c = _nativeCtrl;
+    if (!mounted || c == null || !_nativeInitialized) {
+      if (_ownsVideoMediaSession) {
+        _ownsVideoMediaSession = false;
+        XhareAudioController.clearVideoMediaSession();
+      }
+      return;
+    }
+    switch (action) {
+      case 'play':
+        c.play();
+        XhareAudioController.registerVideoMediaSession(
+          title: widget.title,
+          subtitle: 'XHARE Background Audio',
+          playing: true,
+          onAction: _handleBgMediaAction,
+        );
+        break;
+      case 'pause':
+        c.pause();
+        XhareAudioController.registerVideoMediaSession(
+          title: widget.title,
+          subtitle: 'XHARE Background Audio',
+          playing: false,
+          onAction: _handleBgMediaAction,
+        );
+        break;
+      case 'stop':
+        c.pause();
+        _ownsVideoMediaSession = false;
+        XhareAudioController.clearVideoMediaSession();
+        break;
+    }
+  }
+
+  Future<void> _enterPip() async {
+    if (!_isAndroidNative) return;
+    if (!_activated) {
+      setState(() {
+        _activated = true;
+        _muted = false;
+      });
+      await _startPlayback();
+    }
+    final sz = _nativeCtrl?.value.size;
+    final w = (sz != null && sz.width > 0) ? sz.width.round() : 16;
+    final h = (sz != null && sz.height > 0) ? sz.height.round() : 9;
+    final ok = await XhareNativeBridge.enterPip(width: w, height: h);
+    if (!ok && mounted) {
+      showXhareToast(
+        context,
+        'Mini player (PiP) is unavailable or disabled in Android settings.',
+        isError: true,
+      );
+    }
+  }
 
   static void pauseAll({_XhareVideoPlayerBoxState? except}) {
     for (final inst in _instances.toList()) {
@@ -3175,6 +3378,9 @@ class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox>
     super.initState();
     _instances.add(this);
     WidgetsBinding.instance.addObserver(this);
+    _inPip = XhareNativeBridge.inPipMode.value;
+    XhareNativeBridge.inPipMode.addListener(_onPipModeChanged);
+    unawaited(_loadBgPlayPref());
     _activated = widget.autoPlay;
     _muted = widget.initialMuted;
     _rate = widget.initialRate;
@@ -3454,9 +3660,59 @@ class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed) {
-      _pausePlayback();
+    if (state == AppLifecycleState.resumed) {
+      if (_ownsVideoMediaSession) {
+        _ownsVideoMediaSession = false;
+        XhareAudioController.clearVideoMediaSession();
+      }
+      if (!kIsWeb && _nativeCtrl != null && _nativeInitialized) {
+        final playing = _nativeCtrl!.value.isPlaying;
+        _syncWakeLock(playing);
+        _syncPipConfig(playing);
+        if (mounted && playing != _nativePlaying) {
+          setState(() => _nativePlaying = playing);
+        }
+      }
+      return;
     }
+
+    if (kIsWeb) {
+      _pausePlayback();
+      return;
+    }
+
+    // While in Android Picture-in-Picture, keep playing seamlessly!
+    if (XhareNativeBridge.inPipMode.value) {
+      return;
+    }
+
+    // Wait until paused/hidden so brief PiP transition `inactive` frames don't interrupt playback.
+    if (state == AppLifecycleState.inactive) {
+      if (_isAndroidNative && backgroundPlayEnabled && _nativePlaying && _nativeCtrl != null) {
+        _ownsVideoMediaSession = true;
+        XhareAudioController.registerVideoMediaSession(
+          title: widget.title,
+          subtitle: 'XHARE Background Audio',
+          playing: true,
+          onAction: _handleBgMediaAction,
+        );
+      }
+      return;
+    }
+
+    if (_isAndroidNative && backgroundPlayEnabled && _nativePlaying && _nativeCtrl != null && _nativeInitialized) {
+      _syncWakeLock(false);
+      _ownsVideoMediaSession = true;
+      XhareAudioController.registerVideoMediaSession(
+        title: widget.title,
+        subtitle: 'XHARE Background Audio',
+        playing: true,
+        onAction: _handleBgMediaAction,
+      );
+      return;
+    }
+
+    _pausePlayback();
   }
 
   void _emitPlaybackStateSnapshot() {
@@ -3480,6 +3736,12 @@ class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox>
 
   void _pausePlayback() {
     _playbackEpoch += 1;
+    _syncWakeLock(false);
+    _syncPipConfig(false);
+    if (_ownsVideoMediaSession) {
+      _ownsVideoMediaSession = false;
+      XhareAudioController.clearVideoMediaSession();
+    }
     if (!_activated) return;
     _syncWatchTimer(false);
     if (kIsWeb) {
@@ -3518,6 +3780,7 @@ class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox>
       toggleMute: _toggleMute,
       openTheater: () => _openTheater(landscape: false),
       toggleRotate: () => _openTheater(landscape: true),
+      enterPip: _enterPip,
       isMuted: () => _muted,
     );
   }
@@ -3683,6 +3946,7 @@ class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox>
         uri,
         formatHint: isHls ? VideoFormat.hls : null,
         httpHeaders: mediaHeaders,
+        videoPlayerOptions: VideoPlayerOptions(allowBackgroundPlayback: true),
       );
       try {
         await ctrl.initialize();
@@ -3698,6 +3962,7 @@ class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox>
             directUri,
             formatHint: isHls ? VideoFormat.hls : null,
             httpHeaders: mediaHeaders,
+            videoPlayerOptions: VideoPlayerOptions(allowBackgroundPlayback: true),
           );
           await ctrl.initialize();
         } else {
@@ -3720,6 +3985,8 @@ class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox>
       }
       ctrl.addListener(_onNativeTick);
       await ctrl.play();
+      _syncWakeLock(true);
+      _syncPipConfig(true);
       if (mounted) {
         final sz = ctrl.value.size;
         if (!_reportedLandscape && sz.width > 0 && sz.height > 0 && sz.width > sz.height * 1.08) {
@@ -3761,6 +4028,20 @@ class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox>
     }
     final playing = c.value.isPlaying;
     _syncWatchTimer(playing);
+    final isForeground = WidgetsBinding.instance.lifecycleState == null ||
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+    _syncWakeLock(playing && isForeground);
+    if (playing != _nativePlaying) {
+      _syncPipConfig(playing);
+      if (_ownsVideoMediaSession) {
+        XhareAudioController.registerVideoMediaSession(
+          title: widget.title,
+          subtitle: 'XHARE Background Audio',
+          playing: playing,
+          onAction: _handleBgMediaAction,
+        );
+      }
+    }
     final rendered = _hasRenderedVideo || playing || c.value.position > Duration.zero;
     final posMs = c.value.position.inMilliseconds;
     if (playing != _nativePlaying || rendered != _hasRenderedVideo) {
@@ -3796,6 +4077,12 @@ class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox>
   }
 
   void _disposeNative() {
+    _syncWakeLock(false);
+    _syncPipConfig(false);
+    if (_ownsVideoMediaSession) {
+      _ownsVideoMediaSession = false;
+      XhareAudioController.clearVideoMediaSession();
+    }
     _nativeCtrl?.removeListener(_onNativeTick);
     _nativeCtrl?.dispose();
     _nativeCtrl = null;
@@ -3809,6 +4096,7 @@ class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox>
     _seekBadgeTimer?.cancel();
     _playbackEpoch += 1;
     _instances.remove(this);
+    XhareNativeBridge.inPipMode.removeListener(_onPipModeChanged);
     WidgetsBinding.instance.removeObserver(this);
     if (_subscribedRoute != null) {
       xhareRouteObserver.unsubscribe(this);
@@ -4390,6 +4678,85 @@ class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox>
                         ),
                       ],
                     ),
+                    if (_isAndroidNative) ...[
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: () async {
+                                final next = !backgroundPlayEnabled;
+                                await _setBgPlayEnabled(next);
+                                setModalState(() {});
+                                if (mounted) {
+                                  showXhareToast(
+                                    context,
+                                    next
+                                        ? 'Background audio ON (plays with screen OFF)'
+                                        : 'Background audio OFF',
+                                  );
+                                }
+                              },
+                              style: OutlinedButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(vertical: 12),
+                                side: BorderSide(
+                                  color: backgroundPlayEnabled
+                                      ? XhareColors.primary.withValues(alpha: 0.7)
+                                      : context.palette.border,
+                                ),
+                                backgroundColor: backgroundPlayEnabled
+                                    ? XhareColors.primary.withValues(alpha: 0.14)
+                                    : context.palette.surface2,
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                              ),
+                              icon: Icon(
+                                Icons.headphones_rounded,
+                                size: 16,
+                                color: backgroundPlayEnabled
+                                    ? XhareColors.primary
+                                    : context.palette.text,
+                              ),
+                              label: Text(
+                                backgroundPlayEnabled ? 'Bg Audio: ON' : 'Bg Audio: OFF',
+                                style: TextStyle(
+                                  color: backgroundPlayEnabled
+                                      ? XhareColors.primary
+                                      : context.palette.text,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: () {
+                                Navigator.of(ctx).pop();
+                                unawaited(_enterPip());
+                              },
+                              style: OutlinedButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(vertical: 12),
+                                side: BorderSide(color: context.palette.border),
+                                backgroundColor: context.palette.surface2,
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                              ),
+                              icon: Icon(
+                                Icons.picture_in_picture_alt_rounded,
+                                size: 16,
+                                color: context.palette.text,
+                              ),
+                              label: Text(
+                                'Mini PiP',
+                                style: TextStyle(
+                                  color: context.palette.text,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -4915,7 +5282,7 @@ class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox>
               ),
 
             // Unified Subtitle Caption Overlay (works identically in Portrait, Reels, Watch, and Rotated Fullscreen on Android & Web)
-            if (activeCaption.isNotEmpty)
+            if (!_inPip && activeCaption.isNotEmpty)
               Positioned(
                 left: 18,
                 right: 18,
@@ -4944,7 +5311,7 @@ class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox>
                 ),
               ),
 
-            if (!isPlaying)
+            if (!_inPip && !isPlaying)
               Container(
                 decoration: const BoxDecoration(
                   gradient: LinearGradient(
@@ -5005,13 +5372,13 @@ class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox>
                   child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
                 ),
               )
-            else if (!isPlaying)
+            else if (!_inPip && !isPlaying)
               const Center(
                 child: XhareMediaPlayButton(size: 62),
               ),
 
             // Top-left video title overlay in Watch Mode & Theater Mode (clean cinema style matching Image 6)
-            if ((widget.watchMode || widget.theaterMode) && widget.title.isNotEmpty)
+            if (!_inPip && (widget.watchMode || widget.theaterMode) && widget.title.isNotEmpty)
               Positioned(
                 top: widget.theaterMode ? 12 : 10,
                 left: 14,
@@ -5048,7 +5415,7 @@ class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox>
               ),
 
             // Top-right Controls (hidden in reelsMode because Reels screen renders its own aligned top bar)
-            if (!widget.reelsMode)
+            if (!_inPip && !widget.reelsMode)
               Positioned(
                 top: 10,
                 right: 10,
@@ -5112,6 +5479,26 @@ class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox>
                             _muted ? XhareIcons.volumeMute : XhareIcons.volume,
                             color: Colors.white,
                             size: 15,
+                          ),
+                        ),
+                      ),
+                    ],
+                    if (_isAndroidNative && (_activated || widget.watchMode || widget.theaterMode)) ...[
+                      const SizedBox(width: 6),
+                      InkWell(
+                        onTap: () => unawaited(_enterPip()),
+                        borderRadius: BorderRadius.circular(20),
+                        child: Container(
+                          padding: const EdgeInsets.all(7),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.68),
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.white12),
+                          ),
+                          child: const Icon(
+                            Icons.picture_in_picture_alt_rounded,
+                            color: Colors.white,
+                            size: 14.5,
                           ),
                         ),
                       ),
@@ -5180,7 +5567,7 @@ class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox>
               ),
 
             // Bottom Dark Gradient Scrim so timestamps, captions & scrubber stay crisp on bright videos
-            if (durMs > 0 && (_activated || widget.reelsMode || widget.watchMode || widget.theaterMode))
+            if (!_inPip && durMs > 0 && (_activated || widget.reelsMode || widget.watchMode || widget.theaterMode))
               Positioned(
                 left: 0,
                 right: 0,
@@ -5203,7 +5590,7 @@ class _XhareVideoPlayerBoxState extends State<XhareVideoPlayerBox>
               ),
 
             // Bottom Timeline Scrubber (Clean, non-overlapping, with -10s / +10s & Playback Options in Watch/Theater Mode)
-            if (durMs > 0 && (_activated || widget.reelsMode || widget.watchMode || widget.theaterMode))
+            if (!_inPip && durMs > 0 && (_activated || widget.reelsMode || widget.watchMode || widget.theaterMode))
               Positioned(
                 left: 12,
                 right: widget.reelsMode ? 64 : 12,

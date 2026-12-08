@@ -59,6 +59,23 @@ class XhareOfflineVideo {
         downloadedAt: (json['downloadedAt'] ?? DateTime.now().toIso8601String()).toString(),
       );
 
+  XhareOfflineVideo copyWith({String? thumbPath, String? thumbUrl}) =>
+      XhareOfflineVideo(
+        key: key,
+        videoId: videoId,
+        title: title,
+        authorName: authorName,
+        quality: quality,
+        audioLang: audioLang,
+        audioLabel: audioLabel,
+        durationMs: durationMs,
+        filePath: filePath,
+        thumbPath: thumbPath ?? this.thumbPath,
+        thumbUrl: thumbUrl ?? this.thumbUrl,
+        sizeBytes: sizeBytes,
+        downloadedAt: downloadedAt,
+      );
+
   Map<String, dynamic> toJson() => {
         'key': key,
         'videoId': videoId,
@@ -345,15 +362,14 @@ class XhareOfflineDownloadManager extends ChangeNotifier {
     ));
     int lastNotifyMs = 0;
 
-    // Try saving thumbnail alongside the video (best-effort, non-blocking)
-    if (thumbUrl.startsWith('http')) {
-      unawaited(
-        dio
-            .download(thumbUrl, thumbPath)
-            .then((_) {})
-            .catchError((_) {}),
-      );
-    }
+    // Kick off reliable thumbnail download alongside the video (awaited briefly after video finishes)
+    final thumbFuture = _downloadThumbReliable(
+      dio: dio,
+      thumbUrl: thumbUrl,
+      videoPath: videoPath,
+      thumbPath: thumbPath,
+      allowVideoExtract: false,
+    );
 
     try {
       final tmpPath = '$videoPath.part';
@@ -365,7 +381,7 @@ class XhareOfflineDownloadManager extends ChangeNotifier {
         deleteOnError: true,
         options: Options(
           headers: const {
-            'User-Agent': 'XHARE-Mobile/1.0.10 (Android)',
+            'User-Agent': 'XHARE-Mobile/1.0.13 (Android)',
             'Referer': 'https://xhare.cc/',
           },
         ),
@@ -390,6 +406,20 @@ class XhareOfflineDownloadManager extends ChangeNotifier {
         throw Exception('Downloaded file was empty. Please try again.');
       }
 
+      var savedThumb = await thumbFuture.timeout(
+        const Duration(seconds: 4),
+        onTimeout: () => offlineFileLength(thumbPath) > 256 ? thumbPath : '',
+      );
+      if (savedThumb.isEmpty) {
+        final extracted = await XhareNativeBridge.extractVideoThumb(
+          videoPath: videoPath,
+          outPath: thumbPath,
+        );
+        if (extracted && offlineFileLength(thumbPath) > 256) {
+          savedThumb = thumbPath;
+        }
+      }
+
       final record = XhareOfflineVideo(
         key: key,
         videoId: videoId,
@@ -400,7 +430,7 @@ class XhareOfflineDownloadManager extends ChangeNotifier {
         audioLabel: audioLabel,
         durationMs: durationMs,
         filePath: videoPath,
-        thumbPath: offlineFileExists(thumbPath) ? thumbPath : '',
+        thumbPath: savedThumb,
         thumbUrl: thumbUrl,
         sizeBytes: fileSize,
         downloadedAt: DateTime.now().toIso8601String(),
@@ -460,6 +490,114 @@ class XhareOfflineDownloadManager extends ChangeNotifier {
       filePath: item.filePath,
       displayName: '${base}_${item.quality}$langTag.mp4',
     );
+  }
+
+  bool _repairingThumbs = false;
+
+  Future<String> _downloadThumbReliable({
+    required Dio dio,
+    required String thumbUrl,
+    required String videoPath,
+    required String thumbPath,
+    bool allowVideoExtract = true,
+  }) async {
+    if (offlineFileLength(thumbPath) > 256) return thumbPath;
+    final resolved = thumbUrl.trim().isNotEmpty
+        ? AppConfig.resolveMediaUrl(thumbUrl.trim(), maxWidth: 480)
+        : '';
+    if (resolved.startsWith('http')) {
+      final tmp = '$thumbPath.tmp';
+      try {
+        await offlineDeleteFile(tmp);
+        await dio.download(
+          resolved,
+          tmp,
+          deleteOnError: true,
+          options: Options(
+            receiveTimeout: const Duration(seconds: 12),
+            headers: const {
+              'User-Agent': 'XHARE-Mobile/1.0.13 (Android)',
+              'Referer': 'https://xhare.cc/',
+              'Origin': 'https://xhare.cc',
+            },
+          ),
+        );
+        if (offlineFileLength(tmp) > 256) {
+          final moved = await offlineRenameFile(tmp, thumbPath);
+          if (moved && offlineFileLength(thumbPath) > 256) return thumbPath;
+        }
+        await offlineDeleteFile(tmp);
+      } catch (_) {
+        await offlineDeleteFile(tmp);
+      }
+    }
+    if (allowVideoExtract && offlineFileExists(videoPath)) {
+      final ok = await XhareNativeBridge.extractVideoThumb(
+        videoPath: videoPath,
+        outPath: thumbPath,
+      );
+      if (ok && offlineFileLength(thumbPath) > 256) return thumbPath;
+    }
+    return '';
+  }
+
+  /// Auto-repairs any older downloaded videos missing a valid local JPEG thumbnail.
+  /// Extracts a local frame via Android MediaMetadataRetriever first (100% offline & instant).
+  Future<void> repairMissingThumbnails() async {
+    if (!supportsInAppOffline || _repairingThumbs) return;
+    _repairingThumbs = true;
+    try {
+      await ensureLoaded();
+      if (_items.isEmpty) return;
+      final dio = Dio(BaseOptions(
+        connectTimeout: const Duration(seconds: 8),
+        receiveTimeout: const Duration(seconds: 10),
+      ));
+      var changed = false;
+      final updated = <XhareOfflineVideo>[];
+      for (final item in _items) {
+        if (item.thumbPath.isNotEmpty && offlineFileLength(item.thumbPath) > 256) {
+          updated.add(item);
+          continue;
+        }
+        final targetThumb = item.thumbPath.isNotEmpty
+            ? item.thumbPath
+            : '${item.filePath.replaceFirst(RegExp(r'\.mp4$', caseSensitive: false), '')}.jpg';
+        String fixedPath = '';
+        if (offlineFileExists(item.filePath)) {
+          final ok = await XhareNativeBridge.extractVideoThumb(
+            videoPath: item.filePath,
+            outPath: targetThumb,
+          );
+          if (ok && offlineFileLength(targetThumb) > 256) {
+            fixedPath = targetThumb;
+          }
+        }
+        if (fixedPath.isEmpty && item.thumbUrl.isNotEmpty) {
+          fixedPath = await _downloadThumbReliable(
+            dio: dio,
+            thumbUrl: item.thumbUrl,
+            videoPath: item.filePath,
+            thumbPath: targetThumb,
+            allowVideoExtract: false,
+          );
+        }
+        if (fixedPath.isNotEmpty && fixedPath != item.thumbPath) {
+          updated.add(item.copyWith(thumbPath: fixedPath));
+          changed = true;
+        } else {
+          updated.add(item);
+        }
+      }
+      if (changed) {
+        _items = updated;
+        await _persist();
+        notifyListeners();
+      }
+    } catch (_) {
+    } finally {
+      _repairingThumbs = false;
+    }
   }
 
   Future<void> deleteDownload(XhareOfflineVideo item) async {

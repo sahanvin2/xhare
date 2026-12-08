@@ -166,22 +166,55 @@ class XhareRepository {
   // FEEDS & DISCOVERY
   // ---------------------------------------------------------------------------
 
-  Future<List<UnifiedFeedEntry>> fetchForYouFeed({
+  Future<
+    ({
+      List<UnifiedFeedEntry> items,
+      String? nextCursor,
+      bool hasMore,
+      String? requestId,
+    })
+  >
+  fetchForYouFeedPage({
     String format = 'all',
     int limit = 24,
+    String? cursor,
+    String? requestId,
   }) async {
     final res = await _api.get(
       '/feed/for-you',
-      query: {'format': format, 'limit': limit},
+      query: {
+        'format': format,
+        'limit': limit,
+        if (cursor != null && cursor.isNotEmpty) 'cursor': cursor,
+        if (requestId != null && requestId.isNotEmpty) 'requestId': requestId,
+      },
     );
     final map = res is Map
         ? Map<String, dynamic>.from(res)
         : <String, dynamic>{};
     final items = (map['items'] is List) ? map['items'] as List : const [];
-    return items
-        .whereType<Map>()
-        .map((e) => UnifiedFeedEntry.fromJson(Map<String, dynamic>.from(e)))
-        .toList();
+    final rawCursor = map['nextCursor']?.toString().trim();
+    final nextCursor = (rawCursor != null && rawCursor.isNotEmpty) ? rawCursor : null;
+    final rawReqId = map['requestId']?.toString().trim();
+    final nextReqId = (rawReqId != null && rawReqId.isNotEmpty) ? rawReqId : requestId;
+    final hasMore = map['hasMore'] == true || nextCursor != null;
+    return (
+      items: items
+          .whereType<Map>()
+          .map((e) => UnifiedFeedEntry.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
+      nextCursor: nextCursor,
+      hasMore: hasMore,
+      requestId: nextReqId,
+    );
+  }
+
+  Future<List<UnifiedFeedEntry>> fetchForYouFeed({
+    String format = 'all',
+    int limit = 24,
+  }) async {
+    final page = await fetchForYouFeedPage(format: format, limit: limit);
+    return page.items;
   }
 
   Future<
@@ -189,15 +222,22 @@ class XhareRepository {
       List<UnifiedFeedEntry> items,
       List<XhareAuthor> followedCreators,
       String? emptyReason,
+      String? nextCursor,
+      bool hasMore,
     })
   >
-  fetchFollowingFeed({String? authorId}) async {
+  fetchFollowingFeed({
+    String? authorId,
+    String? cursor,
+    int limit = 24,
+  }) async {
     final res = await _api.get(
       '/feed/following-unified',
       query: {
         'format': 'all',
         if (authorId != null && authorId.isNotEmpty) 'authorId': authorId,
-        'limit': 24,
+        if (cursor != null && cursor.isNotEmpty) 'cursor': cursor,
+        'limit': limit,
       },
     );
     final map = res is Map
@@ -207,6 +247,9 @@ class XhareRepository {
     final rawCreators = (map['followedCreators'] is List)
         ? map['followedCreators'] as List
         : const [];
+    final rawCursor = map['nextCursor']?.toString().trim();
+    final nextCursor = (rawCursor != null && rawCursor.isNotEmpty) ? rawCursor : null;
+    final hasMore = map['hasMore'] == true || nextCursor != null;
     return (
       items: rawItems
           .whereType<Map>()
@@ -217,6 +260,8 @@ class XhareRepository {
           .map((e) => XhareAuthor.fromJson(Map<String, dynamic>.from(e)))
           .toList(),
       emptyReason: map['emptyReason']?.toString(),
+      nextCursor: nextCursor,
+      hasMore: hasMore,
     );
   }
 
