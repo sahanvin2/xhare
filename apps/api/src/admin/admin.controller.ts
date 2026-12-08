@@ -1,5 +1,6 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Res } from "@nestjs/common";
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
+import type { Response } from "express";
 import { RoleKey } from "@xhare/config";
 import { Audit, CurrentUser, Permissions, Roles } from "../common/decorators";
 import { P } from "../policy/permissions";
@@ -291,12 +292,68 @@ export class AdminController {
     return this.admin.createAdCampaign(body);
   }
 
+  @Patch("ads/campaigns/:id")
+  @Roles(RoleKey.SUPER_ADMIN, RoleKey.ADMIN)
+  @Audit("ad:campaign:update")
+  @ApiBearerAuth()
+  updateAdCampaign(@Param("id") id: string, @Body() body: unknown) {
+    return this.admin.updateAdCampaign(id, body);
+  }
+
+  @Delete("ads/campaigns/:id")
+  @Roles(RoleKey.SUPER_ADMIN, RoleKey.ADMIN)
+  @Audit("ad:campaign:delete")
+  @ApiBearerAuth()
+  deleteAdCampaign(@Param("id") id: string) {
+    return this.admin.deleteAdCampaign(id);
+  }
+
+  @Post("ads/campaigns/:id/duplicate")
+  @Roles(RoleKey.SUPER_ADMIN, RoleKey.ADMIN)
+  @Audit("ad:campaign:duplicate")
+  @ApiBearerAuth()
+  duplicateAdCampaign(@Param("id") id: string) {
+    return this.admin.duplicateAdCampaign(id);
+  }
+
   @Patch("ads/campaigns/:id/status")
   @Roles(RoleKey.SUPER_ADMIN, RoleKey.ADMIN)
   @Audit("ad:campaign:status")
   @ApiBearerAuth()
   updateAdCampaignStatus(@Param("id") id: string, @Body("status") status: string) {
     return this.admin.updateAdCampaignStatus(id, status);
+  }
+
+  @Get("ads/campaigns/:id/report")
+  @Roles(RoleKey.SUPER_ADMIN, RoleKey.ADMIN)
+  @ApiBearerAuth()
+  getAdCampaignReport(@Param("id") id: string) {
+    return this.admin.getAdCampaignReport(id);
+  }
+
+  @Get("ads/campaigns/:id/report.csv")
+  @Roles(RoleKey.SUPER_ADMIN, RoleKey.ADMIN)
+  @ApiBearerAuth()
+  async getAdCampaignReportCsv(@Param("id") id: string, @Res() res: Response) {
+    const { filename, csv } = await this.admin.getAdCampaignReportCsv(id);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+    res.setHeader("Cache-Control", "no-store");
+    return res.status(200).send(csv);
+  }
+
+  @Post("ads/vast/resolve")
+  @Roles(RoleKey.SUPER_ADMIN, RoleKey.ADMIN)
+  @ApiBearerAuth()
+  resolveVastTag(@Body() body: unknown) {
+    return this.admin.resolveVastTag(body);
+  }
+
+  @Get("ads/media-kit")
+  @Roles(RoleKey.SUPER_ADMIN, RoleKey.ADMIN)
+  @ApiBearerAuth()
+  getAdsMediaKit() {
+    return this.admin.getAdsMediaKit();
   }
 
   @Post("ads/smartlinks")

@@ -27,6 +27,10 @@ import { EditVideoModal } from '@/components/EditVideoModal';
 import { GiftModal } from '@/components/GiftModal';
 import { PageShell } from '@/components/PageShell';
 import { OwnerScheduleBanner, VideoStatusGate } from '@/components/VideoStatusGate';
+import { BrandRecallPrompt } from '@/components/BrandRecallPrompt';
+import { PrerollAd } from '@/components/PrerollAd';
+import { SponsoredBannerCard } from '@/components/SponsoredBannerCard';
+import type { ServedAd } from '@/lib/ads';
 import { getApiBase } from '@/lib/api-base';
 import {
   buildOptimisticComment,
@@ -95,6 +99,9 @@ export function WatchView({ id }: WatchViewProps) {
   const [giftOpen, setGiftOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [publishingNow, setPublishingNow] = useState(false);
+  const [prerollDone, setPrerollDone] = useState(false);
+  const [adPreviewId, setAdPreviewId] = useState<string | null>(null);
+  const [recallAd, setRecallAd] = useState<ServedAd | null>(null);
   const [ratingSummary, setRatingSummary] = useState<{
     average: number;
     total: number;
@@ -104,6 +111,16 @@ export function WatchView({ id }: WatchViewProps) {
   useEffect(() => {
     setTreeState(comments ?? []);
   }, [comments]);
+
+  // A new video always gets a fresh chance at one pre-roll slot (or live `?adPreview=<id>` demo).
+  useEffect(() => {
+    setPrerollDone(false);
+    setRecallAd(null);
+    if (typeof window !== 'undefined') {
+      const p = new URLSearchParams(window.location.search).get('adPreview');
+      setAdPreviewId(p ? p.trim().slice(0, 120) : null);
+    }
+  }, [id]);
 
   const isOwner = Boolean(video?.isOwner || (me?.id && video?.authorId === me.id));
   const isEncodingReady = video?.encoding ? video.encoding.isReady : true;
@@ -377,6 +394,17 @@ export function WatchView({ id }: WatchViewProps) {
             )}
           >
             {canPlay ? (
+              !prerollDone && (Boolean(adPreviewId) || (!isOwner && video.status === 'PUBLISHED' && video.durationMs >= 60_000)) ? (
+                <PrerollAd
+                  key={`${video.id}:${adPreviewId ?? 'live'}`}
+                  videoId={video.id}
+                  previewCampaignId={adPreviewId ?? undefined}
+                  onDone={(served) => {
+                    setPrerollDone(true);
+                    if (served?.recallEnabled && served.recallOptions?.length) setRecallAd(served);
+                  }}
+                />
+              ) : (
               <VerticalPlayer
                 mode="watch"
                 className={theaterMode ? 'h-[min(78vh,56.25vw)] max-h-[78vh] w-full aspect-auto' : undefined}
@@ -402,6 +430,7 @@ export function WatchView({ id }: WatchViewProps) {
                   }
                 }}
               />
+              )
             ) : (
               <VideoStatusGate
                 video={video}
@@ -412,6 +441,10 @@ export function WatchView({ id }: WatchViewProps) {
               />
             )}
           </div>
+
+          {recallAd && prerollDone && (
+            <BrandRecallPrompt ad={recallAd} onDismiss={() => setRecallAd(null)} />
+          )}
 
           {/* Title & Category / Status Chips */}
           <div className="mt-4 flex flex-wrap items-start justify-between gap-3">
@@ -662,6 +695,7 @@ export function WatchView({ id }: WatchViewProps) {
 
         {/* Sleek Horizontal 16:9 Up Next Sidebar */}
         <aside className={cn('space-y-4', theaterMode && 'lg:grid lg:grid-cols-3 lg:gap-4 lg:space-y-0')}>
+          {!theaterMode && <SponsoredBannerCard slot={99} compact />}
           <div className={cn(theaterMode && 'lg:col-span-3', 'rounded-2xl border border-line bg-surface-1 p-4')}>
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-sm font-bold text-fg">Up Next</h2>

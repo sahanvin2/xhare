@@ -254,12 +254,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     resetAllBodyScrollLocks();
   }, [pathname]);
 
-  if (pathname.startsWith('/embed')) {
+  if (pathname.startsWith('/embed') || pathname.startsWith('/ads/report')) {
     return (
       <>
-        <Suspense fallback={null}>
-          <TelemetryTracker />
-        </Suspense>
+        {pathname.startsWith('/embed') && (
+          <Suspense fallback={null}>
+            <TelemetryTracker />
+          </Suspense>
+        )}
         {children}
       </>
     );

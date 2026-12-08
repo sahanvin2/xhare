@@ -36,9 +36,13 @@ export function countryCode(value: string | null, candidates: string[]): string 
   return candidates.find((code) => clean(names.of(code) || code) === clean(value)) || null;
 }
 
+/** Age is only a constraint when the campaign narrows it below "all adults" (18–65+). */
+export const isAgeRestricted = (target: AdTargeting) => target.ageMin > 18 || target.ageMax < 65;
+
 export function matchesAudience(target: AdTargeting, viewer: AudienceSignals): boolean {
   if (!viewer.country || !target.countries.includes(viewer.country)) return false;
-  if (viewer.age === null || viewer.age < target.ageMin || viewer.age > target.ageMax) return false;
+  if (isAgeRestricted(target) && (viewer.age === null || viewer.age < target.ageMin || viewer.age > target.ageMax)) return false;
+  if (!isAgeRestricted(target) && viewer.age !== null && viewer.age < target.ageMin) return false;
   if (!target.devices.includes(viewer.device as "MOBILE" | "DESKTOP" | "TABLET")) return false;
   const languageRestricted = !["si", "ta", "en"].every((language) => target.languages.includes(language as "si" | "ta" | "en"));
   const personal = target.gender !== "ALL" || target.interests.length > 0 || target.timeSpentTier !== "ALL" || languageRestricted;

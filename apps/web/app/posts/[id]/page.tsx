@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { Avatar, Button, EmptyState, Icon, Skeleton, useToast } from '@xhare/ui';
+import { ArticleSmartLinkCard } from '@/components/ArticleSmartLinkCard';
 import { EmbeddedPostVideoPlayer } from '@/components/EmbeddedPostVideoPlayer';
 import { PostAuthGate } from '@/components/PostAuthGate';
 import { ContentOverflowMenu } from '@/components/discovery/ContentOverflowMenu';
@@ -607,6 +608,12 @@ export default function PostReaderPage() {
             </div>
           </div>
         )}
+
+        {/* Editorial SmartLink Sponsored Placement (visible to both anonymous teaser visitors and signed-in readers) */}
+        <ArticleSmartLinkCard
+          postId={post.id}
+          previewCampaignId={searchParams?.get('adPreview') || undefined}
+        />
 
         {/* Tags */}
         {post.tags && post.tags.length > 0 && (

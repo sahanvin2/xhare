@@ -1,11 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 
 import { Avatar, Button, EmptyState, Icon, Modal, Skeleton, usePrefersReducedMotion } from '@xhare/ui';
 
 import { FeedItem } from './FeedItem';
+import { SponsoredBannerCard } from './SponsoredBannerCard';
 import { MobileTopTabs } from './MobileTopTabs';
 import { EmbeddedPostVideoPlayer } from './EmbeddedPostVideoPlayer';
 import { ContentOverflowMenu } from './discovery/ContentOverflowMenu';
@@ -870,52 +871,54 @@ export function Feed({ kind }: FeedProps) {
             </div>
           ) : (
             <>
-              {visibleMixedItems.map((item, idx) =>
-                item.itemType === 'LIVE' && item.liveStream ? (
-                  <MixedLiveFeedCard
-                    key={item.contentKey}
-                    live={item.liveStream}
-                    reasonText={item.reasonText}
-                  />
-                ) : item.itemType === 'VIDEO' && item.video ? (
-                  <MixedVideoFeedCard
-                    key={item.contentKey}
-                    item={item}
-                    surface={kind === 'following' ? 'following' : 'for_you'}
-                    onHidden={() =>
-                      setMixedItems((prev) => prev.filter((x) => x.contentKey !== item.contentKey))
-                    }
-                  />
-                ) : item.post ? (
-                  <MixedArticleFeedCard
-                    key={item.contentKey}
-                    post={item.post}
-                    reasonText={item.reasonText}
-                    surface={kind === 'following' ? 'following' : 'for_you'}
-                    fromParam={
-                      kind === 'following'
-                        ? 'following'
-                        : contentMode === 'articles'
-                          ? 'feed-articles'
-                          : 'feed-all'
-                    }
-                    feedPosition={idx}
-                    requestId={mixedRequestId || undefined}
-                    onHidden={() =>
-                      setMixedItems((prev) => prev.filter((x) => x.contentKey !== item.contentKey))
-                    }
-                    onUpdated={(updated) =>
-                      setMixedItems((prev) =>
-                        prev.map((x) =>
-                          x.contentKey === item.contentKey && x.post
-                            ? { ...x, post: { ...x.post, ...updated } }
-                            : x,
-                        ),
-                      )
-                    }
-                  />
-                ) : null,
-              )}
+              {visibleMixedItems.map((item, idx) => (
+                <Fragment key={item.contentKey}>
+                  {item.itemType === 'LIVE' && item.liveStream ? (
+                    <MixedLiveFeedCard
+                      live={item.liveStream}
+                      reasonText={item.reasonText}
+                    />
+                  ) : item.itemType === 'VIDEO' && item.video ? (
+                    <MixedVideoFeedCard
+                      item={item}
+                      surface={kind === 'following' ? 'following' : 'for_you'}
+                      onHidden={() =>
+                        setMixedItems((prev) => prev.filter((x) => x.contentKey !== item.contentKey))
+                      }
+                    />
+                  ) : item.post ? (
+                    <MixedArticleFeedCard
+                      post={item.post}
+                      reasonText={item.reasonText}
+                      surface={kind === 'following' ? 'following' : 'for_you'}
+                      fromParam={
+                        kind === 'following'
+                          ? 'following'
+                          : contentMode === 'articles'
+                            ? 'feed-articles'
+                            : 'feed-all'
+                      }
+                      feedPosition={idx}
+                      requestId={mixedRequestId || undefined}
+                      onHidden={() =>
+                        setMixedItems((prev) => prev.filter((x) => x.contentKey !== item.contentKey))
+                      }
+                      onUpdated={(updated) =>
+                        setMixedItems((prev) =>
+                          prev.map((x) =>
+                            x.contentKey === item.contentKey && x.post
+                              ? { ...x, post: { ...x.post, ...updated } }
+                              : x,
+                          ),
+                        )
+                      }
+                    />
+                  ) : null}
+                  {(idx === 4 || (idx > 4 && (idx - 4) % 7 === 0)) && (
+                    <SponsoredBannerCard slot={Math.floor((idx - 4) / 7)} />
+                  )}
+                </Fragment>
+              ))}
 
               {mixedHasMore && (
                 <div ref={mixedLoadMoreRef} className="pt-4 text-center">

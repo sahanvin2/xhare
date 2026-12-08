@@ -1554,7 +1554,21 @@ export class AdminService {
 
   createAdCampaign(input: unknown) { return this.advertising.create(input); }
 
+  updateAdCampaign(id: string, input: unknown) { return this.advertising.updateCampaign(id, input); }
+
+  deleteAdCampaign(id: string) { return this.advertising.deleteCampaign(id); }
+
+  duplicateAdCampaign(id: string) { return this.advertising.duplicateCampaign(id); }
+
   updateAdCampaignStatus(id: string, status: string) { return this.advertising.status(id, status); }
+
+  getAdCampaignReport(id: string) { return this.advertising.getCampaignReport(id); }
+
+  getAdCampaignReportCsv(id: string) { return this.advertising.getCampaignReportCsv(id); }
+
+  resolveVastTag(input: unknown) { return this.advertising.resolveVastTag(input); }
+
+  getAdsMediaKit() { return this.advertising.getMediaKit(); }
 
   updateSmartLinksConfig(input: unknown) { return this.advertising.saveSettings(input); }
 
