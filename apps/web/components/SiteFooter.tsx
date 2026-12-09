@@ -184,7 +184,7 @@ export function SiteFooter() {
         </div>
 
         <div className="mt-10 flex flex-col gap-3 border-t border-line/70 pt-5 text-[11px] text-muted sm:flex-row sm:items-center sm:justify-between">
-          <p>© 2026 Xhare · xhare.cc</p>
+          <p>© 2026 Xhare Labs · xhare.cc</p>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             <span>Made for creators, live communities and playful competition.</span>
             <Link href="/legal/terms" className="font-semibold text-fg/80 hover:text-primary">

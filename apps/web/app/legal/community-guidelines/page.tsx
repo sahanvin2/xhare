@@ -15,7 +15,7 @@ const TOC = [
 ];
 
 const VERSIONS = [
-  { version: '1.0', date: '2026-10-31', notes: 'Initial draft for review.' },
+  { version: '1.0', date: '2026-10-31', notes: 'Published platform policy.' },
 ];
 
 const PROHIBITED = [

@@ -718,6 +718,25 @@ export class DiscoveryEngineService {
           }
         }
 
+        // Guarantee up to 3 AI-dubbed & subtitled showcase videos lead the homepage feed
+        // so first-time visitors immediately experience XHARE's Sinhala AI localization.
+        if ((!topicFilter || topicFilter === "all") && (format === "all" || format === "video") && dubbedVideoSet.size > 0) {
+          const isVideoCand = (d: RankedCandidate) => d.row.content_type === "SHORT_VIDEO" || d.row.content_type === "LONG_VIDEO";
+          const isDubbedCand = (d: RankedCandidate) => {
+            const vidId = d.row.source_id || String(d.row.content_key).replace(/^video:/, "");
+            return isVideoCand(d) && dubbedVideoSet.has(vidId);
+          };
+          const dubbedPool = diverse.filter(isDubbedCand);
+          if (dubbedPool.length > 0) {
+            const promoted = dubbedPool.slice(0, 3);
+            const promotedKeys = new Set(promoted.map((d) => d.row.content_key));
+            const restVideos = diverse.filter((d) => isVideoCand(d) && !promotedKeys.has(d.row.content_key));
+            const videoSlots = [...promoted, ...restVideos];
+            let vIdx = 0;
+            diverse = diverse.map((d) => (isVideoCand(d) && vIdx < videoSlots.length ? videoSlots[vIdx++]! : d));
+          }
+        }
+
         orderedKeys = diverse.map((d) => d.row.content_key);
         for (const d of diverse) {
           reasonByKey[d.row.content_key] = d.reasonText;

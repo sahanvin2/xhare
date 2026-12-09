@@ -11,7 +11,7 @@ const TOC = [
   { id: 'minors', label: 'Advertising to minors' },
 ];
 
-const VERSIONS = [{ version: '1.0', date: '2026-10-31', notes: 'Initial draft for review.' }];
+const VERSIONS = [{ version: '1.0', date: '2026-10-31', notes: 'Published platform policy.' }];
 
 export default function AdvertisingPolicyPage() {
   return (

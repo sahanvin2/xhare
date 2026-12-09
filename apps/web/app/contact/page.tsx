@@ -45,8 +45,28 @@ export default function ContactPage() {
     <PageShell className="max-w-[640px] pb-16">
       <h1 className="text-3xl font-bold text-fg">Contact us</h1>
       <p className="mt-2 text-sm text-muted">
-        Reach the Xhare Support Team (admin@xhare.cc) — we typically respond within 1–2 business days.
+        Reach the <strong>Xhare Labs</strong> Support Team — we typically respond within 1–2 business days.
       </p>
+
+      <div className="mt-5 grid gap-3 rounded-2xl border border-line bg-surface-1 p-4 text-sm sm:grid-cols-3">
+        <div>
+          <p className="text-[11px] font-bold uppercase tracking-wider text-muted">Organization</p>
+          <p className="mt-1 font-semibold text-fg">Xhare Labs</p>
+          <p className="text-xs text-muted">Sri Lanka</p>
+        </div>
+        <div>
+          <p className="text-[11px] font-bold uppercase tracking-wider text-muted">Support Email</p>
+          <a href="mailto:support@xhare.cc" className="mt-1 block font-semibold text-accent hover:underline">
+            support@xhare.cc
+          </a>
+        </div>
+        <div>
+          <p className="text-[11px] font-bold uppercase tracking-wider text-muted">Founder &amp; Press</p>
+          <a href="mailto:sahan@xhare.cc" className="mt-1 block font-semibold text-accent hover:underline">
+            sahan@xhare.cc
+          </a>
+        </div>
+      </div>
 
       {submittedRef ? (
         <div className="mt-6 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-6 space-y-3">

@@ -13,7 +13,7 @@ const TOC = [
 
 const VERSIONS = [
   { version: '1.1', date: '2026-11-27', notes: 'Clarified revenue shares, earned balances, and the LKR 3,000 payout minimum.' },
-  { version: '1.0', date: '2026-10-31', notes: 'Initial draft for review.' },
+  { version: '1.0', date: '2026-10-31', notes: 'Published platform policy.' },
 ];
 
 export default function MonetizationTermsPage() {

@@ -10,7 +10,7 @@ const TOC = [
   { id: 'feedback', label: 'Feedback and support' },
 ];
 
-const VERSIONS = [{ version: '1.0', date: '2026-10-31', notes: 'Initial draft for review.' }];
+const VERSIONS = [{ version: '1.0', date: '2026-10-31', notes: 'Published platform policy.' }];
 
 export default function AccessibilityPage() {
   return (

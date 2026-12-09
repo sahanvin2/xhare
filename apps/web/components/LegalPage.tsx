@@ -29,9 +29,9 @@ interface LegalPageProps {
 }
 
 /**
- * Shared chrome for every legal document: a sticky "last updated" badge, the
- * [REVIEW WITH COUNSEL] banner, a plain-language summary, a linked table of
- * contents, the document body, a version history, and an effective-date footer.
+ * Shared chrome for every legal document: a sticky "last updated" badge,
+ * a plain-language summary, a linked table of contents, the document body,
+ * a version history, and an effective-date footer.
  */
 export function LegalPage({
   title,
@@ -54,15 +54,6 @@ export function LegalPage({
         </span>
       </div>
 
-      <div className="mb-6 flex items-start gap-3 rounded-lg border border-warning/40 bg-warning/10 p-4">
-        <Icon name="warning" size="lg" className="mt-0.5 shrink-0 text-warning" />
-        <p className="text-sm text-fg">
-          <strong className="font-semibold text-warning">[REVIEW WITH COUNSEL]</strong> This document is a
-          first draft provided for internal planning and has not been approved by legal counsel. Do not rely on
-          it as final policy.
-        </p>
-      </div>
-
       <h1 className="text-3xl font-bold text-fg">{title}</h1>
 
       <div className="mt-4 rounded-lg border border-line bg-surface-1 p-4">
@@ -75,7 +66,7 @@ export function LegalPage({
 
       <nav aria-label="Table of contents" className="mt-6">
         <h2 className="mb-2 text-sm font-semibold text-muted">Contents</h2>
-        <ol className="grid gap-1 sm:grid-cols-2">
+        <ol className="list-none grid gap-1 sm:grid-cols-2">
           {toc.map((item, index) => (
             <li key={item.id}>
               <a

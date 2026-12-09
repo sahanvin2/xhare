@@ -302,7 +302,7 @@ export function LeftSidebar() {
               ))}
             </div>
             <p className="mt-1 text-[11px] leading-snug text-muted">
-              © 2026 Xhare · xhare.cc ·{' '}
+              © 2026 Xhare Labs · xhare.cc ·{' '}
               <a
                 href="https://www.flaticon.com/uicons"
                 target="_blank"
